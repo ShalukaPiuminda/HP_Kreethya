@@ -401,6 +401,8 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:hire-purchase');
     Route::get('/v1/hp/summary', [App\Http\Controllers\Api\V1\HPController::class, 'summary'])
         ->middleware('role.permission:hire-purchase');
+    Route::get('/v1/hp/dashboard', [App\Http\Controllers\Api\V1\HPController::class, 'dashboard'])
+        ->middleware('role.permission:hire-purchase');
     Route::get('/v1/hp/installments', [App\Http\Controllers\Api\V1\HPController::class, 'installments'])
         ->middleware('role.permission:installments');
     Route::get('/v1/hp/installments/agreements', [App\Http\Controllers\Api\V1\HPController::class, 'installmentAgreements'])

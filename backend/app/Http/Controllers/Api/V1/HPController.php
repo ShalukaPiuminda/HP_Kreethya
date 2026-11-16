@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Models\THirePurchaseSum;
 use App\Models\TInstalment;
+use App\Services\HPDashboardService;
 use App\Services\HPService;
 use App\Services\Sms\SmsService;
 use Illuminate\Http\Request;
@@ -506,6 +507,20 @@ class HPController extends BaseController
             $this->hpService->returnAgreement($id, $validated, $request->user()),
             'Hire purchase return posted.'
         );
+    }
+
+    public function dashboard(Request $request, HPDashboardService $dashboard)
+    {
+        $validated = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+        ]);
+
+        return $this->successResponse($dashboard->build(
+            $request->user()->BC,
+            $validated['from'] ?? today()->startOfMonth()->toDateString(),
+            $validated['to'] ?? today()->toDateString()
+        ));
     }
 
     public function summary(Request $request)

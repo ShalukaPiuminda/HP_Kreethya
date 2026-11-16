@@ -14,8 +14,10 @@ export interface OverviewReport {
   customer_collections: number;
   supplier_payments: number;
   net_cash_flow: number;
+  hp_sales: number;
   active_hp_outstanding: number;
   customer_receivables: number;
+  total_outstanding: number;
   supplier_payables: number;
   assets: number;
   liabilities: number;
