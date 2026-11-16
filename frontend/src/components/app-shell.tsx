@@ -60,7 +60,6 @@ import {
   LockKeyhole,
   MessageSquareText,
   SlidersHorizontal,
-  LifeBuoy,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
@@ -197,10 +196,6 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'SMS Notifications', href: '/dashboard/sms', icon: MessageSquareText, module: 'sms', feature: 'sms', exact: true },
       { label: 'SMS Setup', href: '/dashboard/sms/setup', icon: SlidersHorizontal, requiresSmsSetup: true },
     ],
-  },
-  {
-    label: 'Support',
-    items: [{ label: 'Help Desk', href: '/dashboard/help-desk', icon: LifeBuoy, module: 'help-desk' }],
   },
   {
     label: 'Developer',

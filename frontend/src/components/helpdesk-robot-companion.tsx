@@ -977,7 +977,7 @@ export function HelpDeskRobotCompanion() {
 
               {/* Suggested Quick Prompt Chips */}
               <div className="border-t border-slate-100 bg-white/80 px-3 py-2">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] hidden-scrollbar">
+                <div className="flex flex-wrap items-center gap-1.5 pb-1 text-[11px]">
                   <button
                     type="button"
                     onClick={() => handleSendMessage('Submit ticket')}
