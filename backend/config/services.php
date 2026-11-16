@@ -50,6 +50,7 @@ return [
     'task_manager' => [
         'url' => env('TASK_MANAGER_API_URL'),
         'key' => env('TASK_MANAGER_API_KEY'),
+        'verify_ssl' => env('TASK_MANAGER_VERIFY_SSL', true),
     ],
 
     'slack' => [

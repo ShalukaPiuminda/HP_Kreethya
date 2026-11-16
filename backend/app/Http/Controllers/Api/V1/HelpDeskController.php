@@ -71,11 +71,19 @@ class HelpDeskController extends BaseController
         }
 
         try {
-            /** @var Response $response */
-            $response = $call(Http::withHeaders(['X-Api-Key' => config('services.task_manager.key')])
+            $client = Http::withHeaders(['X-Api-Key' => config('services.task_manager.key')])
                 ->acceptJson()
-                ->timeout(20));
-        } catch (ConnectionException) {
+                ->timeout(20);
+
+            // In local development or on Windows PHP environments without CA bundle, disable SSL verification if needed
+            if (! config('services.task_manager.verify_ssl', true) || app()->environment('local')) {
+                $client = $client->withoutVerifying();
+            }
+
+            /** @var Response $response */
+            $response = $call($client);
+        } catch (\Throwable $e) {
+            \Log::error('HelpDesk connection error: '.$e->getMessage());
             return $this->errorResponse('Could not reach the help desk right now. Please try again shortly.', 502);
         }
 

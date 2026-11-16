@@ -65,6 +65,7 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { useFieldTabbing } from '@/lib/use-popup-keyboard';
 import type { FeatureKey } from '@/lib/auth-types';
+import { HelpDeskRobotCompanion } from '@/components/helpdesk-robot-companion';
 
 interface NavItem {
   label: string;
@@ -515,6 +516,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </main>
       </div>
+
+      <HelpDeskRobotCompanion />
     </div>
   );
 }
