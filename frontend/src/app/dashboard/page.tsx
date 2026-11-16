@@ -18,9 +18,10 @@ import { useAuth } from '@/lib/auth-context';
 import { type StockItem } from '@/lib/inventory';
 import { type OverviewReport, monthStart, reportToday } from '@/lib/reports';
 import { financeMoney } from '@/lib/finance';
+import { TargetAchievementCharts } from '@/components/target-achievement-charts';
 
 export default function DashboardPage() {
-  const { user, hasPermission } = useAuth();
+  const { user, hasPermission, isSuperAdmin } = useAuth();
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(reportToday());
   const [overview, setOverview] = useState<OverviewReport | null>(null);
@@ -139,6 +140,10 @@ export default function DashboardPage() {
           <FinanceCard href={`/dashboard/reports/overview?from=${from}&to=${to}`} label="Collections" value={financeMoney(overview.customer_collections)} icon={BadgeDollarSign} tone="emerald" />
           <FinanceCard href={`/dashboard/reports/overview?from=${from}&to=${to}`} label="Net cash flow" value={financeMoney(overview.net_cash_flow)} icon={CalendarDays} tone={overview.net_cash_flow >= 0 ? 'emerald' : 'amber'} />
         </section>
+      )}
+
+      {hasPermission('reports', 'can_read') && (
+        <TargetAchievementCharts canEditTargets={isSuperAdmin} />
       )}
 
       {quickActions.length > 0 && (

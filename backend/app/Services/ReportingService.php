@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\DayEndBalance;
 use App\Models\Item;
 use App\Models\MChartofAccount;
+use App\Models\SalesTarget;
 use App\Models\Supplier;
 use App\Models\Store;
 use App\Models\TAccountTran;
@@ -81,6 +82,14 @@ class ReportingService
             ->where('BC', $user->BC)
             ->whereBetween('Payment_date', [$from, $to])
             ->sum('Payment_Amount');
+        $hpSales = (float) DB::table('t_hire_purchase_sums')
+            ->where('BC', $user->BC)
+            ->whereBetween('invoice_date', [$from, $to])
+            ->sum('net_amount');
+        $hpOutstanding = round((float) DB::table('t_hire_purchase_sums')
+            ->where('BC', $user->BC)->where('status', 'active')->sum('outstanding_amount'), 2);
+        $customerReceivables = round((float) DB::table('t_invoice_sums')
+            ->where('BC', $user->BC)->sum('Credite'), 2);
 
         $dailySales = DB::table('t_invoice_sums')
             ->selectRaw('Invoice_date as report_date, SUM(Net_Amount) as total')
@@ -118,10 +127,10 @@ class ReportingService
                 $customerCollections + $hpCollections + $serviceCollections - $supplierPayments - $expenses,
                 2
             ),
-            'active_hp_outstanding' => round((float) DB::table('t_hire_purchase_sums')
-                ->where('BC', $user->BC)->where('status', 'active')->sum('outstanding_amount'), 2),
-            'customer_receivables' => round((float) DB::table('t_invoice_sums')
-                ->where('BC', $user->BC)->sum('Credite'), 2),
+            'hp_sales' => round($hpSales, 2),
+            'active_hp_outstanding' => $hpOutstanding,
+            'customer_receivables' => $customerReceivables,
+            'total_outstanding' => round($hpOutstanding + $customerReceivables, 2),
             'supplier_payables' => round((float) DB::table('t_purchases_sums')
                 ->where('BC', $user->BC)
                 ->get(['Net_Amount', 'paid_amount'])
@@ -131,6 +140,71 @@ class ReportingService
             'daily_sales' => $dailySales,
             'daily_collections' => $dailyCollections,
             'trial_balance_difference' => $trialBalance['difference'],
+        ];
+    }
+
+    /**
+     * Monthly target vs achievement for the user's branch. Achievement uses the
+     * same sources as overview(): invoice sales, HP agreement value, and
+     * customer + HP installment + service collections.
+     */
+    public function targetAchievement(User $user, int $year): array
+    {
+        $from = sprintf('%04d-01-01', $year);
+        $to = sprintf('%04d-12-31', $year);
+        $branch = $user->BC;
+
+        $targets = SalesTarget::query()
+            ->where('BC', $branch)
+            ->where('target_year', $year)
+            ->get()
+            ->keyBy('target_month');
+
+        $sales = $this->monthlyTotals('t_invoice_sums', 'Invoice_date', 'Net_Amount', $branch, $from, $to);
+        $hp = $this->monthlyTotals('t_hire_purchase_sums', 'invoice_date', 'net_amount', $branch, $from, $to);
+        $collections = [];
+        foreach ([
+            ['t_customer_payments', 'Payment_date', 'Payment_Amount'],
+            ['t_hp_installment_payments', 'payment_date', 'total_amount'],
+            ['t_service_customer_payments', 'payment_date', 'amount'],
+        ] as [$table, $dateColumn, $amountColumn]) {
+            foreach ($this->monthlyTotals($table, $dateColumn, $amountColumn, $branch, $from, $to) as $month => $total) {
+                $collections[$month] = ($collections[$month] ?? 0) + $total;
+            }
+        }
+
+        $metric = fn (float $target, float $achieved) => [
+            'target' => round($target, 2),
+            'achieved' => round($achieved, 2),
+        ];
+
+        $months = [];
+        foreach (range(1, 12) as $month) {
+            $row = $targets->get($month);
+            $months[] = [
+                'month' => $month,
+                'label' => Carbon::create($year, $month, 1)->format('M'),
+                'sales' => $metric((float) ($row?->sales_target ?? 0), $sales[$month] ?? 0),
+                'hp' => $metric((float) ($row?->hp_target ?? 0), $hp[$month] ?? 0),
+                'collection' => $metric((float) ($row?->collection_target ?? 0), $collections[$month] ?? 0),
+            ];
+        }
+
+        $yearlyRow = $targets->get(SalesTarget::YEARLY);
+        $yearly = [];
+        foreach (['sales' => 'sales_target', 'hp' => 'hp_target', 'collection' => 'collection_target'] as $key => $column) {
+            $target = (float) ($yearlyRow?->{$column} ?? 0);
+            $achieved = (float) collect($months)->sum(fn ($row) => $row[$key]['achieved']);
+            $yearly[$key] = $metric($target, $achieved) + [
+                'percent' => $target > 0 ? round($achieved / $target * 100, 1) : null,
+            ];
+        }
+
+        return [
+            'year' => $year,
+            'bc' => $branch,
+            'months' => $months,
+            'yearly' => $yearly,
         ];
     }
 
@@ -1026,6 +1100,29 @@ class ReportingService
             ->groupBy($dateColumn)
             ->get()
             ->map(fn ($row) => ['date' => $row->report_date, 'total' => (float) $row->total]);
+    }
+
+    /**
+     * Totals keyed by month number (1-12). Grouped in PHP so it works the same
+     * on MySQL and SQLite.
+     *
+     * @return array<int, float>
+     */
+    private function monthlyTotals(
+        string $table,
+        string $dateColumn,
+        string $amountColumn,
+        string $branch,
+        string $from,
+        string $to
+    ): array {
+        $totals = [];
+        foreach ($this->dailyTotals($table, $dateColumn, $amountColumn, $branch, $from, $to) as $row) {
+            $month = (int) substr((string) $row['date'], 5, 2);
+            $totals[$month] = ($totals[$month] ?? 0) + $row['total'];
+        }
+
+        return $totals;
     }
 
     private function movementLabel(string $transCode): string

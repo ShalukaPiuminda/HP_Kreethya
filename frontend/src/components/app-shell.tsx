@@ -60,6 +60,7 @@ import {
   LockKeyhole,
   MessageSquareText,
   SlidersHorizontal,
+  Target,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
@@ -191,6 +192,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Users', href: '/dashboard/users', icon: UserCog, superAdminOnly: true },
       { label: 'Roles & Permissions', href: '/dashboard/roles', icon: ShieldCheck, superAdminOnly: true },
       { label: 'Backups & Refresh', href: '/dashboard/backups', icon: Database, superAdminOnly: true },
+      { label: 'Target Setup', href: '/dashboard/targets', icon: Target, superAdminOnly: true },
       { label: 'Reports', href: '/dashboard/reports', icon: ChartNoAxesCombined, module: 'reports' },
       { label: 'Report Builder', href: '/dashboard/report-builder', icon: FileCode2, developerOnly: true },
       { label: 'SMS Notifications', href: '/dashboard/sms', icon: MessageSquareText, module: 'sms', feature: 'sms', exact: true },

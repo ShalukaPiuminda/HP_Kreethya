@@ -24,6 +24,15 @@ class ReportingController extends BaseController
         return $this->successResponse($this->reportingService->overview($request->user(), $from, $to));
     }
 
+    public function targets(Request $request)
+    {
+        $year = $request->validate([
+            'year' => ['nullable', 'integer', 'between:2000,2100'],
+        ])['year'] ?? now()->year;
+
+        return $this->successResponse($this->reportingService->targetAchievement($request->user(), (int) $year));
+    }
+
     public function trialBalance(Request $request)
     {
         $to = $request->validate(['to' => ['nullable', 'date']])['to'] ?? today()->format('Y-m-d');

@@ -88,6 +88,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/system/backups', [App\Http\Controllers\Api\V1\SystemBackupController::class, 'store'])->middleware('super.admin');
     Route::get('/v1/system/backups/{backup}/download', [App\Http\Controllers\Api\V1\SystemBackupController::class, 'download'])->middleware('super.admin');
 
+    // Target setup: Super Admin only (dashboard charts read /v1/reports/targets)
+    Route::get('/v1/targets', [App\Http\Controllers\Api\V1\TargetController::class, 'index'])->middleware('super.admin');
+    Route::put('/v1/targets', [App\Http\Controllers\Api\V1\TargetController::class, 'update'])->middleware('super.admin');
+
     // Master Registries with dynamic RBAC checks
     Route::apiResource('/v1/companies', App\Http\Controllers\Api\V1\CompanyController::class)->middleware('role.permission:companies');
     Route::apiResource('/v1/branches', App\Http\Controllers\Api\V1\BranchController::class)->middleware('role.permission:branches');
@@ -335,6 +339,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/bank-entries', [App\Http\Controllers\Api\V1\FinancialController::class, 'storeBankEntry'])
         ->middleware('role.permission:accounts,can_create');
     Route::get('/v1/reports/overview', [App\Http\Controllers\Api\V1\ReportingController::class, 'overview'])
+        ->middleware('role.permission:reports');
+    Route::get('/v1/reports/targets', [App\Http\Controllers\Api\V1\ReportingController::class, 'targets'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/trial-balance', [App\Http\Controllers\Api\V1\ReportingController::class, 'trialBalance'])
         ->middleware('role.permission:reports');
