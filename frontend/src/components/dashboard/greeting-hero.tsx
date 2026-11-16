@@ -163,7 +163,7 @@ export function GreetingHero({
       </div>
 
       <div
-        className={`relative flex flex-col gap-4 pb-16 pt-6 lg:flex-row lg:items-start lg:justify-between lg:pb-20 lg:pt-7 ${bleed ? '' : 'px-4 sm:px-6 lg:px-8'}`}
+        className={`relative flex flex-col gap-4 pb-10 pt-6 lg:flex-row lg:items-start lg:justify-between lg:pb-12 lg:pt-7 ${bleed ? '' : 'px-4 sm:px-6 lg:px-8'}`}
         style={bleed ? { paddingLeft: bleed.left, paddingRight: bleed.right } : undefined}
       >
         <div className={`min-w-0 transition-opacity duration-700 ${part ? 'opacity-100' : 'opacity-0'}`}>

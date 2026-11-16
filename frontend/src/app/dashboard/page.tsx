@@ -251,7 +251,7 @@ export default function DashboardPage() {
       />
 
       {tabs.length > 0 && (
-        <nav className="relative -mt-12 border-b border-slate-200 lg:-mt-14" aria-label="Dashboard sections">
+        <nav className="relative -mt-10 border-b border-slate-200 lg:-mt-12" aria-label="Dashboard sections">
           <div className="-mb-px flex gap-1 overflow-x-auto" role="tablist">
             {tabs.map(({ id, label, icon: Icon }) => {
               const selected = id === activeTab;
