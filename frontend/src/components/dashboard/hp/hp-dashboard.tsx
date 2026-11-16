@@ -65,6 +65,11 @@ export function HPDashboardPanel({ from, to }: { from: string; to: string }) {
       caption: 'As of today',
       sub: data ? `${financeMoney(data.portfolio.active_paid)} already paid` : undefined,
       icon: Landmark,
+      // Share of the active portfolio already repaid.
+      progress:
+        data && data.portfolio.active_paid + data.portfolio.active_outstanding > 0
+          ? { value: (data.portfolio.active_paid / (data.portfolio.active_paid + data.portfolio.active_outstanding)) * 100 }
+          : undefined,
     },
     {
       label: 'HP arrears',
@@ -85,6 +90,8 @@ export function HPDashboardPanel({ from, to }: { from: string; to: string }) {
       caption: 'Outstanding on agreements in arrears',
       sub: arrears ? `${financeMoney(arrears.outstanding_at_risk)} at risk` : undefined,
       icon: ShieldAlert,
+      accent: 'rose',
+      progress: par !== null ? { value: par } : undefined,
     },
   ];
 
@@ -120,6 +127,7 @@ export function HPDashboardPanel({ from, to }: { from: string; to: string }) {
       caption: 'Collected vs instalments due in period',
       sub: activity ? `${financeMoney(activity.collections)} of ${financeMoney(activity.due_in_period)}` : undefined,
       icon: Percent,
+      progress: activity?.collection_rate_percent != null ? { value: activity.collection_rate_percent } : undefined,
     },
   ];
 
