@@ -129,3 +129,38 @@ a {
     box-decoration-break: clone;
   }
 }
+
+/* Dashboard greeting banner: soft sky that dissolves into the page. */
+.greeting-hero .gh-mask {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 45%, rgba(0, 0, 0, 0.55) 72%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 45%, rgba(0, 0, 0, 0.55) 72%, transparent 100%);
+}
+@keyframes gh-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes gh-breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.04); }
+}
+@keyframes gh-twinkle {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.15; }
+}
+.greeting-hero .gh-fade-in { animation: gh-fade-in 1.2s ease-out both; }
+.greeting-hero .gh-breathe { animation: gh-breathe 12s ease-in-out infinite; }
+.greeting-hero .gh-twinkle { animation: gh-twinkle 4.5s ease-in-out infinite; }
+@keyframes gh-drift {
+  from { transform: translateX(-24px); }
+  to { transform: translateX(24px); }
+}
+.greeting-hero .gh-drift { animation: gh-drift 40s ease-in-out infinite alternate; }
+.greeting-hero .gh-drift-slow { animation: gh-drift 60s ease-in-out infinite alternate-reverse; }
+
+@media (prefers-reduced-motion: reduce) {
+  .greeting-hero * { animation: none !important; }
+}
+
+@media print {
+  .greeting-hero { display: none; }
+}

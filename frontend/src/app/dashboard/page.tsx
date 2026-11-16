@@ -25,6 +25,7 @@ import { type OverviewReport, monthStart, reportToday } from '@/lib/reports';
 import { financeMoney } from '@/lib/finance';
 import { KpiStrip, type KpiCellProps } from '@/components/dashboard/kpi-strip';
 import { TrendChart } from '@/components/dashboard/trend-chart';
+import { GreetingHero } from '@/components/dashboard/greeting-hero';
 import { HPDashboardPanel } from '@/components/dashboard/hp/hp-dashboard';
 import { OutstandingStructure } from '@/components/dashboard/outstanding-structure';
 import { AlertsCard } from '@/components/dashboard/alerts-card';
@@ -215,53 +216,42 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-950">Dashboard</h1>
-          <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-500">
-            <span>Welcome back, <span className="font-semibold text-slate-700">{user?.username}</span></span>
-            <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200">
-              {user?.role?.name}
-            </span>
-            <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-200">
-              Branch {user?.BC}
-            </span>
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-end gap-2">
-          {showsPeriod && (
-            <>
+      <GreetingHero
+        name={user?.username}
+        badges={[user?.role?.name, user?.BC ? `Branch ${user.BC}` : undefined].filter((badge): badge is string => !!badge)}
+        actions={
+          showsPeriod ? (
+            <div className="flex flex-wrap items-end gap-2 rounded-2xl bg-white/80 p-2 shadow-sm ring-1 ring-white/70 backdrop-blur">
               <label className="relative">
                 <span className="sr-only">Period</span>
                 <CalendarRange className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <select
                   value={preset}
                   onChange={(event) => choosePreset(event.target.value as Preset)}
-                  className="rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-8 text-sm font-semibold text-slate-700 shadow-sm"
+                  className="rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-8 text-sm font-semibold text-slate-700"
                 >
                   {PRESETS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
               {preset === 'custom' && (
                 <>
-                  <label className="text-xs font-semibold text-slate-500">
+                  <label className="text-xs font-semibold text-slate-600">
                     From
                     <input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} className="mt-1 block rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700" />
                   </label>
-                  <label className="text-xs font-semibold text-slate-500">
+                  <label className="text-xs font-semibold text-slate-600">
                     To
                     <input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} className="mt-1 block rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700" />
                   </label>
                 </>
               )}
-            </>
-          )}
-        </div>
-      </section>
+            </div>
+          ) : undefined
+        }
+      />
 
       {tabs.length > 0 && (
-        <nav className="-mt-1 border-b border-slate-200" aria-label="Dashboard sections">
+        <nav className="relative -mt-12 border-b border-slate-200 lg:-mt-14" aria-label="Dashboard sections">
           <div className="-mb-px flex gap-1 overflow-x-auto" role="tablist">
             {tabs.map(({ id, label, icon: Icon }) => {
               const selected = id === activeTab;
