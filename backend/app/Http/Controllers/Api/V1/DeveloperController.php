@@ -6,7 +6,6 @@ use App\Models\SystemFeature;
 use App\Services\Sms\SmsService;
 use App\Support\Features;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 /**
  * Vendor-only controls: switch paid features on/off and configure SMS.
@@ -22,7 +21,9 @@ class DeveloperController extends BaseController
      */
     public function enabledFeatures()
     {
-        return $this->successResponse(Features::all());
+        return $this->successResponse(Features::all() + [
+            'sms_setup' => Features::smsSetupVisible(),
+        ]);
     }
 
     public function features()
@@ -35,7 +36,24 @@ class DeveloperController extends BaseController
             'enabled' => (bool) ($stored[$key]->enabled ?? false),
             'enabled_at' => $stored[$key]->enabled_at ?? null,
             'enabled_by' => $stored[$key]->enabled_by ?? null,
+            'client_setup' => $key === Features::SMS
+                ? (bool) (Features::settings(Features::SMS)[Features::SMS_CLIENT_SETUP] ?? false)
+                : null,
         ])->values());
+    }
+
+    /**
+     * Let client users (with sms update permission) open the SMS setup page.
+     */
+    public function updateSmsClientSetup(Request $request)
+    {
+        $validated = $request->validate(['enabled' => ['required', 'boolean']]);
+        $this->sms->setClientSetup($validated['enabled']);
+
+        return $this->successResponse(
+            ['client_setup' => $validated['enabled']],
+            $validated['enabled'] ? 'SMS setup is now visible to users.' : 'SMS setup is hidden from users.'
+        );
     }
 
     public function updateFeature(Request $request, string $key)
@@ -67,20 +85,7 @@ class DeveloperController extends BaseController
 
     public function updateSmsSettings(Request $request)
     {
-        $validated = $request->validate([
-            'company_name' => ['nullable', 'string', 'max:60'],
-            'send_payment' => ['required', 'boolean'],
-            'send_arrears' => ['required', 'boolean'],
-            'send_reminder' => ['required', 'boolean'],
-            'reminder_days_before' => ['required', 'integer', 'between:1,30'],
-            'arrears_repeat_days' => ['required', 'integer', 'between:1,60'],
-            'templates' => ['required', 'array'],
-            'templates.*' => ['required', 'string', 'max:480'],
-        ]);
-        $validated['company_name'] = (string) ($validated['company_name'] ?? '');
-        $validated['templates'] = collect($validated['templates'])
-            ->only(array_keys(SmsService::DEFAULT_SETTINGS['templates']))
-            ->all();
+        $validated = SmsService::normaliseInput($request->validate(SmsService::validationRules()));
 
         return $this->successResponse($this->sms->saveSettings($validated), 'SMS settings saved.');
     }

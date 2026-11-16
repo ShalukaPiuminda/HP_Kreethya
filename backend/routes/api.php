@@ -44,6 +44,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Developer (vendor) controls: paid features & SMS setup
     Route::middleware('developer')->group(function () {
         Route::get('/v1/developer/features', [App\Http\Controllers\Api\V1\DeveloperController::class, 'features']);
+        Route::put('/v1/developer/features/sms/client-setup', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateSmsClientSetup']);
         Route::put('/v1/developer/features/{key}', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateFeature']);
         Route::get('/v1/developer/sms-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'smsSettings']);
         Route::put('/v1/developer/sms-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateSmsSettings']);
@@ -51,6 +52,13 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     // SMS notifications (paid feature)
+    // Client SMS setup: also needs the developer's "Show SMS setup to users" switch.
+    Route::get('/v1/sms/settings', [App\Http\Controllers\Api\V1\SmsController::class, 'settings'])
+        ->middleware(['feature:sms', 'role.permission:sms-setup,can_read']);
+    Route::put('/v1/sms/settings', [App\Http\Controllers\Api\V1\SmsController::class, 'updateSettings'])
+        ->middleware(['feature:sms', 'role.permission:sms-setup,can_update']);
+    Route::post('/v1/sms/test', [App\Http\Controllers\Api\V1\SmsController::class, 'test'])
+        ->middleware(['feature:sms', 'role.permission:sms-setup,can_update']);
     Route::get('/v1/sms/logs', [App\Http\Controllers\Api\V1\SmsController::class, 'logs'])
         ->middleware(['feature:sms', 'role.permission:sms,can_read']);
     Route::get('/v1/sms/summary', [App\Http\Controllers\Api\V1\SmsController::class, 'summary'])

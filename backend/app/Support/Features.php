@@ -38,7 +38,22 @@ class Features
 
     public static function settings(string $key): array
     {
-        return SystemFeature::query()->where('key', $key)->value('settings') ?? [];
+        $settings = SystemFeature::query()->where('key', $key)->value('settings');
+
+        if (is_string($settings)) {
+            $settings = json_decode($settings, true);
+        }
+
+        return is_array($settings) ? $settings : [];
+    }
+
+    /** Settings key on the SMS feature: lets client users open the SMS setup page. */
+    public const SMS_CLIENT_SETUP = 'client_setup';
+
+    public static function smsSetupVisible(): bool
+    {
+        return self::enabled(self::SMS)
+            && (bool) (self::settings(self::SMS)[self::SMS_CLIENT_SETUP] ?? false);
     }
 
     public static function forget(): void

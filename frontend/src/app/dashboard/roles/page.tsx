@@ -296,6 +296,12 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         description: 'View the SMS log, send custom messages and arrears reminders, resend or delete entries.',
         coverage: ['SMS log (read)', 'Send / resend / custom SMS (create)', 'Delete log entries (delete)'],
       },
+      {
+        module: 'sms-setup',
+        label: 'SMS Setup (Premium)',
+        description: 'SMS templates, reminder timing and send switches. Only available after the vendor turns on SMS setup for this system.',
+        coverage: ['Open SMS Setup page (view)', 'Save settings & send test SMS (edit)'],
+      },
     ],
   },
   {

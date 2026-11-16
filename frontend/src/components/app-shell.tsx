@@ -59,6 +59,7 @@ import {
   KeyRound,
   LockKeyhole,
   MessageSquareText,
+  SlidersHorizontal,
   LifeBuoy,
   type LucideIcon,
 } from 'lucide-react';
@@ -76,6 +77,10 @@ interface NavItem {
   developerOnly?: boolean;
   /** Paid feature: shown to everyone with a lock badge until the developer enables it. */
   feature?: FeatureKey;
+  /** Only shown when the developer allows client users to open the SMS setup page. */
+  requiresSmsSetup?: boolean;
+  /** Highlight only on this exact path (a child route has its own nav item). */
+  exact?: boolean;
 }
 
 interface NavGroup {
@@ -189,7 +194,8 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Backups & Refresh', href: '/dashboard/backups', icon: Database, superAdminOnly: true },
       { label: 'Reports', href: '/dashboard/reports', icon: ChartNoAxesCombined, module: 'reports' },
       { label: 'Report Builder', href: '/dashboard/report-builder', icon: FileCode2, developerOnly: true },
-      { label: 'SMS Notifications', href: '/dashboard/sms', icon: MessageSquareText, module: 'sms', feature: 'sms' },
+      { label: 'SMS Notifications', href: '/dashboard/sms', icon: MessageSquareText, module: 'sms', feature: 'sms', exact: true },
+      { label: 'SMS Setup', href: '/dashboard/sms/setup', icon: SlidersHorizontal, requiresSmsSetup: true },
     ],
   },
   {
@@ -204,7 +210,8 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-function isActivePath(pathname: string, href: string) {
+function isActivePath(pathname: string, href: string, exact = false) {
+  if (exact) return pathname === href;
   if (href === '/dashboard') return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -220,6 +227,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     logout,
     hasPermission,
     featureEnabled,
+    smsSetupVisible,
   } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -231,6 +239,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ...group,
         items: group.items.filter((item) => {
           if (item.developerOnly) return isDeveloper;
+          if (item.requiresSmsSetup) return smsSetupVisible && hasPermission('sms-setup', 'can_read');
           // Locked paid features stay visible so users know they can be bought.
           if (item.feature && !featureEnabled(item.feature)) return true;
           if (item.superAdminOnly) return isSuperAdmin;
@@ -238,12 +247,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           return hasPermission(item.module, 'can_read');
         }),
       })).filter((group) => group.items.length > 0),
-    [featureEnabled, hasPermission, isDeveloper, isSuperAdmin]
+    [featureEnabled, hasPermission, isDeveloper, isSuperAdmin, smsSetupVisible]
   );
   const activeGroupLabel = useMemo(
     () =>
       navGroups.find((group) =>
-        group.items.some((item) => isActivePath(pathname, item.href))
+        group.items.some((item) => isActivePath(pathname, item.href, item.exact))
       )?.label || navGroups[0]?.label || 'Main',
     [navGroups, pathname]
   );
@@ -253,7 +262,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const currentPage =
     navGroups
       .flatMap((group) => group.items)
-      .find((item) => isActivePath(pathname, item.href))?.label || 'Dashboard';
+      .find((item) => isActivePath(pathname, item.href, item.exact))?.label || 'Dashboard';
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
@@ -432,7 +441,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   }`}
                 >
                   {group.items.map((item) => {
-                    const active = isActivePath(pathname, item.href);
+                    const active = isActivePath(pathname, item.href, item.exact);
                     const Icon = item.icon;
                     const locked = !!item.feature && !featureEnabled(item.feature);
 
