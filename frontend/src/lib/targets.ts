@@ -18,6 +18,10 @@ export interface TargetSetup {
   year: number;
   yearly: TargetAmounts;
   months: (TargetAmounts & { month: number })[];
+  /** All money still owed by the branch's customers (credit sales + HP). */
+  collection_receivable: { sales: number; hp: number; total: number };
+  /** HP instalments due per month, used to pre-fill empty monthly Collection targets. */
+  collection_due: { yearly: number; months: { month: number; amount: number }[] };
   branches: { bccode: string; name: string }[];
   updated_at: string | null;
 }

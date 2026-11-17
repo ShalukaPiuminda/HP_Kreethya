@@ -87,9 +87,18 @@ class TargetController extends BaseController
             'collection' => round((float) ($row?->collection_target ?? 0), 2),
         ];
 
+        $due = $this->instalmentsDue($bc, $year);
+
         return [
             'bc' => $bc,
             'year' => $year,
+            'collection_receivable' => $this->receivable($bc),
+            'collection_due' => [
+                'yearly' => round(array_sum($due), 2),
+                'months' => collect(range(1, 12))
+                    ->map(fn (int $month) => ['month' => $month, 'amount' => round($due[$month] ?? 0, 2)])
+                    ->values(),
+            ],
             'yearly' => $amounts($rows->get(SalesTarget::YEARLY)),
             'months' => collect(range(1, 12))
                 ->map(fn (int $month) => ['month' => $month] + $amounts($rows->get($month)))
@@ -100,5 +109,57 @@ class TargetController extends BaseController
                 ->get(['bccode', 'name']),
             'updated_at' => $rows->max('updated_at'),
         ];
+    }
+
+    /**
+     * All money still to be collected from the branch's customers: unpaid
+     * credit-sale invoices plus HP agreement outstanding (incl. down payment),
+     * matching SalesService::customerOutstanding().
+     *
+     * @return array{sales: float, hp: float, total: float}
+     */
+    private function receivable(string $bc): array
+    {
+        $sales = (float) DB::table('t_invoice_sums')
+            ->where('BC', $bc)
+            ->whereIn('status', ['posted', 'partially_returned'])
+            ->selectRaw('COALESCE(SUM(CASE WHEN Net_Amount - COALESCE(returned_amount, 0) - COALESCE(paid_amount, 0) > 0 THEN Net_Amount - COALESCE(returned_amount, 0) - COALESCE(paid_amount, 0) ELSE 0 END), 0) as total')
+            ->value('total');
+
+        $hp = (float) DB::table('t_hire_purchase_sums')
+            ->where('BC', $bc)
+            ->whereIn('status', ['active', 'completed'])
+            ->selectRaw('COALESCE(SUM(COALESCE(outstanding_amount, 0) + COALESCE(down_payment_outstanding, 0)), 0) as total')
+            ->value('total');
+
+        return [
+            'sales' => round($sales, 2),
+            'hp' => round($hp, 2),
+            'total' => round($sales + $hp, 2),
+        ];
+    }
+
+    /**
+     * HP instalments falling due per month for the branch (returned agreements
+     * excluded), used to pre-fill empty Collection targets.
+     *
+     * @return array<int, float> month => amount
+     */
+    private function instalmentsDue(string $bc, int $year): array
+    {
+        $totals = [];
+        DB::table('t_instalments as i')
+            ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
+            ->where('i.BC', $bc)
+            ->whereNotIn('h.status', ['returned'])
+            ->whereDateIndexed('i.instalment_date', '>=', sprintf('%04d-01-01', $year))
+            ->whereDateIndexed('i.instalment_date', '<=', sprintf('%04d-12-31', $year))
+            ->get(['i.instalment_date', 'i.instalment_amount'])
+            ->each(function ($row) use (&$totals) {
+                $month = (int) substr((string) $row->instalment_date, 5, 2);
+                $totals[$month] = ($totals[$month] ?? 0) + (float) $row->instalment_amount;
+            });
+
+        return $totals;
     }
 }

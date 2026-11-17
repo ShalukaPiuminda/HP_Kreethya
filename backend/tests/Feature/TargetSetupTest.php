@@ -185,7 +185,77 @@ class TargetSetupTest extends TestCase
         ]);
     }
 
-    private function hpAgreement(string $no, string $date, float $amount): void
+    public function test_target_setup_returns_hp_instalments_due_for_collection_prefill(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $this->hpAgreement('HP-1', '2026-01-05', 900);
+        $this->instalment('HP-1', '2026-02-05', 300);
+        $this->instalment('HP-1', '2026-03-05', 300);
+        $this->instalment('HP-1', '2026-03-20', 150.5);
+        $this->instalment('HP-1', '2027-01-05', 300);          // other year
+        $this->hpAgreement('HP-RET', '2026-01-05', 500, 'returned');
+        $this->instalment('HP-RET', '2026-02-05', 999);        // returned agreement
+
+        $this->getJson('/api/v1/targets?year=2026&bc=HQ')
+            ->assertOk()
+            ->assertJsonCount(12, 'data.collection_due.months')
+            ->assertJsonPath('data.collection_due.months.0.amount', 0)
+            ->assertJsonPath('data.collection_due.months.1.amount', 300)
+            ->assertJsonPath('data.collection_due.months.2.amount', 450.5)
+            ->assertJsonPath('data.collection_due.yearly', 750.5)
+            ->assertJsonPath('data.yearly.collection', 0);
+    }
+
+    public function test_target_setup_returns_total_money_to_collect_from_customers(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        // Credit sales: 1000 - 200 paid - 100 returned = 700 outstanding; a fully paid one adds 0.
+        $this->invoice('INV-1', '2026-01-10', 1000, 'HQ');
+        DB::table('t_invoice_sums')->where('Invoice_no', 'INV-1')
+            ->update(['status' => 'partially_returned', 'paid_amount' => 200, 'returned_amount' => 100]);
+        $this->invoice('INV-PAID', '2026-01-10', 500, 'HQ');
+        DB::table('t_invoice_sums')->where('Invoice_no', 'INV-PAID')
+            ->update(['status' => 'posted', 'paid_amount' => 500]);
+        $this->invoice('INV-OTHER', '2026-01-10', 999, 'BR2');
+        DB::table('t_invoice_sums')->where('Invoice_no', 'INV-OTHER')->update(['status' => 'posted']);
+
+        // HP: 1500 outstanding + 250 down payment outstanding; returned agreements are ignored.
+        $this->hpAgreement('HP-1', '2026-01-05', 2000);
+        DB::table('t_hire_purchase_sums')->where('invoice_no', 'HP-1')
+            ->update(['outstanding_amount' => 1500, 'down_payment_outstanding' => 250]);
+        $this->hpAgreement('HP-RET', '2026-01-05', 900, 'returned');
+        DB::table('t_hire_purchase_sums')->where('invoice_no', 'HP-RET')
+            ->update(['outstanding_amount' => 900]);
+
+        $this->getJson('/api/v1/targets?year=2026&bc=HQ')
+            ->assertOk()
+            ->assertJsonPath('data.collection_receivable.sales', 700)
+            ->assertJsonPath('data.collection_receivable.hp', 1750)
+            ->assertJsonPath('data.collection_receivable.total', 2450);
+    }
+
+    private function instalment(string $invoiceNo, string $date, float $amount): void
+    {
+        DB::table('t_instalments')->insert([
+            'invoice_no' => $invoiceNo,
+            'agreement_no' => "AG-{$invoiceNo}",
+            'invoice_date' => '2026-01-01',
+            'customer_code' => 'CUST001',
+            'instalment_date' => $date,
+            'instalment_amount' => $amount,
+            'base_amount' => $amount,
+            'instalment' => $amount,
+            'amount_pay' => 0,
+            'balance_amount' => $amount,
+            'status' => 'pending',
+            'BC' => 'HQ',
+            'UID' => 'admin',
+        ]);
+    }
+
+    private function hpAgreement(string $no, string $date, float $amount, string $status = 'active'): void
     {
         MSchema::firstOrCreate(['SchemaType' => 'TEST'], [
             'DownpaymentPrecentage' => 20,
@@ -216,6 +286,7 @@ class TargetSetupTest extends TestCase
             'due_amount' => 0,
             'gross_amount' => $amount,
             'net_amount' => $amount,
+            'status' => $status,
             'BC' => 'HQ',
             'UID' => 'admin',
         ]);

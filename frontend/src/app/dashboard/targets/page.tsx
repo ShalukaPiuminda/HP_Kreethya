@@ -39,6 +39,8 @@ export default function TargetSetupPage() {
   const [yearly, setYearly] = useState<Draft>(emptyDraft());
   const [months, setMonths] = useState<Draft[]>(() => Array.from({ length: 12 }, emptyDraft));
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [collectionAutoFilled, setCollectionAutoFilled] = useState(false);
+  const [receivable, setReceivable] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -47,9 +49,22 @@ export default function TargetSetupPage() {
   const branch = bc || user?.BC || '';
 
   const apply = useCallback((data: TargetSetup) => {
+    let autoFilled = false;
+    // Empty Collection targets default to the HP instalments falling due.
+    const withDue = (amounts: TargetAmounts, due: number | undefined): Draft => {
+      const draft = toDraft(amounts);
+      if (!(amounts.collection > 0) && due && due > 0) {
+        draft.collection = String(due);
+        autoFilled = true;
+      }
+      return draft;
+    };
+    const dueByMonth = new Map(data.collection_due?.months.map((row) => [row.month, row.amount]));
     setBranches(data.branches);
-    setYearly(toDraft(data.yearly));
-    setMonths(data.months.map(toDraft));
+    setYearly(withDue(data.yearly, data.collection_receivable?.total));
+    setReceivable(data.collection_receivable?.total ?? 0);
+    setMonths(data.months.map((row) => withDue(row, dueByMonth.get(row.month))));
+    setCollectionAutoFilled(autoFilled);
     setUpdatedAt(data.updated_at);
   }, []);
 
@@ -199,6 +214,12 @@ export default function TargetSetupPage() {
         </div>
       </section>
 
+      {collectionAutoFilled && !loading && (
+        <p className="rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-2.5 text-sm text-indigo-700">
+          Collection targets pre-filled — yearly from all money customers still owe, monthly from HP instalments due. Review and Save to keep them.
+        </p>
+      )}
+
       <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -225,6 +246,16 @@ export default function TargetSetupPage() {
                     onChange={(event) => setYearly((current) => ({ ...current, [key]: event.target.value }))}
                     className={`${inputClass} font-semibold`}
                   />
+                  {key === 'collection' && receivable > 0 && (
+                    <span className="mt-1 block text-right text-xs text-slate-500">
+                      Total to collect {financeMoney(receivable)}
+                      {num(yearly.collection) < receivable && (
+                        <span className="block font-semibold text-amber-700">
+                          Remaining {financeMoney(Math.round((receivable - num(yearly.collection)) * 100) / 100)}
+                        </span>
+                      )}
+                    </span>
+                  )}
                 </td>
               ))}
             </tr>

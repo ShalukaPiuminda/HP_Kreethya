@@ -80,7 +80,7 @@ export function HPDashboardPanel({ from, to }: { from: string; to: string }) {
         ? `${arrears.agreements} agreement${arrears.agreements === 1 ? '' : 's'} · ${arrears.instalments} instalment${arrears.instalments === 1 ? '' : 's'}`
         : undefined,
       icon: AlertTriangle,
-      href: '/resources/reports/hp-arrears-report.json',
+      href: '/dashboard/reports/custom/hp-arrears-report',
     },
     {
       label: 'Portfolio at risk',
