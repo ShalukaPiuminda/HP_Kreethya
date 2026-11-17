@@ -8,8 +8,8 @@ export type DayPart = 'morning' | 'afternoon' | 'evening' | 'night';
 export function dayPartFor(date: Date): DayPart {
   const hour = date.getHours();
   if (hour >= 5 && hour < 12) return 'morning';
-  if (hour >= 12 && hour < 17) return 'afternoon';
-  if (hour >= 17 && hour < 20) return 'evening';
+  if (hour >= 12 && hour < 16) return 'afternoon';
+  if (hour >= 16 && hour < 20) return 'evening';
   return 'night';
 }
 

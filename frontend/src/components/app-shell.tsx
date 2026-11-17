@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -573,11 +574,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* On desktop the floating sidebar overlays the left of <main>; this padding keeps
               content clear of it while full-bleed backgrounds can run underneath. */}
           <div
-            className={`transition-[padding] duration-300 print:pl-0 ${collapsed ? 'lg:pl-[100px]' : 'lg:pl-[296px]'}`}
+            className={`flex min-h-full flex-col transition-[padding] duration-300 print:block print:pl-0 ${collapsed ? 'lg:pl-[100px]' : 'lg:pl-[296px]'}`}
           >
-            <div className="mx-auto w-full max-w-[1600px] p-4 sm:p-6 lg:p-8 print-sheet print:max-w-none">
+            <div className="mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-6 lg:p-8 print-sheet print:max-w-none">
               {children}
             </div>
+            <footer className="mx-auto flex w-full max-w-[1600px] items-center justify-center gap-2.5 border-t border-slate-200/80 px-4 py-3 text-xs font-medium text-slate-500 sm:px-6 lg:px-8 print:hidden">
+              Developed by
+              <a
+                href="https://www.kreethya.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Kreethya — visit www.kreethya.com"
+                title="www.kreethya.com"
+                className="group rounded-md px-1 py-0.5 transition hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+              >
+                {/* Soft glow keeps the dark-green wordmark legible on the dark theme. */}
+                <Image
+                  src="/kreethya-logo.webp"
+                  alt="Kreethya"
+                  width={1520}
+                  height={378}
+                  className="brand-glow h-5 w-auto"
+                />
+              </a>
+            </footer>
           </div>
         </main>
       </div>

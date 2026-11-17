@@ -204,6 +204,20 @@ a {
   .greeting-hero { display: none; }
 }
 
+/* Footer brand logo: a faint green halo on light, a white glow on dark so the
+   dark-green wordmark stays legible. Brightens on hover. */
+.brand-glow {
+  filter: drop-shadow(0 0 4px rgb(52 211 153 / 0.25));
+  transition: filter 200ms ease;
+}
+.group:hover .brand-glow { filter: drop-shadow(0 0 6px rgb(52 211 153 / 0.5)); }
+:root.dark .brand-glow {
+  filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.85)) drop-shadow(0 0 6px rgb(255 255 255 / 0.35));
+}
+:root.dark .group:hover .brand-glow {
+  filter: drop-shadow(0 0 1.5px rgb(255 255 255 / 0.95)) drop-shadow(0 0 10px rgb(110 231 183 / 0.55));
+}
+
 /* Sidebar: a short light runs around the selected item twice, then settles into a soft outline. */
 @property --nav-beam-angle {
   syntax: '<angle>';

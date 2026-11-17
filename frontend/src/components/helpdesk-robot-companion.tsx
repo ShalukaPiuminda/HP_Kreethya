@@ -8,12 +8,13 @@ import {
   ArrowRight,
   Bot,
   ChevronRight,
-  ExternalLink,
   Flame,
   HelpCircle,
   LifeBuoy,
   LoaderCircle,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Minus,
   Paperclip,
   Plus,
@@ -178,6 +179,20 @@ const FAQ_KNOWLEDGE_BASE = [
   },
 ];
 
+const CHAT_DEFAULT_SIZE = { width: 410, height: 620 };
+const CHAT_EXPANDED_SIZE = { width: 720, height: 860 };
+const CHAT_MIN_SIZE = { width: 360, height: 460 };
+
+/** Keep the chat window between its minimum size and the viewport (minus the robot/margins). */
+function clampChatSize(width: number, height: number) {
+  const maxWidth = Math.max(CHAT_MIN_SIZE.width, window.innerWidth - 40);
+  const maxHeight = Math.max(CHAT_MIN_SIZE.height, window.innerHeight - 112);
+  return {
+    width: Math.round(Math.min(maxWidth, Math.max(CHAT_MIN_SIZE.width, width))),
+    height: Math.round(Math.min(maxHeight, Math.max(CHAT_MIN_SIZE.height, height))),
+  };
+}
+
 export function HelpDeskRobotCompanion() {
   const pathname = usePathname();
   const { user, hasPermission } = useAuth();
@@ -188,6 +203,33 @@ export function HelpDeskRobotCompanion() {
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [activeTab, setActiveTab] = useState<'chat' | 'tickets' | 'faqs'>('chat');
+
+  // Chat window size: opens compact; the user can drag the top-left corner or use
+  // the expand button to make it larger. The window is anchored bottom-right.
+  const [chatSize, setChatSize] = useState(CHAT_DEFAULT_SIZE);
+  const isExpanded = chatSize.width > CHAT_DEFAULT_SIZE.width || chatSize.height > CHAT_DEFAULT_SIZE.height;
+
+  const startChatResize = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      event.preventDefault();
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const start = chatSize;
+      const onMove = (move: PointerEvent) => setChatSize(clampChatSize(start.width + startX - move.clientX, start.height + startY - move.clientY));
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        document.body.style.userSelect = '';
+      };
+      document.body.style.userSelect = 'none';
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [chatSize]
+  );
+
+  const toggleChatExpanded = () =>
+    setChatSize(isExpanded ? CHAT_DEFAULT_SIZE : clampChatSize(CHAT_EXPANDED_SIZE.width, CHAT_EXPANDED_SIZE.height));
 
   // Helpdesk Data state
   const [requests, setRequests] = useState<HelpDeskRequest[]>([]);
@@ -722,8 +764,21 @@ export function HelpDeskRobotCompanion() {
         <div
           role="dialog"
           aria-label="Help Desk Chatbot"
-          className="fixed bottom-24 right-5 z-50 flex h-[620px] max-h-[calc(100vh-7rem)] w-[410px] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-5 duration-250 print:hidden"
+          style={{ width: chatSize.width, height: chatSize.height }}
+          className="fixed bottom-24 right-5 z-50 flex max-h-[calc(100vh-7rem)] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-5 duration-250 print:hidden"
         >
+          {/* Resize handle: drag the top-left corner to grow or shrink the window. */}
+          <span
+            role="separator"
+            aria-label="Resize chat window"
+            title="Drag to resize"
+            onPointerDown={startChatResize}
+            onDoubleClick={() => setChatSize(CHAT_DEFAULT_SIZE)}
+            className="absolute left-0 top-0 z-10 hidden h-5 w-5 cursor-nwse-resize touch-none sm:block"
+          >
+            <span className="absolute left-1.5 top-1.5 h-2.5 w-2.5 rounded-tl-md border-l-2 border-t-2 border-white/50 transition hover:border-white" />
+          </span>
+
           {/* Header */}
           <div className="relative flex items-center justify-between bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 px-4 py-3.5 text-white shadow-sm">
             <div className="flex items-center gap-2.5">
@@ -757,14 +812,15 @@ export function HelpDeskRobotCompanion() {
               >
                 <RefreshCw className={`h-4 w-4 ${loadingRequests ? 'animate-spin' : ''}`} />
               </button>
-              <Link
-                href="/dashboard/help-desk"
-                onClick={() => setIsOpen(false)}
-                title="Open full Help Desk page"
-                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition"
+              <button
+                type="button"
+                onClick={toggleChatExpanded}
+                title={isExpanded ? 'Restore size' : 'Enlarge chat'}
+                aria-label={isExpanded ? 'Restore chat size' : 'Enlarge chat'}
+                className="hidden rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white sm:inline-flex"
               >
-                <ExternalLink className="h-4 w-4" />
-              </Link>
+                {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
@@ -1181,17 +1237,6 @@ export function HelpDeskRobotCompanion() {
                     </div>
                   ))
                 )}
-              </div>
-
-              <div className="pt-3 border-t border-slate-200 text-center">
-                <Link
-                  href="/dashboard/help-desk"
-                  onClick={() => setIsOpen(false)}
-                  className="text-xs font-semibold text-indigo-600 hover:underline flex items-center justify-center gap-1"
-                >
-                  <span>Open Complete Help Desk Management Page</span>
-                  <ExternalLink className="h-3 w-3" />
-                </Link>
               </div>
             </div>
           )}
