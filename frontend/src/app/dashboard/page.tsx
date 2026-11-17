@@ -6,6 +6,8 @@ import {
   BadgeDollarSign,
   Boxes,
   CalendarRange,
+  Check,
+  ChevronDown,
   HandCoins,
   Landmark,
   LayoutDashboard,
@@ -87,6 +89,7 @@ export default function DashboardPage() {
   const [stockValue, setStockValue] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<TabId>('overview');
+  const [periodOpen, setPeriodOpen] = useState(false);
 
   const canReports = hasPermission('reports', 'can_read');
   const canItems = hasPermission('items', 'can_read');
@@ -244,29 +247,68 @@ export default function DashboardPage() {
         badges={[user?.role?.name, user?.BC ? `Branch ${user.BC}` : undefined].filter((badge): badge is string => !!badge)}
         actions={
           showsPeriod ? (
-            <div className="flex flex-wrap items-end gap-2 rounded-2xl bg-white/80 p-2 shadow-sm ring-1 ring-white/70 backdrop-blur">
-              <label className="relative">
-                <span className="sr-only">Period</span>
-                <CalendarRange className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <select
-                  value={preset}
-                  onChange={(event) => choosePreset(event.target.value as Preset)}
-                  className="rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-8 text-sm font-semibold text-slate-700"
+            <div className="flex flex-col items-end gap-2">
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={periodOpen}
+                  aria-label="Period"
+                  onClick={() => setPeriodOpen((open) => !open)}
+                  onKeyDown={(event) => event.key === 'Escape' && setPeriodOpen(false)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 py-2 pl-3 pr-2.5 text-sm font-semibold text-slate-700 shadow-sm backdrop-blur transition hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-200"
                 >
-                  {PRESETS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              </label>
+                  <CalendarRange className="h-4 w-4 text-slate-400" aria-hidden />
+                  {PRESETS.find((option) => option.value === preset)?.label}
+                  <ChevronDown className={`h-4 w-4 text-slate-400 transition ${periodOpen ? 'rotate-180' : ''}`} aria-hidden />
+                </button>
+                {periodOpen && (
+                  <>
+                    <div className="fixed inset-0 z-10" aria-hidden onClick={() => setPeriodOpen(false)} />
+                    <ul
+                      role="listbox"
+                      aria-label="Period"
+                      className="absolute right-0 top-full z-20 mt-1.5 w-44 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10"
+                    >
+                      {PRESETS.map((option) => {
+                        const selected = option.value === preset;
+                        return (
+                          <li key={option.value} role="option" aria-selected={selected}>
+                            <button
+                              type="button"
+                              autoFocus={selected}
+                              onClick={() => {
+                                choosePreset(option.value);
+                                setPeriodOpen(false);
+                              }}
+                              onKeyDown={(event) => event.key === 'Escape' && setPeriodOpen(false)}
+                              className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm transition focus:outline-none ${
+                                selected
+                                  ? 'bg-indigo-50 font-semibold text-indigo-700'
+                                  : 'font-medium text-slate-700 hover:bg-slate-100 focus:bg-slate-100'
+                              }`}
+                            >
+                              {option.label}
+                              {selected && <Check className="h-4 w-4 text-indigo-600" aria-hidden />}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
+                )}
+              </div>
               {preset === 'custom' && (
-                <>
-                  <label className="text-xs font-semibold text-slate-600">
+                <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl bg-white/80 p-1.5 shadow-sm ring-1 ring-slate-200/70 backdrop-blur">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
                     From
-                    <input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} className="mt-1 block rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700" />
+                    <input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
                   </label>
-                  <label className="text-xs font-semibold text-slate-600">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
                     To
-                    <input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} className="mt-1 block rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700" />
+                    <input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
                   </label>
-                </>
+                </div>
               )}
             </div>
           ) : undefined

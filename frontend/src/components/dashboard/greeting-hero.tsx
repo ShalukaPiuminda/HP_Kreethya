@@ -164,12 +164,13 @@ export function GreetingHero({
   return (
     <section
       ref={sectionRef}
-      className={`greeting-hero relative -mt-4 overflow-hidden sm:-mt-6 lg:-mt-8 ${bleed ? '' : '-mx-4 sm:-mx-6 lg:-mx-8'}`}
+      className={`greeting-hero relative -mt-4 sm:-mt-6 lg:-mt-8 ${bleed ? '' : '-mx-4 sm:-mx-6 lg:-mx-8'}`}
       style={bleed ? { marginLeft: -bleed.left, marginRight: -bleed.right } : undefined}
       aria-label="Greeting"
     >
-      {/* Sky layers, masked so they dissolve into the page background below. */}
-      <div className={`gh-mask absolute inset-0 ${darkTheme && part && !darkScene ? 'gh-mask-late' : ''}`} aria-hidden>
+      {/* Sky layers, masked so they dissolve into the page background below. Only this
+          layer clips, so popovers in `actions` (e.g. the period menu) can extend past the hero. */}
+      <div className={`gh-mask absolute inset-0 overflow-hidden ${darkTheme && part && !darkScene ? 'gh-mask-late' : ''}`} aria-hidden>
         {part && scene && (
           // Keyed by theme so switching themes fades the new sky in.
           <div key={darkScene ? 'dark' : 'light'} className={`gh-fade-in absolute inset-0 ${darkTheme && !darkScene ? 'gh-day-on-dark' : ''}`}>
@@ -228,7 +229,7 @@ export function GreetingHero({
           </h1>
           <p className={`mt-1 text-sm ${light ? 'text-white/70' : 'text-[#475569]'}`}>{part ? COPY[part].line : ' '}</p>
         </div>
-        {actions && <div className="flex flex-wrap items-end gap-2">{actions}</div>}
+        {actions && <div className="relative z-20 flex flex-wrap items-end gap-2">{actions}</div>}
       </div>
     </section>
   );
