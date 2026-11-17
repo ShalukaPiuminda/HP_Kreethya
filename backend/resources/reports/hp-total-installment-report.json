@@ -1,0 +1,156 @@
+{
+    "format": "erp-custom-report",
+    "version": 1,
+    "slug": "hp-total-installment-report",
+    "name": "HP Total Installment Report",
+    "category": "HP",
+    "description": null,
+    "sql_query": "SELECT\n    h.invoice_no                                             AS invoice_no,\n    MIN(CASE WHEN a.instalment_date < :to AND a.balance > 0\n             THEN a.instalment_date END)                     AS arrears_date,\n    h.agreement_no                                           AS agreement_no,\n    h.customer_nic                                           AS customer_nic,\n    h.customer_name                                          AS customer_name,\n    h.invoice_date                                           AS sales_date,\n    h.no_of_instalment                                       AS no_of_instalment,\n    h.instalment                                             AS instalment,\n    ROUND(SUM(a.instalment_amount), 2)                       AS total_of_instalment,\n    ROUND(SUM(a.paid_amount), 2)                             AS paid_amount,\n    ROUND(SUM(a.balance), 2)                                 AS total_balance\nFROM t_hire_purchase_sums h\nJOIN (\n    SELECT\n        t.invoice_no,\n        t.instalment_date,\n        t.instalment                                         AS instalment_amount,\n        LEAST(t.instalment, COALESCE(p.paid, 0))             AS paid_amount,\n        GREATEST(t.instalment - COALESCE(p.paid, 0), 0)      AS balance\n    FROM t_instalments t\n    LEFT JOIN (\n        SELECT ip.instalment_id,\n               SUM(ip.principal_amount + ip.discount_amount) AS paid\n        FROM t_hp_installment_payments ip\n        WHERE ip.BC = :bc\n          AND ip.status = 'posted'\n          AND ip.payment_date <= :to\n        GROUP BY ip.instalment_id\n    ) p ON p.instalment_id = t.id\n    WHERE t.BC = :bc\n      AND t.status NOT IN ('cancelled', 'converted')\n) a ON a.invoice_no = h.invoice_no\nWHERE h.BC = :bc\n  AND h.status = 'active'\n  AND h.invoice_date <= :to\n  AND (:store_id IS NULL OR h.store_id      = :store_id)\n  AND (:customer IS NULL OR h.customer_code = :customer)\n  AND (:search   IS NULL OR h.customer_nic  LIKE CONCAT('%', :search, '%')\n                         OR h.customer_name LIKE CONCAT('%', :search, '%')\n                         OR h.agreement_no  LIKE CONCAT('%', :search, '%')\n                         OR h.invoice_no    LIKE CONCAT('%', :search, '%'))\nGROUP BY h.id, h.invoice_no, h.agreement_no, h.customer_nic, h.customer_name,\n         h.invoice_date, h.no_of_instalment, h.instalment\nHAVING total_balance > 0\nORDER BY h.invoice_no;",
+    "parameters": [
+        {
+            "name": "to",
+            "label": "To",
+            "type": "date",
+            "required": true,
+            "default": "today",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "store_id",
+            "label": "Store",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "stores",
+            "options": []
+        },
+        {
+            "name": "customer",
+            "label": "Customer",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "customers",
+            "options": []
+        },
+        {
+            "name": "search",
+            "label": "Search",
+            "type": "text",
+            "required": false,
+            "default": null,
+            "source": null,
+            "options": []
+        }
+    ],
+    "columns": [
+        {
+            "key": "invoice_no",
+            "label": "Invoice No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "arrears_date",
+            "label": "Arrears Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "agreement_no",
+            "label": "Agreement No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "customer_nic",
+            "label": "Customer Nic",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "customer_name",
+            "label": "Customer Name",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "sales_date",
+            "label": "Sales Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "no_of_instalment",
+            "label": "No Of Instalment",
+            "align": "right",
+            "format": "number",
+            "total": true
+        },
+        {
+            "key": "instalment",
+            "label": "Instalment",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "total_of_instalment",
+            "label": "Total Of Instalment",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "paid_amount",
+            "label": "Paid Amount",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "total_balance",
+            "label": "Total Balance",
+            "align": "right",
+            "format": "money",
+            "total": true
+        }
+    ],
+    "layout": {
+        "page_size": "A4",
+        "orientation": "auto",
+        "margins": "normal",
+        "font_size": "normal",
+        "wrap_text": true,
+        "table_lines": "grid",
+        "header": {
+            "show_company": true,
+            "show_branch": false,
+            "text": "",
+            "align": "center",
+            "show_filters": true,
+            "repeat": false
+        },
+        "footer": {
+            "text": "",
+            "show_generated": true,
+            "show_page_numbers": true
+        },
+        "colors": {
+            "title": "#0F172A",
+            "header_bg": "#F1F5F9",
+            "header_text": "#334155",
+            "stripe_bg": "",
+            "border": "#E2E8F0"
+        }
+    },
+    "is_published": true,
+    "sort_order": 4
+}

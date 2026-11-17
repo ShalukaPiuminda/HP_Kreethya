@@ -432,7 +432,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           } ${
                             active
                               ? 'nav-beam bg-indigo-50 font-semibold text-indigo-700'
-                              : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-950'
+                              : 'nav-beam-hover font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-950'
                           }`}
                         >
                           <Icon
