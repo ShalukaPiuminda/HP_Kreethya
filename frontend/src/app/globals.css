@@ -1,7 +1,25 @@
 @import "tailwindcss";
+/* Dark theme: remaps the colour palette under html.dark (see theme.css). */
+@import "./theme.css";
+
+/* `dark:` utilities follow the app's theme switch rather than only the OS setting. */
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   color-scheme: light;
+  --surface: #fff;
+  --surface-raised: #fff;
+  --app-bg: #f8fafc;
+  --chart-grid: #e2e8f0;
+  --chart-axis: #64748b;
+  --chart-cursor: #94a3b8;
+  --scrollbar-track: rgba(241, 245, 249, 0.9);
+  --scrollbar-thumb: rgba(148, 163, 184, 0.55);
+}
+
+:root.dark {
+  --scrollbar-track: rgba(30, 41, 59, 0.6);
+  --scrollbar-thumb: rgba(100, 116, 139, 0.55);
 }
 
 * {
@@ -9,13 +27,21 @@
 }
 
 html {
-  background: #f8fafc;
+  background: var(--app-bg);
 }
 
 body {
   margin: 0;
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--app-bg);
+  color: var(--color-slate-900);
+}
+
+/* Smooth the switch between themes without animating every hover. */
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, fill 0.25s ease, stroke 0.25s ease !important;
 }
 
 button,
@@ -44,7 +70,7 @@ a {
 
 .sidebar-scrollbar {
   scrollbar-gutter: stable;
-  scrollbar-color: rgba(148, 163, 184, 0.55) rgba(241, 245, 249, 0.9);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
 }
 
@@ -60,13 +86,13 @@ a {
 }
 
 .sidebar-scrollbar::-webkit-scrollbar-track {
-  background: rgba(241, 245, 249, 0.9);
+  background: var(--scrollbar-track);
   border-radius: 999px;
 }
 
 .sidebar-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.55);
-  border: 2px solid rgba(241, 245, 249, 0.9);
+  background: var(--scrollbar-thumb);
+  border: 2px solid var(--scrollbar-track);
   border-radius: 999px;
 }
 
@@ -153,6 +179,19 @@ a {
 @keyframes gh-drift {
   from { transform: translateX(-24px); }
   to { transform: translateX(24px); }
+}
+/* Dark theme, daylight sky: blend the bright sky down into the dark page. */
+.greeting-hero .gh-day-on-dark::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent 0%, transparent 64%, color-mix(in oklab, var(--app-bg) 75%, transparent) 86%, var(--app-bg) 100%);
+}
+/* Keep the bright sky fully opaque behind the greeting text before it fades out. */
+.greeting-hero .gh-mask.gh-mask-late {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, rgba(0, 0, 0, 0.6) 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 68%, rgba(0, 0, 0, 0.6) 86%, transparent 100%);
 }
 .greeting-hero .gh-drift { animation: gh-drift 40s ease-in-out infinite alternate; }
 .greeting-hero .gh-drift-slow { animation: gh-drift 60s ease-in-out infinite alternate-reverse; }

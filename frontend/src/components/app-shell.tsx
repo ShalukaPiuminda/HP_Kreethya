@@ -68,6 +68,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useFieldTabbing } from '@/lib/use-popup-keyboard';
 import type { FeatureKey } from '@/lib/auth-types';
 import { HelpDeskRobotCompanion } from '@/components/helpdesk-robot-companion';
+import { ThemeSegmented, ThemeToggleButton } from '@/components/theme-toggle';
 
 interface NavItem {
   label: string;
@@ -487,6 +488,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </p>
                   </div>
                   <div className="my-1 h-px bg-slate-100" />
+                  <div className="px-1.5 pb-1.5 pt-1">
+                    <p className="mb-1.5 px-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Theme</p>
+                    <ThemeSegmented />
+                  </div>
+                  <div className="my-1 h-px bg-slate-100" />
                   <button
                     type="button"
                     role="menuitem"
@@ -525,6 +531,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {user?.role?.name} · {user?.BC}
                   </span>
                 </span>
+                <ThemeToggleButton className="-mr-1.5" />
                 <button
                   type="button"
                   aria-label="Account menu"
@@ -559,6 +566,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {user?.BC} branch
             </p>
           </div>
+          <ThemeToggleButton className="ml-auto" />
         </header>
 
         <main className="content-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto print:block print:overflow-visible">

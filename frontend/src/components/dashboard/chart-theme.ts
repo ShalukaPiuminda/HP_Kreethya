@@ -2,8 +2,12 @@
 // adjacent pair (dataviz validate_palette.js, light surface): indigo + orange.
 export const SERIES_PRIMARY = '#4f46e5';
 export const SERIES_SECONDARY = '#eb6834';
-export const GRID_COLOR = '#e2e8f0';
-export const AXIS_TEXT = '#64748b';
+// Neutrals come from CSS variables (globals.css) so charts follow the light/dark theme.
+export const GRID_COLOR = 'var(--chart-grid)';
+export const AXIS_TEXT = 'var(--chart-axis)';
+export const CURSOR_COLOR = 'var(--chart-cursor)';
+/** Ring drawn around line-chart dots so they separate from the card behind them. */
+export const DOT_RING = 'var(--surface)';
 
 export const AXIS_TICK = { fill: AXIS_TEXT, fontSize: 11 };
 

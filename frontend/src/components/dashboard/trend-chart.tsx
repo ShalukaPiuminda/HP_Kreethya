@@ -4,7 +4,7 @@ import { useId, useMemo } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { ReportPoint } from '@/lib/reports';
 import { ChartLegend, ChartTooltip } from './chart-tooltip';
-import { AXIS_TICK, GRID_COLOR, SERIES_PRIMARY, SERIES_SECONDARY, compactNumber } from './chart-theme';
+import { AXIS_TICK, CURSOR_COLOR, DOT_RING, GRID_COLOR, SERIES_PRIMARY, SERIES_SECONDARY, compactNumber } from './chart-theme';
 
 const dayLabel = new Intl.DateTimeFormat('en-LK', { day: 'numeric', month: 'short' });
 const fullDayLabel = new Intl.DateTimeFormat('en-LK', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -92,7 +92,7 @@ export function TrendChart({
                 />
                 <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={48} tickFormatter={compactNumber} />
                 <Tooltip
-                  cursor={{ stroke: '#94a3b8', strokeDasharray: '4 4' }}
+                  cursor={{ stroke: CURSOR_COLOR, strokeDasharray: '4 4' }}
                   content={<ChartTooltip labelFormatter={(value) => fullDayLabel.format(parseDay(value))} />}
                 />
                 <Area
@@ -102,7 +102,7 @@ export function TrendChart({
                   stroke={SERIES_PRIMARY}
                   strokeWidth={2}
                   fill={`url(#${gradientId})`}
-                  activeDot={{ r: 5, stroke: '#ffffff', strokeWidth: 2 }}
+                  activeDot={{ r: 5, stroke: DOT_RING, strokeWidth: 2 }}
                 />
                 <Area
                   type="monotone"
@@ -111,7 +111,7 @@ export function TrendChart({
                   stroke={SERIES_SECONDARY}
                   strokeWidth={2}
                   fill="transparent"
-                  activeDot={{ r: 5, stroke: '#ffffff', strokeWidth: 2 }}
+                  activeDot={{ r: 5, stroke: DOT_RING, strokeWidth: 2 }}
                 />
               </AreaChart>
             </ResponsiveContainer>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTheme } from '@/lib/theme';
 
 export type DayPart = 'morning' | 'afternoon' | 'evening' | 'night';
 
@@ -55,6 +56,32 @@ const SKY: Record<
     lightPosition: 'right-[11%] -top-[40%] h-[140%] w-[30%]',
     haze: 'radial-gradient(70% 90% at 0% 100%, rgba(67, 56, 202, 0.25), transparent 70%)',
     text: 'light',
+  },
+};
+
+/**
+ * Dark-theme skies for the after-dark parts of the day. Morning and afternoon keep
+ * their bright daylight skies in the dark theme too (a dark sky always reads as
+ * night); the banner mask dissolves them into the dark page from the bottom.
+ *  - evening: violet dusk over a smouldering sunset on the left
+ *  - night: near-black sky, moonlight and a faint aurora
+ */
+type DarkPart = 'evening' | 'night';
+const isDarkPart = (part: DayPart): part is DarkPart => part === 'evening' || part === 'night';
+
+const DARK_SKY: Record<DarkPart, { sky: string; light: string; lightPosition: string; haze: string }> = {
+  evening: {
+    sky: 'linear-gradient(180deg, #100d26 0%, #241839 42%, #4a2343 76%, #763b3a 100%)',
+    light: 'radial-gradient(closest-side, rgba(255, 140, 90, 0.5), rgba(220, 90, 90, 0.2) 55%, transparent)',
+    lightPosition: '-left-[4%] -bottom-[70%] h-[160%] w-[40%]',
+    haze: 'radial-gradient(60% 80% at 100% 0%, rgba(30, 30, 80, 0.5), transparent 70%)',
+  },
+  night: {
+    sky: 'linear-gradient(180deg, #050914 0%, #0a1124 55%, #111a35 100%)',
+    light: 'radial-gradient(closest-side, rgba(196, 208, 245, 0.22), rgba(150, 165, 220, 0.08) 60%, transparent)',
+    lightPosition: 'right-[11%] -top-[40%] h-[140%] w-[30%]',
+    haze:
+      'radial-gradient(50% 70% at 20% 0%, rgba(45, 212, 191, 0.12), transparent 70%), radial-gradient(60% 80% at 45% 10%, rgba(99, 102, 241, 0.16), transparent 70%)',
   },
 };
 
@@ -126,8 +153,13 @@ export function GreetingHero({
   }, []);
 
   const part = now ? preview ?? dayPartFor(now) : null;
-  const scene = part ? SKY[part] : null;
-  const light = scene?.text === 'light';
+  const darkTheme = useTheme().resolved === 'dark';
+  // In the dark theme only evening and night swap to their dark skies; daylight
+  // skies stay bright (with dark text) and fade into the dark page below.
+  const darkScene = darkTheme && part !== null && isDarkPart(part);
+  const scene = part ? (darkScene && isDarkPart(part) ? DARK_SKY[part] : SKY[part]) : null;
+  const light = part ? darkScene || SKY[part].text === 'light' : false;
+  const stars = part ? (darkScene && isDarkPart(part) ? DARK_STARS[part] : part === 'night' ? 1 : 0) : 0;
 
   return (
     <section
@@ -137,27 +169,31 @@ export function GreetingHero({
       aria-label="Greeting"
     >
       {/* Sky layers, masked so they dissolve into the page background below. */}
-      <div className="gh-mask absolute inset-0" aria-hidden>
+      <div className={`gh-mask absolute inset-0 ${darkTheme && part && !darkScene ? 'gh-mask-late' : ''}`} aria-hidden>
         {part && scene && (
-          <div className="gh-fade-in absolute inset-0">
+          // Keyed by theme so switching themes fades the new sky in.
+          <div key={darkScene ? 'dark' : 'light'} className={`gh-fade-in absolute inset-0 ${darkTheme && !darkScene ? 'gh-day-on-dark' : ''}`}>
             <div className="absolute inset-0" style={{ background: scene.sky }} />
             <div className="absolute inset-0" style={{ background: scene.haze }} />
             <div
               className={`gh-breathe absolute rounded-full blur-2xl ${scene.lightPosition}`}
               style={{ background: scene.light }}
             />
-            <SkyDetails part={part} />
-            {part === 'night' && (
-              <>
+            {stars > 0 && (
+              <div className="absolute inset-0" style={{ opacity: stars }}>
                 {STARS.map(([x, y, size, delay]) => (
                   <span
                     key={`${x}-${y}`}
-                    className="gh-twinkle absolute rounded-full bg-white"
+                    className="gh-twinkle absolute rounded-full bg-[#fff]"
                     style={{ left: `${x}%`, top: `${y}%`, width: size, height: size, animationDelay: `${delay}s` }}
                   />
                 ))}
-              </>
+              </div>
             )}
+            <SkyDetails
+              body={darkScene && isDarkPart(part) ? DARK_BODIES[part] : BODIES[part]}
+              clouds={darkScene && isDarkPart(part) ? DARK_CLOUDS[part] : CLOUDS[part]}
+            />
           </div>
         )}
       </div>
@@ -166,8 +202,10 @@ export function GreetingHero({
         className={`relative flex flex-col gap-4 pb-10 pt-6 lg:flex-row lg:items-start lg:justify-between lg:pb-12 lg:pt-7 ${bleed ? '' : 'px-4 sm:px-6 lg:px-8'}`}
         style={bleed ? { paddingLeft: bleed.left, paddingRight: bleed.right } : undefined}
       >
+        {/* Dark text on daylight skies uses literal colours: the dark theme remaps the
+            slate palette, which would turn it light against the bright sky. */}
         <div className={`min-w-0 transition-opacity duration-700 ${part ? 'opacity-100' : 'opacity-0'}`}>
-          <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-medium ${light ? 'text-white/75' : 'text-slate-600'}`}>
+          <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-medium ${light ? 'text-white/75' : 'text-[#475569]'}`}>
             {now && (
               <span>
                 {dateFormat.format(now)} · {timeFormat.format(now)}
@@ -177,18 +215,18 @@ export function GreetingHero({
               <span
                 key={badge}
                 className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset backdrop-blur-sm ${
-                  light ? 'bg-white/10 text-white/90 ring-white/20' : 'bg-white/55 text-slate-700 ring-slate-900/5'
+                  light ? 'bg-white/10 text-white/90 ring-white/20' : 'bg-[rgb(255_255_255/0.55)] text-[#334155] ring-[rgb(15_23_42/0.06)]'
                 }`}
               >
                 {badge}
               </span>
             ))}
           </div>
-          <h1 className={`mt-2 text-2xl font-semibold tracking-tight sm:text-[1.75rem] ${light ? 'text-white' : 'text-slate-900'}`}>
+          <h1 className={`mt-2 text-2xl font-semibold tracking-tight sm:text-[1.75rem] ${light ? 'text-white' : 'text-[#0f172a]'}`}>
             {part ? COPY[part].greeting : 'Welcome'}
-            {name ? <span className={light ? 'text-white/80' : 'text-slate-600'}>, {name}</span> : null}
+            {name ? <span className={light ? 'text-white/80' : 'text-[#475569]'}>, {name}</span> : null}
           </h1>
-          <p className={`mt-1 text-sm ${light ? 'text-white/70' : 'text-slate-600'}`}>{part ? COPY[part].line : ' '}</p>
+          <p className={`mt-1 text-sm ${light ? 'text-white/70' : 'text-[#475569]'}`}>{part ? COPY[part].line : ' '}</p>
         </div>
         {actions && <div className="flex flex-wrap items-end gap-2">{actions}</div>}
       </div>
@@ -259,12 +297,42 @@ const CLOUDS: Record<DayPart, { color: string; shade: string; items: CloudSpec[]
   },
 };
 
+// Dark theme: the after-dark bodies, warmer and dimmer so they glow rather than glare.
+const DARK_BODIES: Record<DarkPart, Body> = {
+  evening: { kind: 'sun', left: '16%', top: '80%', r: 28, core: '#ffc79a', edge: '#e5603e', bloom: '240, 110, 70' },
+  night: { kind: 'moon', left: '74%', top: '26%', r: 16, core: '#eef1f8', edge: '#c3cbe0', bloom: '190, 205, 245' },
+};
+
+// Dark theme: thin, moonlit clouds that barely separate from the sky.
+const DARK_CLOUDS: Record<DarkPart, { color: string; shade: string; items: CloudSpec[] }> = {
+  evening: {
+    color: '#a05a60',
+    shade: '#2c1a38',
+    items: [
+      { x: 480, y: 70, w: 280, h: 30, opacity: 0.4 },
+      { x: 860, y: 40, w: 220, h: 24, opacity: 0.32, slow: true },
+      { x: 360, y: 120, w: 200, h: 20, opacity: 0.3 },
+    ],
+  },
+  night: {
+    color: '#6c78a3',
+    shade: '#121a33',
+    items: [
+      { x: 420, y: 80, w: 260, h: 26, opacity: 0.14, slow: true },
+      { x: 760, y: 120, w: 220, h: 22, opacity: 0.1 },
+    ],
+  },
+};
+
+/** How visible the stars are in each dark-theme sky (0 hides them). */
+const DARK_STARS: Record<DarkPart, number> = { evening: 0.3, night: 1 };
+
 /** Sun or moon (percentage-positioned) plus a full-width layer of soft clouds. */
-function SkyDetails({ part }: { part: DayPart }) {
+function SkyDetails({ body, clouds }: { body: Body; clouds: { color: string; shade: string; items: CloudSpec[] } }) {
   return (
     <>
-      <Clouds part={part} />
-      <CelestialBody body={BODIES[part]} />
+      <Clouds clouds={clouds} />
+      <CelestialBody body={body} />
     </>
   );
 }
@@ -311,8 +379,7 @@ function CelestialBody({ body }: { body: Body }) {
   );
 }
 
-function Clouds({ part }: { part: DayPart }) {
-  const clouds = CLOUDS[part];
+function Clouds({ clouds }: { clouds: { color: string; shade: string; items: CloudSpec[] } }) {
 
   return (
     <svg

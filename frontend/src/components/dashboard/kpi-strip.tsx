@@ -185,7 +185,7 @@ function ProgressRing({ value, label, accent }: { value: number; label?: string;
             <stop offset="100%" stopColor={colors.to} />
           </linearGradient>
         </defs>
-        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="#e2e8f0" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--chart-grid)" strokeWidth={stroke} />
         <circle
           cx={size / 2}
           cy={size / 2}

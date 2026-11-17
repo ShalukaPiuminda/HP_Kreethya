@@ -26,6 +26,8 @@ import { TargetPerformanceRows, type TargetPeriod } from '@/components/dashboard
 import { ChartLegend, ChartTooltip } from '@/components/dashboard/chart-tooltip';
 import {
   AXIS_TICK,
+  CURSOR_COLOR,
+  DOT_RING,
   GRID_COLOR,
   SERIES_PRIMARY as ACHIEVED_COLOR,
   SERIES_SECONDARY as TARGET_COLOR,
@@ -172,7 +174,7 @@ function MetricChart({ metric, label, data }: { metric: TargetMetric; label: str
             <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: GRID_COLOR }} interval={1} />
             <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} />
             <Tooltip
-              cursor={{ stroke: '#94a3b8', strokeDasharray: '4 4' }}
+              cursor={{ stroke: CURSOR_COLOR, strokeDasharray: '4 4' }}
               content={<ChartTooltip labelFormatter={(month) => `${month} ${data.year}`} />}
             />
             <Area
@@ -192,7 +194,7 @@ function MetricChart({ metric, label, data }: { metric: TargetMetric; label: str
               strokeWidth={2}
               strokeDasharray="6 4"
               dot={false}
-              activeDot={{ r: 4, stroke: '#ffffff', strokeWidth: 2 }}
+              activeDot={{ r: 4, stroke: DOT_RING, strokeWidth: 2 }}
             />
             <Line
               type="monotone"
@@ -200,8 +202,8 @@ function MetricChart({ metric, label, data }: { metric: TargetMetric; label: str
               name="Achievement"
               stroke={ACHIEVED_COLOR}
               strokeWidth={2}
-              dot={{ r: 3, fill: ACHIEVED_COLOR, stroke: '#ffffff', strokeWidth: 2 }}
-              activeDot={{ r: 5, stroke: '#ffffff', strokeWidth: 2 }}
+              dot={{ r: 3, fill: ACHIEVED_COLOR, stroke: DOT_RING, strokeWidth: 2 }}
+              activeDot={{ r: 5, stroke: DOT_RING, strokeWidth: 2 }}
             />
           </ComposedChart>
         </ResponsiveContainer>
