@@ -122,6 +122,36 @@ export function OperationNotice({
   );
 }
 
+/** Edge-tab gradient per tone; matches the dashboard KPI card palette. */
+const METRIC_ACCENTS = {
+  slate: ['#cbd5e1', '#64748b'],
+  indigo: ['#818cf8', '#4f46e5'],
+  amber: ['#fcd34d', '#d97706'],
+  emerald: ['#6ee7b7', '#059669'],
+  rose: ['#fda4af', '#e11d48'],
+} as const;
+
+/** "LKR 1,234.50" / "Rs. -1,234" → parts, so the currency and cents can be muted. */
+const MONEY_PATTERN = /^\s*(-)?\s*(?:LKR|Rs\.?)\s*(-)?\s*([\d,]+)(?:\.(\d+))?\s*$/;
+
+function MetricValue({ value }: { value: string }) {
+  const match = MONEY_PATTERN.exec(value);
+  if (!match) return <>{value}</>;
+  const [, signBefore, signAfter, whole, cents] = match;
+  return (
+    <>
+      <span className="mr-1 text-sm font-semibold text-slate-400">Rs</span>
+      {signBefore || signAfter ? '-' : ''}
+      {whole}
+      {cents !== undefined && <span className="font-semibold text-slate-400">.{cents}</span>}
+    </>
+  );
+}
+
+/**
+ * Compact KPI card used across operation screens: the dashboard KPI card's look
+ * (soft gradient, coloured edge tab, muted Rs/cents) at a shorter height.
+ */
 export function OperationMetric({
   label,
   value,
@@ -133,21 +163,20 @@ export function OperationMetric({
   tone?: 'slate' | 'indigo' | 'amber' | 'emerald' | 'rose';
   help?: string;
 }) {
-  const tones = {
-    slate: 'border-slate-200 bg-white text-slate-950',
-    indigo: 'border-indigo-200 bg-indigo-50 text-indigo-900',
-    amber: 'border-amber-200 bg-amber-50 text-amber-900',
-    emerald: 'border-emerald-200 bg-emerald-50 text-emerald-900',
-    rose: 'border-rose-200 bg-rose-50 text-rose-900',
-  };
+  const [from, to] = METRIC_ACCENTS[tone];
 
   return (
-    <div className={`rounded-2xl border p-5 shadow-sm ${tones[tone]}`}>
-      <div className="text-xs font-semibold uppercase tracking-wide opacity-65">
-        {label}
-      </div>
-      <div className="mt-2 text-2xl font-bold">{value}</div>
-      {help && <div className="mt-1 text-xs opacity-60">{help}</div>}
+    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-white via-slate-50 to-indigo-50/60 px-4 py-3.5 shadow-[0_8px_24px_-12px_rgba(79,70,229,0.25)] ring-1 ring-slate-900/5">
+      <span
+        aria-hidden
+        className="absolute right-0 top-1/2 h-[55%] w-1.5 -translate-y-1/2 rounded-l-xl shadow-[-2px_0_8px_rgba(15,23,42,0.12)]"
+        style={{ background: `linear-gradient(180deg, ${from}, ${to})` }}
+      />
+      <p className="pr-3 text-sm font-medium text-slate-600">{label}</p>
+      <p className="mt-0.5 pr-3 text-[1.35rem] font-bold leading-tight tracking-tight tabular-nums text-slate-950">
+        <MetricValue value={value} />
+      </p>
+      {help && <p className="mt-1 pr-3 text-xs text-slate-500">{help}</p>}
     </div>
   );
 }
