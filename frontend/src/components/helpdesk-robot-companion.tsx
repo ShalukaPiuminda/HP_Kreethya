@@ -200,7 +200,7 @@ export function HelpDeskRobotCompanion() {
   const [inputText, setInputText] = useState('');
   const [isBotTyping, setIsBotTyping] = useState(false);
 
-  // Conversational ticket flow: Robo asks one question at a time
+  // Conversational ticket flow: Beebo asks one question at a time
   const [ticketStep, setTicketStep] = useState<TicketStep | null>(null);
   const [ticketForm, setTicketForm] = useState(EMPTY_TICKET);
   const [ticketFiles, setTicketFiles] = useState<File[]>([]);
@@ -264,7 +264,7 @@ export function HelpDeskRobotCompanion() {
       const greeting: ChatMessage = {
         id: 'msg-welcome',
         sender: 'bot',
-        text: `Hi ${name}! 👋 I'm Robo. What can I help you with today?`,
+        text: `Hi ${name}! 👋 I'm Beebo. What can I help you with today?`,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         type: 'text',
         options: ['Report an issue', 'Check my tickets'],
@@ -366,7 +366,7 @@ export function HelpDeskRobotCompanion() {
     }
   };
 
-  // Handle a reply while Robo is collecting ticket details
+  // Handle a reply while Beebo is collecting ticket details
   const handleTicketReply = (text: string) => {
     const lower = text.toLowerCase().trim();
 
@@ -469,7 +469,7 @@ export function HelpDeskRobotCompanion() {
     addUserMessage(text);
     if (!textToSend) setInputText('');
 
-    // While collecting ticket details, every reply answers Robo's current question
+    // While collecting ticket details, every reply answers Beebo's current question
     if (ticketStep) {
       if (!submittingTicket) handleTicketReply(text);
       return;
@@ -543,7 +543,7 @@ export function HelpDeskRobotCompanion() {
     }
 
     // Intent 4: General greeting
-    if (['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'robo', 'robot'].includes(lower)) {
+    if (['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'beebo', 'robo', 'robot'].includes(lower)) {
       addBotMessage(
         `Hello there! 👋 How can I help you today? You can choose one of the options below or ask me any question about HP-Kreethya.`,
         'text'
@@ -551,7 +551,7 @@ export function HelpDeskRobotCompanion() {
       return;
     }
 
-    // "Yes" right after Robo offered to raise a ticket
+    // "Yes" right after Beebo offered to raise a ticket
     if (/^(yes|yeah|yep|ok|okay|sure)\b/.test(lower) || lower.includes('raise a ticket')) {
       const lastUserQuestion = [...messages].reverse().find((m) => m.sender === 'user')?.text;
       startTicketChat(lastUserQuestion);
@@ -685,8 +685,8 @@ export function HelpDeskRobotCompanion() {
                 e.stopPropagation();
                 setIsMinimized(true);
               }}
-              title="Hide Robo"
-              aria-label="Hide Robo"
+              title="Hide Beebo"
+              aria-label="Hide Beebo"
               className="absolute left-0 top-2 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-500 shadow opacity-0 transition-opacity duration-200 hover:text-slate-800 group-hover:opacity-100 focus:opacity-100"
             >
               <Minus className="h-3 w-3" />
@@ -696,7 +696,7 @@ export function HelpDeskRobotCompanion() {
           {/* Clipping window: its bottom edge is the "ground". Shrinking its height sinks the robot. */}
           <div
             onClick={isMinimized ? () => setIsMinimized(false) : toggleChat}
-            title={isMinimized ? 'Click to bring Robo back up' : isOpen ? 'Close chat' : 'Chat with Robo'}
+            title={isMinimized ? 'Click to bring Beebo back up' : isOpen ? 'Close chat' : 'Chat with Beebo'}
             className={`relative cursor-pointer overflow-hidden transition-[height,transform] duration-700 ease-in-out ${
               isMinimized ? 'h-[64px] hover:h-[72px]' : 'h-[130px] hover:scale-105 active:scale-95'
             }`}
@@ -733,7 +733,7 @@ export function HelpDeskRobotCompanion() {
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h3 className="text-sm font-bold tracking-tight">Robo Help Desk</h3>
+                  <h3 className="text-sm font-bold tracking-tight">Beebo Help Desk</h3>
                   <span className="rounded bg-emerald-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300">
                     Live
                   </span>
@@ -970,7 +970,7 @@ export function HelpDeskRobotCompanion() {
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-500" />
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-500 [animation-delay:0.2s]" />
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-500 [animation-delay:0.4s]" />
-                      <span className="text-[11px] text-slate-400 ml-1">Robo is thinking...</span>
+                      <span className="text-[11px] text-slate-400 ml-1">Beebo is thinking...</span>
                     </div>
                   </div>
                 )}
@@ -1050,7 +1050,7 @@ export function HelpDeskRobotCompanion() {
                         ? 'Type your phone number, or "skip"…'
                         : ticketStep
                           ? 'Type your answer… (or "cancel")'
-                          : 'Ask Robo or describe an issue...'
+                          : 'Ask Beebo or describe an issue...'
                     }
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
@@ -1224,7 +1224,7 @@ export function HelpDeskRobotCompanion() {
                         }}
                         className="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700"
                       >
-                        Ask Robo about this →
+                        Ask Beebo about this →
                       </button>
                       <Link
                         href={faq.link}
