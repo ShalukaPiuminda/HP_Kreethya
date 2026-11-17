@@ -15,6 +15,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { useAuth } from '@/lib/auth-context';
 import { financeDate, financeMoney } from '@/lib/finance';
 import type {
@@ -442,7 +443,7 @@ function ReportFiltersPanel({
             <SearchSelect
               value={filters.customer_code}
               onChange={(value) => onChange((current) => ({ ...current, customer_code: value }))}
-              options={(options?.customers ?? []).map((customer) => ({ value: customer.Code, label: customer.name, keywords: customer.Code }))}
+              options={(options?.customers ?? []).map((customer) => ({ value: customer.Code, label: customer.name, description: customerDetail(customer), keywords: customerKeywords(customer) }))}
               title="Select customer"
               emptyOption="All customers"
               searchPlaceholder="Search customers..."

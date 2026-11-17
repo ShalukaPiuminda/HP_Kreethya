@@ -50,6 +50,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { parseSerialNumbers, type StockItem } from '@/lib/inventory';
 import { findItemByScan } from '@/lib/barcode';
 import { ScanInput } from '@/components/scan-input';
@@ -635,7 +636,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <OperationField label="Opening date" required><input type="date" value={form.invoice_date} onChange={(event) => setForm({ ...form, invoice_date: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
           <OperationField label="Old agreement no."><input value={form.opening_reference_no} onChange={(event) => setForm({ ...form, opening_reference_no: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Legacy/reference number" /></OperationField>
-          <OperationField label="Customer" required><SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value })} options={options.customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customer.NIC }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
+          <OperationField label="Customer" required><SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value })} options={options.customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customerDetail(customer), keywords: customerKeywords(customer) }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
           <OperationField label="Scheme" required><SearchSelect value={form.schema_type} onChange={(value) => setForm({ ...form, schema_type: value })} options={options.schemas.map((schema) => ({ value: schema.SchemaType, label: schema.SchemaType }))} placeholder="Select scheme" searchPlaceholder="Search schemes..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
           <OperationField label="Primary guarantor"><SearchSelect value={form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_1_code: value })} options={options.guarantors.map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select primary guarantor" emptyOption="No guarantor" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
           <OperationField label="Second guarantor"><SearchSelect value={form.guarantor_2_code} onChange={(value) => setForm({ ...form, guarantor_2_code: value })} options={options.guarantors.filter((g) => g.Code !== form.guarantor_1_code).map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select second guarantor" emptyOption="No second guarantor" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
@@ -956,7 +957,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
             <Field label="Customer" required className="md:col-span-2 xl:col-span-5">
               <div className="flex gap-2">
                 <IconSlot icon={UserRound} className="flex-1">
-                  <SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value, advance_amount: '0' })} options={customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customer.NIC }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className={iconInputClass} required />
+                  <SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value, advance_amount: '0' })} options={customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customerDetail(customer), keywords: customerKeywords(customer) }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className={iconInputClass} required />
                 </IconSlot>
                 <NewPersonButton onClick={() => { setQuickAddTarget('customer'); setQuickAddForm(emptyPersonQuickAdd()); }} title="Add a new customer" />
               </div>

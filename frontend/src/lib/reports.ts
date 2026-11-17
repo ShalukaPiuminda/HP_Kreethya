@@ -84,6 +84,7 @@ export interface ReportOptionCustomer {
   Code: string;
   name: string;
   NIC: string | null;
+  phone?: string | null;
 }
 
 export interface ReportOptionSupplier {

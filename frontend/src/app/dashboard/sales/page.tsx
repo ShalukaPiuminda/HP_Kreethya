@@ -44,6 +44,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { useAuth } from '@/lib/auth-context';
 import {
   formatCurrency,
@@ -603,7 +604,7 @@ export default function SalesPage() {
 
   // Option lists are memoized so typing in the form does not rebuild them on every keystroke.
   const customerOptions = useMemo(
-    () => customers.map((customer) => ({ value: customer.Code, label: `${customer.Code} - ${customer.name}`, description: customer.NIC })),
+    () => customers.map((customer) => ({ value: customer.Code, label: `${customer.Code} - ${customer.name}`, description: customerDetail(customer), keywords: customerKeywords(customer) })),
     [customers]
   );
   const storeOptions = useMemo(() => stores.map((store) => ({ value: String(store.id), label: store.name })), [stores]);

@@ -18,9 +18,7 @@ import { MobileInput, toLocalMobile } from './mobile-input';
 import { SearchSelect } from '@/components/search-select';
 import { usePopupKeyboard } from '@/lib/use-popup-keyboard';
 import { confirmFromText, saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
-
-/** Rows rendered at a time; large master lists (customers, guarantors) stay fast. */
-const ROW_PAGE_SIZE = 100;
+import { TablePagination, usePagination } from '@/components/table-pagination';
 
 export interface CrudRecord {
   id: number;
@@ -223,7 +221,6 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
 
   // Deferred so typing stays responsive while large lists re-filter.
   const deferredSearch = useDeferredValue(search);
-  const [rowLimit, setRowLimit] = useState(ROW_PAGE_SIZE);
 
   const filteredRecords = useMemo(() => {
     const term = deferredSearch.trim().toLowerCase();
@@ -237,7 +234,8 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
       )
     );
   }, [records, deferredSearch, searchKeys]);
-  const visibleRecords = useMemo(() => filteredRecords.slice(0, rowLimit), [filteredRecords, rowLimit]);
+  const pagination = usePagination(filteredRecords);
+  const visibleRecords = pagination.pageItems;
 
   if (!canRead) {
     return (
@@ -415,7 +413,7 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                setRowLimit(ROW_PAGE_SIZE);
+                pagination.setPage(1);
               }}
               placeholder={searchPlaceholder || `Search ${plural.toLowerCase()}...`}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-2 focus:ring-indigo-100"
@@ -521,19 +519,16 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
             </tbody>
           </table>
         </div>
-        {!loading && filteredRecords.length > visibleRecords.length && (
-          <div className="flex items-center justify-center gap-3 border-t border-slate-200 p-3 text-xs text-slate-500">
-            <span>
-              Showing {visibleRecords.length} of {filteredRecords.length}
-            </span>
-            <button
-              type="button"
-              onClick={() => setRowLimit((limit) => limit + ROW_PAGE_SIZE)}
-              className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-indigo-600 transition hover:bg-indigo-50"
-            >
-              Show more
-            </button>
-          </div>
+        {!loading && filteredRecords.length > 0 && (
+          <TablePagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            pageCount={pagination.pageCount}
+            total={pagination.total}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            itemLabel={plural.toLowerCase()}
+          />
         )}
       </section>
 

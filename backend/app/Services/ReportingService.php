@@ -38,7 +38,7 @@ class ReportingService
             'customers' => Customer::query()
                 ->where('BC', $user->BC)
                 ->orderBy('name')
-                ->get(['id', 'Code', 'name', 'NIC']),
+                ->get(['id', 'Code', 'name', 'NIC', 'phone']),
             'suppliers' => Supplier::query()
                 ->where('BC', $user->BC)
                 ->orderBy('name')

@@ -41,6 +41,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { useAuth } from '@/lib/auth-context';
 import { formatCurrency } from '@/lib/inventory';
 import { dateInputValue, displayDate, numeric } from '@/lib/purchases';
@@ -624,7 +625,7 @@ function ServiceWorkspacePage() {
                 <SearchSelect
                   value={ticketForm.customer_code}
                   onChange={(value) => setTicketForm({ ...ticketForm, customer_code: value })}
-                  options={(options?.customers ?? []).map((customer) => ({ value: customer.Code, label: `${customer.Code} - ${customer.name}`, description: customer.NIC }))}
+                  options={(options?.customers ?? []).map((customer) => ({ value: customer.Code, label: `${customer.Code} - ${customer.name}`, description: customerDetail(customer), keywords: customerKeywords(customer) }))}
                   placeholder="Select customer"
                   searchPlaceholder="Search by code, name or NIC..."
                   className={inputClass}
