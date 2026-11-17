@@ -96,5 +96,14 @@ function WarrantyClaimPrint() {
     backLabel: 'Warranty claims',
   };
 
-  return <AfterSalesReceipt doc={doc} data={data} company={payload.company} branch={payload.branch} />;
+  return (
+    <AfterSalesReceipt
+      doc={doc}
+      data={data}
+      company={payload.company}
+      branch={payload.branch}
+      printType={doc === 'handover' ? 'warranty-handover' : 'warranty-intake'}
+      printKey={params.id}
+    />
+  );
 }

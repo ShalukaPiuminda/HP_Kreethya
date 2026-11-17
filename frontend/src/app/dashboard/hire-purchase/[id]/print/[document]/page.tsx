@@ -7,6 +7,14 @@ import { useParams } from 'next/navigation';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { type HpAgreement, money, shortDate } from '@/lib/hp';
 import { lineWarranties, warrantySummary } from '@/lib/warranty';
+import { usePrintTracker, type TrackedDocumentType } from '@/lib/print-tracker';
+import { ReprintBadge } from '@/components/reprint-badge';
+
+/** Receipts and invoices are print-tracked; the agreement is not. */
+const TRACKED_DOCUMENTS: Record<string, TrackedDocumentType> = {
+  downpayment: 'hp-downpayment',
+  invoice: 'hp-invoice',
+};
 
 function LineWarranty({
   agreement,
@@ -33,6 +41,7 @@ export default function HpPrintPage() {
   const params = useParams<{ id: string; document: string }>();
   const [agreement, setAgreement] = useState<HpAgreement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const printTracker = usePrintTracker(TRACKED_DOCUMENTS[params.document] ?? null, params.id);
 
   useEffect(() => {
     const timer = window.setTimeout(async () => {
@@ -74,6 +83,7 @@ export default function HpPrintPage() {
           </div>
           <div className="text-right">
             <h1 className="text-xl font-black uppercase tracking-wide">{title}</h1>
+            <ReprintBadge printCount={printTracker.printCount} className="mt-1" />
             <div className="mt-2 text-sm">{agreement.agreement_no}</div>
           </div>
         </header>

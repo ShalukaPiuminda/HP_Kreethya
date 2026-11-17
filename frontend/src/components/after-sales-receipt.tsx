@@ -5,6 +5,8 @@ import { useEffect, useRef } from 'react';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { displayDate } from '@/lib/purchases';
 import { formatDate } from '@/lib/warranty';
+import { usePrintTracker, type TrackedDocumentType } from '@/lib/print-tracker';
+import { ReprintBadge } from '@/components/reprint-badge';
 
 export interface ReceiptCompany {
   name: string;
@@ -64,22 +66,28 @@ export function AfterSalesReceipt({
   data,
   company,
   branch,
+  printType,
+  printKey,
 }: {
   doc: 'intake' | 'handover';
   data: AfterSalesReceiptData;
   company: ReceiptCompany | null;
   branch: ReceiptBranch | null;
+  /** Print log entry for this receipt; copies after the first are marked REPRINT. */
+  printType: TrackedDocumentType;
+  printKey: string;
 }) {
   const hasPrinted = useRef(false);
+  const printTracker = usePrintTracker(printType, printKey);
 
   useEffect(() => {
-    if (hasPrinted.current) return;
+    if (hasPrinted.current || !printTracker.ready) return;
     const timer = window.setTimeout(() => {
       window.print();
       hasPrinted.current = true;
     }, 350);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [printTracker.ready]);
 
   const address = company?.address || branch?.address;
   const phone = company?.phone || branch?.phone;
@@ -122,7 +130,10 @@ export function AfterSalesReceipt({
               {phone && <div>Tel: {phone}</div>}
             </div>
           </div>
-          <h1 className="border-b-2 border-black px-3 pb-0.5 text-center text-[18px] font-bold uppercase tracking-[0.15em]">{title}</h1>
+          <div className="flex flex-col items-center gap-1">
+            <h1 className="border-b-2 border-black px-3 pb-0.5 text-center text-[18px] font-bold uppercase tracking-[0.15em]">{title}</h1>
+            <ReprintBadge printCount={printTracker.printCount} />
+          </div>
           <dl className="ml-auto grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5">
             <dt>{data.kind} No</dt>
             <dd className="text-right font-bold">{data.docNo}</dd>

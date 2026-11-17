@@ -179,6 +179,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/barcode-prints/unmark', [App\Http\Controllers\Api\V1\BarcodePrintController::class, 'markUnprinted'])
         ->middleware('role.permission:purchases');
 
+    // Invoice / receipt print log (drives the REPRINT badge)
+    Route::get('/v1/document-prints/{type}/{key}', [App\Http\Controllers\Api\V1\DocumentPrintController::class, 'show'])
+        ->where('key', '.*');
+    Route::post('/v1/document-prints/{type}/{key}', [App\Http\Controllers\Api\V1\DocumentPrintController::class, 'store'])
+        ->where('key', '.*');
+
     Route::get('/v1/supplier-payments/outstanding', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'outstanding'])
         ->middleware('role.permission:purchases');
     Route::get('/v1/supplier-payments', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'index'])

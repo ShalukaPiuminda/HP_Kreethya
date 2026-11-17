@@ -88,5 +88,14 @@ function ServiceTicketPrint() {
     backLabel: 'Service tickets',
   };
 
-  return <AfterSalesReceipt doc={doc} data={data} company={payload.company} branch={payload.branch} />;
+  return (
+    <AfterSalesReceipt
+      doc={doc}
+      data={data}
+      company={payload.company}
+      branch={payload.branch}
+      printType={doc === 'handover' ? 'service-handover' : 'service-intake'}
+      printKey={params.id}
+    />
+  );
 }
