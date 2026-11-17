@@ -101,10 +101,12 @@ class ApiClient {
   }
 
   setToken(token: string) {
+    this.clearCache();
     localStorage.setItem(this.tokenKey, token);
   }
 
   clearToken() {
+    this.clearCache();
     localStorage.removeItem(this.tokenKey);
   }
 
@@ -216,54 +218,102 @@ class ApiClient {
     return this.request<AuthUser>('GET', '/v1/user');
   }
 
+  /**
+   * Short-lived cache for rarely-changing lookup lists (stores, brands, ...).
+   * Identical in-flight requests are shared, and any write request clears the
+   * whole cache so the user's own edits are visible immediately.
+   */
+  private cache = new Map<string, { expires: number; promise: Promise<unknown> }>();
+  private static readonly CACHE_TTL_MS = 60_000;
+  private static readonly CACHEABLE = [
+    /^\/v1\/(stores|salesmen|payment-options|categories|brands|makes|colors|departments|areas|routes|banks|bank-branches|sales-return-reasons|companies|branches)(\?|$)/,
+  ];
+
+  private cached<R>(key: string, load: () => Promise<R>): Promise<R> {
+    const path = key.replace(/^[A-Z]+ /, '');
+    if (!ApiClient.CACHEABLE.some((pattern) => pattern.test(path))) return load();
+
+    let hit = this.cache.get(key);
+    if (!hit || hit.expires <= Date.now()) {
+      const promise = load().catch((error) => {
+        this.cache.delete(key);
+        throw error;
+      });
+      hit = { expires: Date.now() + ApiClient.CACHE_TTL_MS, promise };
+      this.cache.set(key, hit);
+    }
+
+    // Hand out copies so callers that sort/mutate results cannot corrupt the cache.
+    return hit.promise.then((response) => {
+      const value = response as { data?: unknown };
+      return (Array.isArray(value?.data) ? { ...value, data: [...value.data] } : { ...value }) as R;
+    });
+  }
+
+  clearCache() {
+    this.cache.clear();
+  }
+
   async get<T = unknown>(path: string) {
-    return this.request<T>('GET', path);
+    return this.cached(`GET ${path}`, () => this.request<T>('GET', path));
   }
 
   async getAll<T = unknown>(path: string, perPage = 100) {
-    const allRecords: T[] = [];
-    let page = 1;
-    let lastResponse: ApiResponse<T[]> | null = null;
+    return this.cached(`ALL ${path}`, () => this.fetchAllPages<T>(path, perPage));
+  }
 
-    do {
-      const separator = path.includes('?') ? '&' : '?';
-      const response = await this.request<T[]>(
-        'GET',
-        `${path}${separator}page=${page}&per_page=${perPage}`
+  /** Fetches page 1, then the remaining pages in parallel batches. */
+  private async fetchAllPages<T>(path: string, perPage: number) {
+    const separator = path.includes('?') ? '&' : '?';
+    const pageUrl = (page: number) => `${path}${separator}page=${page}&per_page=${perPage}`;
+
+    const first = await this.request<T[]>('GET', pageUrl(1));
+    const allRecords: T[] = [...(first.data || [])];
+    let lastResponse: ApiResponse<T[]> = first;
+    const lastPage = first.meta?.last_page ?? 1;
+
+    const concurrency = 4;
+    for (let start = 2; start <= lastPage; start += concurrency) {
+      const pages = Array.from(
+        { length: Math.min(concurrency, lastPage - start + 1) },
+        (_, index) => start + index
       );
-
-      allRecords.push(...(response.data || []));
-      lastResponse = response;
-      page += 1;
-    } while (lastResponse.meta && page <= lastResponse.meta.last_page);
+      const responses = await Promise.all(pages.map((page) => this.request<T[]>('GET', pageUrl(page))));
+      for (const response of responses) {
+        allRecords.push(...(response.data || []));
+        lastResponse = response;
+      }
+    }
 
     return {
-      ...(lastResponse || {
-        success: true,
-        message: 'Records retrieved successfully.',
-      }),
+      ...lastResponse,
       data: allRecords,
     } as ApiResponse<T[]>;
   }
 
   async post<T = unknown>(path: string, body: Record<string, unknown>) {
+    this.clearCache();
     return this.request<T>('POST', path, body);
   }
 
   /** POST multipart form data (file uploads). */
   async postForm<T = unknown>(path: string, form: FormData) {
+    this.clearCache();
     return this.request<T>('POST', path, form);
   }
 
   async put<T = unknown>(path: string, body: Record<string, unknown>) {
+    this.clearCache();
     return this.request<T>('PUT', path, body);
   }
 
   async patch<T = unknown>(path: string, body: Record<string, unknown>) {
+    this.clearCache();
     return this.request<T>('PATCH', path, body);
   }
 
   async delete<T = unknown>(path: string) {
+    this.clearCache();
     return this.request<T>('DELETE', path);
   }
 

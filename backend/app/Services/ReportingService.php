@@ -133,8 +133,7 @@ class ReportingService
             'total_outstanding' => round($hpOutstanding + $customerReceivables, 2),
             'supplier_payables' => round((float) DB::table('t_purchases_sums')
                 ->where('BC', $user->BC)
-                ->get(['Net_Amount', 'paid_amount'])
-                ->sum(fn ($invoice) => max(0, (float) $invoice->Net_Amount - (float) $invoice->paid_amount)), 2),
+                ->sum(DB::raw('CASE WHEN COALESCE(Net_Amount, 0) - COALESCE(paid_amount, 0) > 0 THEN COALESCE(Net_Amount, 0) - COALESCE(paid_amount, 0) ELSE 0 END')), 2),
             'assets' => round((float) $assetTotal, 2),
             'liabilities' => round((float) $liabilityTotal, 2),
             'daily_sales' => $dailySales,
@@ -217,7 +216,7 @@ class ReportingService
             ->get();
         $totals = TAccountTran::query()
             ->where('BC', $user->BC)
-            ->whereDate('Ddate', '<=', $to)
+            ->whereDateIndexed('Ddate', '<=', $to)
             ->selectRaw('AccCode, SUM(dr_amount) as debit, SUM(cr_amount) as credit')
             ->groupBy('AccCode')
             ->get()
@@ -301,15 +300,13 @@ class ReportingService
             ->when($storeId, fn ($query, $id) => $query->where('store_id', $id))
             ->groupBy('item_code', 'store_id', 'item_serial_no')
             ->havingRaw('SUM(qun_in) - SUM(qun_out) > 0')
-            ->get();
+            ->get()
+            ->groupBy('item_code');
 
         $rows = $snapshot
             ->map(function (array $row) use ($serialRows, $storeId) {
-                $serialNumbers = $serialRows
-                    ->filter(function ($serial) use ($row, $storeId) {
-                        return $serial->item_code === $row['item_code']
-                            && (!$storeId || (int) $serial->store_id === $storeId);
-                    })
+                $serialNumbers = $serialRows->get($row['item_code'], collect())
+                    ->filter(fn ($serial) => !$storeId || (int) $serial->store_id === $storeId)
                     ->pluck('item_serial_no')
                     ->values()
                     ->all();
@@ -362,12 +359,12 @@ class ReportingService
             ->when($storeId, fn ($query, $id) => $query->where('store_id', $id));
 
         $openingBalance = $from
-            ? round((float) (clone $base)->whereDate('dDate', '<', $from)->sum(DB::raw('qun_in - qun_out')), 2)
+            ? round((float) (clone $base)->whereDateIndexed('dDate', '<', $from)->sum(DB::raw('qun_in - qun_out')), 2)
             : 0;
 
         $movements = (clone $base)
-            ->when($from, fn ($query, $date) => $query->whereDate('dDate', '>=', $date))
-            ->when($to, fn ($query, $date) => $query->whereDate('dDate', '<=', $date))
+            ->when($from, fn ($query, $date) => $query->whereDateIndexed('dDate', '>=', $date))
+            ->when($to, fn ($query, $date) => $query->whereDateIndexed('dDate', '<=', $date))
             ->with('store')
             ->orderBy('dDate')
             ->orderBy('id')
@@ -445,8 +442,8 @@ class ReportingService
                 ->leftJoin('suppliers as sup', 'sup.Code', '=', 's.supplier_code')
                 ->leftJoin('stores as st', 'st.id', '=', 's.store_id')
                 ->where('s.BC', $user->BC)
-                ->when($from, fn ($query, $date) => $query->whereDate('s.Invoice_date', '>=', $date))
-                ->when($to, fn ($query, $date) => $query->whereDate('s.Invoice_date', '<=', $date))
+                ->when($from, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '>=', $date))
+                ->when($to, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('s.store_id', $id))
                 ->when($supplierCode, fn ($query, $code) => $query->where('s.supplier_code', $code))
                 ->when($itemCode, fn ($query, $code) => $query->where('d.Item_code', $code))
@@ -509,8 +506,8 @@ class ReportingService
                 ->leftJoin('stores as st', 'st.id', '=', 's.store_id')
                 ->leftJoin('t_purchases_details as d', 'd.Invoice_no', '=', 's.Invoice_no')
                 ->where('s.BC', $user->BC)
-                ->when($from, fn ($query, $date) => $query->whereDate('s.Invoice_date', '>=', $date))
-                ->when($to, fn ($query, $date) => $query->whereDate('s.Invoice_date', '<=', $date))
+                ->when($from, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '>=', $date))
+                ->when($to, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('s.store_id', $id))
                 ->when($supplierCode, fn ($query, $code) => $query->where('s.supplier_code', $code))
                 ->when($itemCode, fn ($query, $code) => $query->where('d.Item_code', $code))
@@ -608,8 +605,8 @@ class ReportingService
                 ->leftJoin('customers as c', 'c.Code', '=', 's.customer_code')
                 ->leftJoin('stores as st', 'st.id', '=', 's.store_id')
                 ->where('s.BC', $user->BC)
-                ->when($from, fn ($query, $date) => $query->whereDate('s.Invoice_date', '>=', $date))
-                ->when($to, fn ($query, $date) => $query->whereDate('s.Invoice_date', '<=', $date))
+                ->when($from, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '>=', $date))
+                ->when($to, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('s.store_id', $id))
                 ->when($customerCode, fn ($query, $code) => $query->where('s.customer_code', $code))
                 ->when($itemCode, fn ($query, $code) => $query->where('d.Item_code', $code))
@@ -667,8 +664,8 @@ class ReportingService
                 ->leftJoin('stores as st', 'st.id', '=', 's.store_id')
                 ->leftJoin('t_invoice_deils as d', 'd.Invoice_no', '=', 's.Invoice_no')
                 ->where('s.BC', $user->BC)
-                ->when($from, fn ($query, $date) => $query->whereDate('s.Invoice_date', '>=', $date))
-                ->when($to, fn ($query, $date) => $query->whereDate('s.Invoice_date', '<=', $date))
+                ->when($from, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '>=', $date))
+                ->when($to, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('s.store_id', $id))
                 ->when($customerCode, fn ($query, $code) => $query->where('s.customer_code', $code))
                 ->when($itemCode, fn ($query, $code) => $query->where('d.Item_code', $code))
@@ -777,8 +774,8 @@ class ReportingService
                 ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'd.invoice_no')
                 ->leftJoin('stores as st', 'st.id', '=', 'h.store_id')
                 ->where('h.BC', $user->BC)
-                ->when($from, fn ($query, $date) => $query->whereDate('h.invoice_date', '>=', $date))
-                ->when($to, fn ($query, $date) => $query->whereDate('h.invoice_date', '<=', $date))
+                ->when($from, fn ($query, $date) => $query->whereDateIndexed('h.invoice_date', '>=', $date))
+                ->when($to, fn ($query, $date) => $query->whereDateIndexed('h.invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('h.store_id', $id))
                 ->when($customerCode, fn ($query, $code) => $query->where('h.customer_code', $code))
                 ->when($itemCode, fn ($query, $code) => $query->where('d.item_code', $code))
@@ -843,8 +840,8 @@ class ReportingService
                 ->leftJoin('stores as st', 'st.id', '=', 'h.store_id')
                 ->leftJoin('t_hire_purchase_details as d', 'd.invoice_no', '=', 'h.invoice_no')
                 ->where('h.BC', $user->BC)
-                ->when($from, fn ($query, $date) => $query->whereDate('h.invoice_date', '>=', $date))
-                ->when($to, fn ($query, $date) => $query->whereDate('h.invoice_date', '<=', $date))
+                ->when($from, fn ($query, $date) => $query->whereDateIndexed('h.invoice_date', '>=', $date))
+                ->when($to, fn ($query, $date) => $query->whereDateIndexed('h.invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('h.store_id', $id))
                 ->when($customerCode, fn ($query, $code) => $query->where('h.customer_code', $code))
                 ->when($itemCode, fn ($query, $code) => $query->where('d.item_code', $code))
@@ -949,13 +946,13 @@ class ReportingService
             ->where('AccCode', $accountCode);
 
         $openingBalance = $from
-            ? round((float) (clone $base)->whereDate('Ddate', '<', $from)->sum(DB::raw('dr_amount - cr_amount')), 2)
+            ? round((float) (clone $base)->whereDateIndexed('Ddate', '<', $from)->sum(DB::raw('dr_amount - cr_amount')), 2)
             : 0;
 
         $rows = (clone $base)
             ->with('account')
-            ->when($from, fn ($query, $date) => $query->whereDate('Ddate', '>=', $date))
-            ->when($to, fn ($query, $date) => $query->whereDate('Ddate', '<=', $date))
+            ->when($from, fn ($query, $date) => $query->whereDateIndexed('Ddate', '>=', $date))
+            ->when($to, fn ($query, $date) => $query->whereDateIndexed('Ddate', '<=', $date))
             ->orderBy('Ddate')
             ->orderBy('id')
             ->get();
@@ -1017,19 +1014,19 @@ class ReportingService
     {
         $previous = DayEndBalance::query()
             ->where('BC', $user->BC)
-            ->whereDate('close_date', '<', $date)
+            ->whereDateIndexed('close_date', '<', $date)
             ->orderByDesc('close_date')
             ->first();
         $opening = round((float) ($previous?->closing_balance ?? 0), 2);
         $cashTransactions = TAccountTran::query()
             ->where('BC', $user->BC)
             ->where('AccCode', AccountingService::CASH)
-            ->whereDate('Ddate', $date);
+            ->whereDateIndexed('Ddate', $date);
         $cashIn = round((float) (clone $cashTransactions)->sum('dr_amount'), 2);
         $cashOut = round((float) (clone $cashTransactions)->sum('cr_amount'), 2);
         $allTransactions = TAccountTran::query()
             ->where('BC', $user->BC)
-            ->whereDate('Ddate', $date);
+            ->whereDateIndexed('Ddate', $date);
         $totalDebits = round((float) (clone $allTransactions)->sum('dr_amount'), 2);
         $totalCredits = round((float) (clone $allTransactions)->sum('cr_amount'), 2);
 
@@ -1044,7 +1041,7 @@ class ReportingService
             'trial_balance_difference' => round($totalDebits - $totalCredits, 2),
             'already_closed' => DayEndBalance::query()
                 ->where('BC', $user->BC)
-                ->whereDate('close_date', $date)
+                ->whereDateIndexed('close_date', $date)
                 ->exists(),
         ];
     }
@@ -1056,7 +1053,7 @@ class ReportingService
             if (Carbon::parse($date)->isFuture()) {
                 throw ValidationException::withMessages(['close_date' => 'A future business day cannot be closed.']);
             }
-            if (DayEndBalance::query()->where('BC', $user->BC)->whereDate('close_date', $date)->exists()) {
+            if (DayEndBalance::query()->where('BC', $user->BC)->whereDateIndexed('close_date', $date)->exists()) {
                 throw ValidationException::withMessages(['close_date' => 'This business day is already closed.']);
             }
             $latest = DayEndBalance::query()->where('BC', $user->BC)->orderByDesc('close_date')->first();

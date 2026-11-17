@@ -442,7 +442,7 @@ class WarrantyClaimService
     {
         $sequence = WarrantyClaim::query()
             ->where('BC', $branchCode)
-            ->whereDate('created_at', today())
+            ->whereBetween('created_at', [today(), today()->endOfDay()])
             ->lockForUpdate()
             ->count() + 1;
 

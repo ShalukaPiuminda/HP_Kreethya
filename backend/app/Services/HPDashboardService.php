@@ -69,7 +69,7 @@ class HPDashboardService
             ->where('h.status', 'active')
             ->whereIn('i.status', ['pending', 'partial'])
             ->where('i.balance_amount', '>', 0)
-            ->whereDate('i.instalment_date', '<', $today->toDateString())
+            ->whereDateIndexed('i.instalment_date', '<', $today->toDateString())
             ->get([
                 'i.invoice_no',
                 'i.instalment_date',
@@ -140,8 +140,8 @@ class HPDashboardService
             ->where('h.status', 'active')
             ->whereIn('i.status', ['pending', 'partial'])
             ->where('i.balance_amount', '>', 0)
-            ->whereDate('i.instalment_date', '>=', $start)
-            ->whereDate('i.instalment_date', '<=', $end)
+            ->whereDateIndexed('i.instalment_date', '>=', $start)
+            ->whereDateIndexed('i.instalment_date', '<=', $end)
             ->selectRaw('COUNT(*) as instalments, COALESCE(SUM(i.balance_amount), 0) as amount')
             ->first();
 
@@ -179,8 +179,8 @@ class HPDashboardService
             ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
             ->where('i.BC', $branch)
             ->whereNotIn('h.status', ['returned'])
-            ->whereDate('i.instalment_date', '>=', $from)
-            ->whereDate('i.instalment_date', '<=', $to)
+            ->whereDateIndexed('i.instalment_date', '>=', $from)
+            ->whereDateIndexed('i.instalment_date', '<=', $to)
             ->sum('i.instalment_amount');
 
         $collected = (float) $payments->total;
@@ -206,8 +206,8 @@ class HPDashboardService
             ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
             ->where('i.BC', $branch)
             ->whereNotIn('h.status', ['returned'])
-            ->whereDate('i.instalment_date', '>=', $from)
-            ->whereDate('i.instalment_date', '<=', $to)
+            ->whereDateIndexed('i.instalment_date', '>=', $from)
+            ->whereDateIndexed('i.instalment_date', '<=', $to)
             ->selectRaw('i.instalment_date as day, SUM(i.instalment_amount) as total')
             ->groupBy('i.instalment_date')
             ->get();

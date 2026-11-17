@@ -248,11 +248,14 @@ export function HelpDeskRobotCompanion() {
     }
   }, [canRead]);
 
+  // Defer the help-desk API calls until the chat is first opened (it is mounted on every page).
+  const helpdeskLoadedRef = useRef(false);
   useEffect(() => {
-    if (canRead) {
+    if (canRead && isOpen && !helpdeskLoadedRef.current) {
+      helpdeskLoadedRef.current = true;
       loadHelpdeskData();
     }
-  }, [canRead, loadHelpdeskData]);
+  }, [canRead, isOpen, loadHelpdeskData]);
 
   // Initial welcome greeting
   useEffect(() => {
@@ -664,7 +667,6 @@ export function HelpDeskRobotCompanion() {
         className={`fixed right-5 z-40 print:hidden flex flex-col items-end select-none pointer-events-auto transition-[bottom] duration-700 ease-in-out ${
           isMinimized ? 'bottom-0' : 'bottom-5'
         }`}
-        style={{ filter: 'drop-shadow(0 14px 28px rgba(15, 23, 42, 0.22))' }}
       >
         {/* 3D Robot (stays mounted; when hidden it sinks underground and only its head peeks out) */}
         <div className="group relative" style={{ width: 120 }}>

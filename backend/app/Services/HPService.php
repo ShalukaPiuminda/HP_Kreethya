@@ -1116,23 +1116,32 @@ class HPService
 
     public function getDashboardSummary(string $branchCode): array
     {
-        $agreements = THirePurchaseSum::query()->where('BC', $branchCode);
         $installments = TInstalment::query()->where('BC', $branchCode);
 
+        // One grouped query instead of six separate count/sum queries.
+        $byStatus = THirePurchaseSum::query()
+            ->where('BC', $branchCode)
+            ->toBase()
+            ->selectRaw('status, COUNT(*) as total, COALESCE(SUM(outstanding_amount), 0) as outstanding, COALESCE(SUM(paid_amount), 0) as paid')
+            ->groupBy('status')
+            ->get()
+            ->keyBy('status');
+        $countFor = fn (string $status) => (int) ($byStatus->get($status)->total ?? 0);
+
         return [
-            'active_agreements' => (clone $agreements)->where('status', 'active')->count(),
-            'completed_agreements' => (clone $agreements)->where('status', 'completed')->count(),
-            'converted_agreements' => (clone $agreements)->where('status', 'converted')->count(),
-            'returned_agreements' => (clone $agreements)->where('status', 'returned')->count(),
-            'total_outstanding' => round((float) (clone $agreements)->where('status', 'active')->sum('outstanding_amount'), 2),
-            'total_collected' => round((float) (clone $agreements)->sum('paid_amount'), 2),
+            'active_agreements' => $countFor('active'),
+            'completed_agreements' => $countFor('completed'),
+            'converted_agreements' => $countFor('converted'),
+            'returned_agreements' => $countFor('returned'),
+            'total_outstanding' => round((float) ($byStatus->get('active')->outstanding ?? 0), 2),
+            'total_collected' => round((float) $byStatus->sum('paid'), 2),
             'overdue_installments' => (clone $installments)
                 ->whereIn('status', ['pending', 'partial'])
-                ->whereDate('instalment_date', '<', today())
+                ->whereDateIndexed('instalment_date', '<', today())
                 ->count(),
             'due_today' => (clone $installments)
                 ->whereIn('status', ['pending', 'partial'])
-                ->whereDate('instalment_date', today())
+                ->whereDateIndexed('instalment_date', today())
                 ->count(),
         ];
     }
@@ -1558,7 +1567,7 @@ class HPService
     ): string {
         $sequence = $modelClass::query()
             ->where($branchColumn, $branchCode)
-            ->whereDate('created_at', today())
+            ->whereBetween('created_at', [today(), today()->endOfDay()])
             ->count() + 1;
 
         return "{$prefix}-{$branchCode}-".now()->format('Ymd').'-'.str_pad($sequence, 4, '0', STR_PAD_LEFT);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   BadgeDollarSign,
   Boxes,
@@ -19,18 +20,26 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { type StockItem } from '@/lib/inventory';
 import { dateInputValue } from '@/lib/purchases';
 import { type OverviewReport, monthStart, reportToday } from '@/lib/reports';
 import { financeMoney } from '@/lib/finance';
 import { KpiStrip, type KpiCellProps } from '@/components/dashboard/kpi-strip';
-import { TrendChart } from '@/components/dashboard/trend-chart';
 import { GreetingHero } from '@/components/dashboard/greeting-hero';
 import { HPDashboardPanel } from '@/components/dashboard/hp/hp-dashboard';
 import { OutstandingStructure } from '@/components/dashboard/outstanding-structure';
 import { AlertsCard } from '@/components/dashboard/alerts-card';
 import { CashFlowCard } from '@/components/dashboard/cash-flow-card';
-import { TargetAchievementCharts } from '@/components/target-achievement-charts';
+
+// Charts pull in recharts (~430 KB); load them on demand instead of on first paint.
+const chartSkeleton = () => <div className="h-64 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />;
+const TrendChart = dynamic(
+  () => import('@/components/dashboard/trend-chart').then((m) => m.TrendChart),
+  { ssr: false, loading: chartSkeleton }
+);
+const TargetAchievementCharts = dynamic(
+  () => import('@/components/target-achievement-charts').then((m) => m.TargetAchievementCharts),
+  { ssr: false, loading: chartSkeleton }
+);
 
 type Preset = 'this-month' | 'last-month' | 'this-year' | 'custom';
 
@@ -83,23 +92,37 @@ export default function DashboardPage() {
   const canItems = hasPermission('items', 'can_read');
   const canHp = hasPermission('hire-purchase', 'can_read');
 
+  // Stock value does not depend on the selected period: fetch the aggregate once.
+  useEffect(() => {
+    if (!user || !canItems) return;
+    let cancelled = false;
+
+    void (async () => {
+      const { api } = await import('@/lib/api');
+      try {
+        const response = await api.get<{ stock_value: number }>('/v1/stock/summary');
+        if (!cancelled) setStockValue(response.data?.stock_value ?? null);
+      } catch {
+        if (!cancelled) setStockValue(null);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canItems, user]);
+
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
 
     async function fetchStats() {
       const { api } = await import('@/lib/api');
-      const [stockResult, reportResult] = await Promise.allSettled([
-        canItems ? api.getAll<StockItem>('/v1/stock') : null,
+      const [reportResult] = await Promise.allSettled([
         canReports ? api.get<OverviewReport>(`/v1/reports/overview?from=${from}&to=${to}`) : null,
       ]);
       if (cancelled) return;
 
-      setStockValue(
-        stockResult.status === 'fulfilled' && stockResult.value?.data
-          ? stockResult.value.data.reduce((sum, item) => sum + item.stock_value, 0)
-          : null
-      );
       setOverview(reportResult.status === 'fulfilled' && reportResult.value?.data ? reportResult.value.data : null);
       setLoading(false);
     }
@@ -112,7 +135,7 @@ export default function DashboardPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [canItems, canReports, from, to, user]);
+  }, [canReports, from, to, user]);
 
   function choosePreset(value: Preset) {
     setPreset(value);

@@ -54,8 +54,8 @@ class HPController extends BaseController
                 });
             })
             ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
-            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDate('invoice_date', '>=', $date))
-            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDate('invoice_date', '<=', $date))
+            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('invoice_date', '>=', $date))
+            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('invoice_date', '<=', $date))
             ->orderByDesc('invoice_date')
             ->orderByDesc('id')
             ->paginate(min(max((int) $request->integer('per_page', 25), 1), 100));
@@ -146,13 +146,24 @@ class HPController extends BaseController
         $unpaid = self::UNPAID_STATUSES;
         $query = $this->filteredInstallmentQuery($request, $filters, $today);
 
-        $overdueQuery = (clone $query)->whereIn('status', $unpaid)->whereDate('instalment_date', '<', $today);
+        // One conditional-aggregate query instead of five separate summary queries.
+        $overdueSql = 'status IN ('.implode(',', array_fill(0, count($unpaid), '?')).') AND instalment_date < ?';
+        $overdueBindings = [...$unpaid, $today->toDateString()];
+        $totals = (clone $query)->toBase()
+            ->selectRaw(
+                "COUNT(*) as total_count, COALESCE(SUM(balance_amount), 0) as balance_total, "
+                ."SUM(CASE WHEN {$overdueSql} THEN 1 ELSE 0 END) as overdue_count, "
+                ."COALESCE(SUM(CASE WHEN {$overdueSql} THEN balance_amount ELSE 0 END), 0) as overdue_amount, "
+                ."COUNT(DISTINCT CASE WHEN {$overdueSql} THEN invoice_no END) as overdue_agreements",
+                [...$overdueBindings, ...$overdueBindings, ...$overdueBindings]
+            )
+            ->first();
         $summary = [
-            'count' => (clone $query)->count(),
-            'balance_total' => round((float) (clone $query)->sum('balance_amount'), 2),
-            'overdue_count' => (clone $overdueQuery)->count(),
-            'overdue_amount' => round((float) (clone $overdueQuery)->sum('balance_amount'), 2),
-            'overdue_agreements' => (clone $overdueQuery)->distinct()->count('invoice_no'),
+            'count' => (int) $totals->total_count,
+            'balance_total' => round((float) $totals->balance_total, 2),
+            'overdue_count' => (int) $totals->overdue_count,
+            'overdue_amount' => round((float) $totals->overdue_amount, 2),
+            'overdue_agreements' => (int) $totals->overdue_agreements,
         ];
 
         $sort = $filters['sort'] ?? 'instalment_date';
@@ -441,28 +452,28 @@ class HPController extends BaseController
                 : $query->where('status', $status))
             ->when($filters['view'] ?? null, function ($query, string $view) use ($today, $unpaid) {
                 match ($view) {
-                    'today' => $query->whereDate('instalment_date', $today),
+                    'today' => $query->whereDateIndexed('instalment_date', $today),
                     'week' => $query->whereBetween('instalment_date', [$today->copy()->startOfWeek()->toDateString(), $today->copy()->endOfWeek()->toDateString()]),
                     'month' => $query->whereBetween('instalment_date', [$today->copy()->startOfMonth()->toDateString(), $today->copy()->endOfMonth()->toDateString()]),
-                    'overdue' => $query->whereIn('status', $unpaid)->whereDate('instalment_date', '<', $today),
-                    'upcoming' => $query->whereDate('instalment_date', '>', $today),
+                    'overdue' => $query->whereIn('status', $unpaid)->whereDateIndexed('instalment_date', '<', $today),
+                    'upcoming' => $query->whereDateIndexed('instalment_date', '>', $today),
                 };
             })
             ->when($filters['aging'] ?? null, function ($query, string $aging) use ($today, $unpaid) {
                 // Days overdue = today - due date, so each bucket is a due-date window.
                 [$minDays, $maxDays] = $this->agingRange($aging);
                 $query->whereIn('status', $unpaid)
-                    ->whereDate('instalment_date', '<=', $today->copy()->subDays($minDays))
-                    ->when($maxDays, fn ($inner) => $inner->whereDate('instalment_date', '>=', $today->copy()->subDays($maxDays)));
+                    ->whereDateIndexed('instalment_date', '<=', $today->copy()->subDays($minDays))
+                    ->when($maxDays, fn ($inner) => $inner->whereDateIndexed('instalment_date', '>=', $today->copy()->subDays($maxDays)));
             })
-            ->when($filters['due_from'] ?? null, fn ($query, string $date) => $query->whereDate('instalment_date', '>=', $date))
-            ->when($filters['due_to'] ?? null, fn ($query, string $date) => $query->whereDate('instalment_date', '<=', $date))
+            ->when($filters['due_from'] ?? null, fn ($query, string $date) => $query->whereDateIndexed('instalment_date', '>=', $date))
+            ->when($filters['due_to'] ?? null, fn ($query, string $date) => $query->whereDateIndexed('instalment_date', '<=', $date))
             ->when($filters['schema_type'] ?? null, fn ($query, string $schema) => $query->whereHas('sum', fn ($sum) => $sum->where('schema_type', $schema)))
             ->when($filters['agreement_status'] ?? null, fn ($query, string $status) => $query->whereHas('sum', fn ($sum) => $sum->where('status', $status)))
             ->when(isset($filters['min_balance']), fn ($query) => $query->where('balance_amount', '>=', (float) $filters['min_balance']))
             ->when($request->boolean('overdue'), fn ($query) => $query
                 ->whereIn('status', $unpaid)
-                ->whereDate('instalment_date', '<', $today));
+                ->whereDateIndexed('instalment_date', '<', $today));
     }
 
     public function convert(Request $request, int $id)

@@ -348,21 +348,17 @@ export default function HirePurchasePage() {
   const [openingOpen, setOpeningOpen] = useState(false);
   const [action, setAction] = useState<'convert' | 'return' | null>(null);
 
-  const load = useCallback(async () => {
+  // The agreement list depends on search/status; options and summary do not,
+  // so typing in the search box only refetches the list.
+  const loadList = useCallback(async () => {
     setLoading(true);
     try {
       const query = new URLSearchParams();
       if (search) query.set('search', search);
       if (status) query.set('status', status);
       const listPath = query.toString() ? `/v1/hp?${query}` : '/v1/hp';
-      const [list, optionResponse, summaryResponse] = await Promise.all([
-        api.getAll<HpAgreement>(listPath),
-        api.get<HpOptions>('/v1/hp/options'),
-        api.get<HpSummary>('/v1/hp/summary'),
-      ]);
+      const list = await api.getAll<HpAgreement>(listPath);
       setAgreements(list.data || []);
-      setOptions(optionResponse.data || null);
-      setSummary(summaryResponse.data || null);
     } catch (error) {
       setNotice({ type: 'error', text: getApiErrorMessage(error, 'Unable to load hire purchase agreements.') });
     } finally {
@@ -370,10 +366,34 @@ export default function HirePurchasePage() {
     }
   }, [search, status]);
 
+  const loadMeta = useCallback(async () => {
+    try {
+      const [optionResponse, summaryResponse] = await Promise.all([
+        api.get<HpOptions>('/v1/hp/options'),
+        api.get<HpSummary>('/v1/hp/summary'),
+      ]);
+      setOptions(optionResponse.data || null);
+      setSummary(summaryResponse.data || null);
+    } catch (error) {
+      setNotice({ type: 'error', text: getApiErrorMessage(error, 'Unable to load hire purchase agreements.') });
+    }
+  }, []);
+
+  /** Full refresh (after saves): list, options and summary. */
+  const load = useCallback(async () => {
+    await Promise.all([loadList(), loadMeta()]);
+  }, [loadList, loadMeta]);
+
   useEffect(() => {
-    const timer = window.setTimeout(load, 200);
+    const timer = window.setTimeout(loadMeta, 0);
     return () => window.clearTimeout(timer);
-  }, [load]);
+  }, [loadMeta]);
+
+  useEffect(() => {
+    // Debounce only while typing a search; the initial/status load runs immediately.
+    const timer = window.setTimeout(loadList, search ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loadList, search]);
 
   async function openAgreement(id: number) {
     try {

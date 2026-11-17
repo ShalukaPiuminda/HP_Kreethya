@@ -303,7 +303,7 @@ class FinancialService
 
     private function nextNumber(string $prefix, string $branch, string $model, string $column): string
     {
-        $count = $model::query()->where('BC', $branch)->whereDate('created_at', today())->count() + 1;
+        $count = $model::query()->where('BC', $branch)->whereBetween('created_at', [today(), today()->endOfDay()])->count() + 1;
         return "{$prefix}-{$branch}-".now()->format('Ymd').'-'.str_pad($count, 4, '0', STR_PAD_LEFT);
     }
 }

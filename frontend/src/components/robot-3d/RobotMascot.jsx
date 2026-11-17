@@ -548,10 +548,16 @@ function mountRobot(container, options) {
   if (renderer.compileAsync) renderer.compileAsync(scene, camera).then(onCompiled, onCompiled);
   else onCompiled();
 
-  function frame() {
+  // Cap the mascot at ~30 fps: it is always on screen, and 60 fps WebGL keeps the GPU busy.
+  const FRAME_INTERVAL_MS = 1000 / 30;
+  let lastFrameAt = 0;
+
+  function frame(timestamp = 0) {
     raf = requestAnimationFrame(frame);
     // always draw the first frame (even off-screen), so "ready" can be reported
     if (!compiled || (drawn && (!visible || document.hidden || ctl.hidden))) { clock.getDelta(); return; }
+    if (drawn && timestamp - lastFrameAt < FRAME_INTERVAL_MS - 1) return;
+    lastFrameAt = timestamp;
     const dt = Math.min(clock.getDelta(), 0.05);
     now += dt;
     const idle = reduceMotion ? 0 : 1;

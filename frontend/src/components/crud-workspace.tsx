@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LoaderCircle,
   Pencil,
@@ -17,6 +17,9 @@ import { OperationModal, OperationNotice } from './operation-ui';
 import { MobileInput, toLocalMobile } from './mobile-input';
 import { SearchSelect } from '@/components/search-select';
 import { usePopupKeyboard } from '@/lib/use-popup-keyboard';
+
+/** Rows rendered at a time; large master lists (customers, guarantors) stay fast. */
+const ROW_PAGE_SIZE = 100;
 
 export interface CrudRecord {
   id: number;
@@ -216,8 +219,12 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
     return () => window.clearTimeout(timer);
   }, [fetchRecords]);
 
+  // Deferred so typing stays responsive while large lists re-filter.
+  const deferredSearch = useDeferredValue(search);
+  const [rowLimit, setRowLimit] = useState(ROW_PAGE_SIZE);
+
   const filteredRecords = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = deferredSearch.trim().toLowerCase();
     if (!term) return records;
 
     return records.filter((record) =>
@@ -227,7 +234,8 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
           .includes(term)
       )
     );
-  }, [records, search, searchKeys]);
+  }, [records, deferredSearch, searchKeys]);
+  const visibleRecords = useMemo(() => filteredRecords.slice(0, rowLimit), [filteredRecords, rowLimit]);
 
   if (!canRead) {
     return (
@@ -401,7 +409,10 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
             <input
               type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setRowLimit(ROW_PAGE_SIZE);
+              }}
               placeholder={searchPlaceholder || `Search ${plural.toLowerCase()}...`}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-2 focus:ring-indigo-100"
             />
@@ -457,7 +468,7 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
                   </td>
                 </tr>
               ) : (
-                filteredRecords.map((record) => (
+                visibleRecords.map((record) => (
                   <tr key={record.id} className="transition hover:bg-slate-50/80">
                     {columns.map((column) => (
                       <td
@@ -506,6 +517,20 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
             </tbody>
           </table>
         </div>
+        {!loading && filteredRecords.length > visibleRecords.length && (
+          <div className="flex items-center justify-center gap-3 border-t border-slate-200 p-3 text-xs text-slate-500">
+            <span>
+              Showing {visibleRecords.length} of {filteredRecords.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setRowLimit((limit) => limit + ROW_PAGE_SIZE)}
+              className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-indigo-600 transition hover:bg-indigo-50"
+            >
+              Show more
+            </button>
+          </div>
+        )}
       </section>
 
       {showForm && (

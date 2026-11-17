@@ -29,8 +29,8 @@ class SalesInvoiceController extends BaseController
             })
             ->when($request->query('customer_code'), fn ($query, string $customerCode) => $query->where('customer_code', $customerCode))
             ->when($request->query('payment_status'), fn ($query, string $status) => $query->where('payment_status', $status))
-            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDate('Invoice_date', '>=', $date))
-            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDate('Invoice_date', '<=', $date));
+            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('Invoice_date', '>=', $date))
+            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('Invoice_date', '<=', $date));
 
         $summary = (clone $filtered)
             ->selectRaw('COUNT(*) as invoices, COALESCE(SUM(Net_Amount), 0) as sales, COALESCE(SUM(paid_amount), 0) as received, COALESCE(SUM(Credite), 0) as credit')

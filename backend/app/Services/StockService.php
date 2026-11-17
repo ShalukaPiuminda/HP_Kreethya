@@ -169,9 +169,43 @@ class StockService
         });
     }
 
-    public function getInventorySnapshot(string $BC, ?string $search = null): array
+    /**
+     * Total stock value for a branch, computed with aggregates instead of
+     * building the full inventory snapshot. Matches the per-item stock_value
+     * rules of getInventorySnapshot().
+     */
+    public function stockValueSummary(string $BC): array
+    {
+        $batchValue = (float) ItemBatch::query()
+            ->join('items', function ($join) {
+                $join->on('items.item_code', '=', 'item_batches.item_code')
+                    ->on('items.BC', '=', 'item_batches.BC');
+            })
+            ->where('item_batches.BC', $BC)
+            ->where('items.is_batch', true)
+            ->sum(DB::raw('ROUND(item_batches.purchase_price * item_batches.qty_in_hand, 2)'));
+
+        $nonBatchValue = TItemMovement::query()
+            ->join('items', function ($join) {
+                $join->on('items.item_code', '=', 't_item_movements.item_code')
+                    ->on('items.BC', '=', 't_item_movements.BC');
+            })
+            ->where('t_item_movements.BC', $BC)
+            ->where('items.is_batch', false)
+            ->groupBy('t_item_movements.item_code', 'items.standard_purchase_price')
+            ->selectRaw('SUM(t_item_movements.qun_in) - SUM(t_item_movements.qun_out) as qty, items.standard_purchase_price as price')
+            ->get()
+            ->sum(fn ($row) => round((int) $row->qty * (float) $row->price, 2));
+
+        return [
+            'stock_value' => round($batchValue + $nonBatchValue, 2),
+        ];
+    }
+
+    public function getInventorySnapshot(string $BC, ?string $search = null, bool $reorderOnly = false): array
     {
         $items = Item::where('BC', $BC)
+            ->when($reorderOnly, fn ($query) => $query->where('reorder_level', '>', 0))
             ->when($search, function ($query, $search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('item_code', 'like', "%{$search}%")
@@ -315,7 +349,7 @@ class StockService
 
     public function getReorderAlerts(string $BC): array
     {
-        return collect($this->getInventorySnapshot($BC))
+        return collect($this->getInventorySnapshot($BC, null, true))
             ->filter(fn (array $stock) => $stock['is_below_reorder'])
             ->map(fn (array $stock) => [
                 ...$stock,
@@ -331,7 +365,7 @@ class StockService
         $date = now()->format('Ymd');
         $last = TItemMovement::where('trans_code', $prefix)
             ->where('BC', $BC)
-            ->whereDate('created_at', today())
+            ->whereBetween('created_at', [today(), today()->endOfDay()])
             ->count();
 
         return "{$prefix}-{$BC}-{$date}-" . str_pad($last + 1, 4, '0', STR_PAD_LEFT);

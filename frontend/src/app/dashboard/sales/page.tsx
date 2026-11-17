@@ -599,6 +599,43 @@ export default function SalesPage() {
   const needsBankAccount =
     numeric(form.card_payment) > 0 || numeric(form.bank_transfer) > 0;
 
+  // Option lists are memoized so typing in the form does not rebuild them on every keystroke.
+  const customerOptions = useMemo(
+    () => customers.map((customer) => ({ value: customer.Code, label: `${customer.Code} - ${customer.name}`, description: customer.NIC })),
+    [customers]
+  );
+  const storeOptions = useMemo(() => stores.map((store) => ({ value: String(store.id), label: store.name })), [stores]);
+  const salespersonOptions = useMemo(
+    () => salespeople.map((person) => ({ value: String(person.id), label: person.name })),
+    [salespeople]
+  );
+  const bankAccountOptions = useMemo(
+    () => bankAccounts.map((bank) => ({ value: String(bank.id), label: bank.bank_name, description: bank.account_no })),
+    [bankAccounts]
+  );
+  const itemOptions = useMemo(
+    () =>
+      inventory.map((stock) => {
+        const qty = storeQty(stock, form.store_id);
+        return {
+          value: stock.item_code,
+          label: `${stock.item_code} - ${stock.item_description}`,
+          description: qty > 0 ? `${qty} in stock${form.store_id ? '' : ' (all stores)'}` : 'Out of stock',
+          keywords: stock.barcode,
+          disabled: qty <= 0,
+        };
+      }),
+    [inventory, form.store_id]
+  );
+  /** Same list, but a line's already-selected item stays selectable even when out of stock. */
+  const itemOptionsForLine = useCallback(
+    (itemCode: string) =>
+      itemOptions.some((option) => option.disabled && option.value === itemCode)
+        ? itemOptions.map((option) => (option.value === itemCode ? { ...option, disabled: false } : option))
+        : itemOptions,
+    [itemOptions]
+  );
+
   const totals = useMemo(() => {
     const gross = form.items.reduce(
       (sum, line) => sum + numeric(line.qty) * numeric(line.unit_price),
@@ -1140,7 +1177,7 @@ export default function SalesPage() {
                       <SearchSelect
                         value={form.customer_code}
                         onChange={(value) => setForm({ ...form, customer_code: value, advance_amount: '0' })}
-                        options={customers.map((customer) => ({ value: customer.Code, label: `${customer.Code} - ${customer.name}`, description: customer.NIC }))}
+                        options={customerOptions}
                         placeholder="Select customer"
                         searchPlaceholder="Search by code, name or NIC..."
                         className={iconInputClass}
@@ -1163,12 +1200,12 @@ export default function SalesPage() {
                 </Field>
                 <Field label="Store" required className="xl:col-span-2">
                   <IconSlot icon={Warehouse}>
-                    <SearchSelect value={form.store_id} onChange={changeStore} options={stores.map((store) => ({ value: String(store.id), label: store.name }))} placeholder="Select store" searchPlaceholder="Search stores..." className={iconInputClass} required />
+                    <SearchSelect value={form.store_id} onChange={changeStore} options={storeOptions} placeholder="Select store" searchPlaceholder="Search stores..." className={iconInputClass} required />
                   </IconSlot>
                 </Field>
                 <Field label="Salesperson" className="xl:col-span-2">
                   <IconSlot icon={UserCheck}>
-                    <SearchSelect value={form.salesman_id} onChange={(value) => setForm({ ...form, salesman_id: value })} options={salespeople.map((person) => ({ value: String(person.id), label: person.name }))} title="Select salesperson" emptyOption="No salesperson" searchPlaceholder="Search salespeople..." className={iconInputClass} />
+                    <SearchSelect value={form.salesman_id} onChange={(value) => setForm({ ...form, salesman_id: value })} options={salespersonOptions} title="Select salesperson" emptyOption="No salesperson" searchPlaceholder="Search salespeople..." className={iconInputClass} />
                   </IconSlot>
                 </Field>
               </div>
@@ -1264,16 +1301,7 @@ export default function SalesPage() {
                             <SearchSelect
                               value={line.item_code}
                               onChange={(value) => updateLine(line.key, 'item_code', value)}
-                              options={inventory.map((stock) => {
-                                const qty = storeQty(stock, form.store_id);
-                                return {
-                                  value: stock.item_code,
-                                  label: `${stock.item_code} - ${stock.item_description}`,
-                                  description: qty > 0 ? `${qty} in stock${form.store_id ? '' : ' (all stores)'}` : 'Out of stock',
-                                  keywords: stock.barcode,
-                                  disabled: qty <= 0 && stock.item_code !== line.item_code,
-                                };
-                              })}
+                              options={itemOptionsForLine(line.item_code)}
                               placeholder="Select item"
                               searchPlaceholder="Search by code, description or barcode..."
                               className={iconInputClass}
@@ -1424,7 +1452,7 @@ export default function SalesPage() {
                         <SearchSelect
                           value={form.bank_detail_id}
                           onChange={(value) => setForm({ ...form, bank_detail_id: value })}
-                          options={bankAccounts.map((bank) => ({ value: String(bank.id), label: bank.bank_name, description: bank.account_no }))}
+                          options={bankAccountOptions}
                           placeholder="Select account"
                           searchPlaceholder="Search bank accounts..."
                           className={iconInputClass}
