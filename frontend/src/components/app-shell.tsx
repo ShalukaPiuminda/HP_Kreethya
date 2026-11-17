@@ -104,7 +104,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Items', href: '/dashboard/items', icon: Package, module: 'items' },
       { label: 'Suppliers', href: '/dashboard/suppliers', icon: Truck, module: 'suppliers' },
       { label: 'Guarantors', href: '/dashboard/guarantors', icon: UserRoundCheck, module: 'guarantors' },
-      { label: 'Schemas', href: '/dashboard/schemas', icon: FileChartColumn, module: 'schemas' },
+      { label: 'Schemes', href: '/dashboard/schemas', icon: FileChartColumn, module: 'schemas' },
     ],
   },
   {
