@@ -21,7 +21,17 @@ class ReportingController extends BaseController
     public function overview(Request $request)
     {
         [$from, $to] = $this->dates($request);
-        return $this->successResponse($this->reportingService->overview($request->user(), $from, $to));
+        $user = $request->user();
+
+        // ~16 aggregate queries + a trial balance; the dashboard calls this often.
+        // Results depend only on branch and period, so a short shared cache is safe.
+        $overview = \Illuminate\Support\Facades\Cache::remember(
+            "report_overview:{$user->BC}:{$from}:{$to}",
+            60,
+            fn () => $this->reportingService->overview($user, $from, $to)
+        );
+
+        return $this->successResponse($overview);
     }
 
     public function targets(Request $request)

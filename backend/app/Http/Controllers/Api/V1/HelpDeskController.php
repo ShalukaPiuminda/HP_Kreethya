@@ -7,6 +7,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -16,14 +17,34 @@ use Illuminate\Support\Facades\Http;
  */
 class HelpDeskController extends BaseController
 {
+    /** Read calls to the external Task Manager must not hold a PHP worker for long. */
+    private const READ_TIMEOUT_SECONDS = 5;
+
+    /** Upload calls (attachments) get more time. */
+    private const WRITE_TIMEOUT_SECONDS = 20;
+
+    private const META_CACHE_KEY = 'helpdesk:meta';
+
+    private const REQUESTS_CACHE_KEY = 'helpdesk:requests';
+
     public function meta(): JsonResponse
     {
-        return $this->forward(fn (PendingRequest $http) => $http->get($this->url('/integration/meta')));
+        return $this->cachedForward(
+            self::META_CACHE_KEY,
+            600,
+            fn (PendingRequest $http) => $http->get($this->url('/integration/meta'))
+        );
     }
 
     public function index(): JsonResponse
     {
-        return $this->forward(fn (PendingRequest $http) => $http->get($this->url('/integration/requests')));
+        // The Task Manager is queried with one shared API key (no per-user
+        // filter), so every user receives the same list: one shared cache.
+        return $this->cachedForward(
+            self::REQUESTS_CACHE_KEY,
+            60,
+            fn (PendingRequest $http) => $http->get($this->url('/integration/requests'))
+        );
     }
 
     public function show(int $id): JsonResponse
@@ -51,20 +72,46 @@ class HelpDeskController extends BaseController
             'requester_email' => $user->email,
         ], fn ($value) => $value !== null && $value !== '');
 
-        return $this->forward(function (PendingRequest $http) use ($request, $payload) {
+        $response = $this->forward(function (PendingRequest $http) use ($request, $payload) {
             foreach ($request->file('files', []) as $file) {
                 $http->attach('files[]', $file->getContent(), $file->getClientOriginalName());
             }
 
             return $http->post($this->url('/integration/requests'), $payload);
-        }, 201);
+        }, 201, self::WRITE_TIMEOUT_SECONDS);
+
+        if ($response->isSuccessful()) {
+            Cache::forget(self::REQUESTS_CACHE_KEY);
+        }
+
+        return $response;
+    }
+
+    /**
+     * Forward a read call, caching only successful responses so errors are
+     * retried on the next request.
+     */
+    private function cachedForward(string $key, int $ttlSeconds, callable $call): JsonResponse
+    {
+        $cached = Cache::get($key);
+        if (is_array($cached)) {
+            return $this->successResponse($cached['data'], $cached['message']);
+        }
+
+        $response = $this->forward($call);
+        if ($response->getStatusCode() === 200) {
+            $body = $response->getData(true);
+            Cache::put($key, ['data' => $body['data'] ?? null, 'message' => $body['message'] ?? 'Success'], $ttlSeconds);
+        }
+
+        return $response;
     }
 
     /**
      * Call the Task Manager and translate its response into this API's
      * { success, message, data } envelope.
      */
-    private function forward(callable $call, int $successCode = 200): JsonResponse
+    private function forward(callable $call, int $successCode = 200, int $timeout = self::READ_TIMEOUT_SECONDS): JsonResponse
     {
         if (! config('services.task_manager.url') || ! config('services.task_manager.key')) {
             return $this->errorResponse('The help desk is not configured yet. Please contact your system provider.', 503);
@@ -73,7 +120,8 @@ class HelpDeskController extends BaseController
         try {
             $client = Http::withHeaders(['X-Api-Key' => config('services.task_manager.key')])
                 ->acceptJson()
-                ->timeout(20);
+                ->connectTimeout(3)
+                ->timeout($timeout);
 
             // In local development or on Windows PHP environments without CA bundle, disable SSL verification if needed
             if (! config('services.task_manager.verify_ssl', true) || app()->environment('local')) {
