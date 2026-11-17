@@ -16,6 +16,7 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import { type FinanceOptions, type FinanceSummary, type LedgerAccount, financeMoney } from '@/lib/finance';
 import { useAuth } from '@/lib/auth-context';
 import { SearchSelect } from '@/components/search-select';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 export default function ChartOfAccountsPage() {
   const { hasPermission } = useAuth();
@@ -49,8 +50,9 @@ export default function ChartOfAccountsPage() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  const confirm = useConfirm();
   async function remove(account: LedgerAccount) {
-    if (!window.confirm(`Delete ${account.code} · ${account.description}?`)) return;
+    if (!(await confirm({ title: 'Delete this account?', message: `${account.code} · ${account.description} will be removed from the chart of accounts. This cannot be undone.`, tone: 'danger' }))) return;
     try {
       await api.delete(`/v1/accounts/${account.id}`);
       setNotice({ type: 'success', text: 'Account deleted.' });
@@ -89,8 +91,10 @@ function AccountModal({ account, options, onClose, onSaved }: { account: LedgerA
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const confirm = useConfirm();
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (account && !(await confirm(saveChangesConfirm(`account ${account.code}`)))) return;
     setSaving(true);
     setError(null);
     try {

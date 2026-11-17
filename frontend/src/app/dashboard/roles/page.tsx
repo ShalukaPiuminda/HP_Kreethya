@@ -28,6 +28,7 @@ import {
   OperationModal,
   OperationNotice,
 } from '@/components/operation-ui';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 interface Role {
   id: number;
@@ -563,8 +564,10 @@ export default function RolesPage() {
     }
   };
 
+  const confirm = useConfirm();
   const saveAll = async () => {
     if (!selectedRole || isSuperAdminRole) return;
+    if (!(await confirm(saveChangesConfirm(`permissions for ${currentRole?.name ?? 'this role'}`, 'Users with this role will get the new access rights the next time they load a page.')))) return;
 
     setSaving(true);
     setSaveStatus('saving');

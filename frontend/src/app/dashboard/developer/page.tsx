@@ -8,6 +8,7 @@ import { SmsSettingsForm } from '@/components/sms-settings-form';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import type { FeatureKey } from '@/lib/auth-types';
+import { useConfirm } from '@/components/confirm-dialog';
 
 interface FeatureRow {
   key: FeatureKey;
@@ -62,6 +63,7 @@ export default function DeveloperPage() {
     return () => window.clearTimeout(timer);
   }, [isDeveloper, load]);
 
+  const confirm = useConfirm();
   async function runToggle(id: string, request: () => Promise<{ message?: string }>) {
     setToggling(id);
     try {
@@ -75,11 +77,25 @@ export default function DeveloperPage() {
     }
   }
 
-  const toggleFeature = (feature: FeatureRow) =>
-    runToggle(feature.key, () => api.put(`/v1/developer/features/${feature.key}`, { enabled: !feature.enabled }));
+  const toggleFeature = async (feature: FeatureRow) => {
+    const ok = await confirm({
+      title: `${feature.enabled ? 'Turn off' : 'Turn on'} ${feature.label}?`,
+      message: feature.enabled ? 'Users will lose access to this feature immediately.' : 'This feature will become available to users with permission.',
+      confirmLabel: feature.enabled ? 'Turn off' : 'Turn on',
+      tone: feature.enabled ? 'warning' : 'primary',
+    });
+    if (ok) await runToggle(feature.key, () => api.put(`/v1/developer/features/${feature.key}`, { enabled: !feature.enabled }));
+  };
 
-  const toggleClientSetup = (feature: FeatureRow) =>
-    runToggle('sms-client-setup', () => api.put('/v1/developer/features/sms/client-setup', { enabled: !feature.client_setup }));
+  const toggleClientSetup = async (feature: FeatureRow) => {
+    const ok = await confirm({
+      title: feature.client_setup ? 'Hide SMS setup from clients?' : 'Let clients open SMS setup?',
+      message: feature.client_setup ? 'Client users will no longer be able to open the SMS setup page.' : 'Client users with permission will be able to change SMS settings.',
+      confirmLabel: feature.client_setup ? 'Hide setup' : 'Allow setup',
+      tone: feature.client_setup ? 'warning' : 'primary',
+    });
+    if (ok) await runToggle('sms-client-setup', () => api.put('/v1/developer/features/sms/client-setup', { enabled: !feature.client_setup }));
+  };
 
   if (!isDeveloper) {
     return (

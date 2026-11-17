@@ -51,6 +51,7 @@ import type {
   ServiceTicket,
 } from '@/lib/service';
 import { SearchSelect } from '@/components/search-select';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 type TicketAction =
   | 'dispatch'
@@ -136,6 +137,7 @@ export default function ServicePage() {
 
 function ServiceWorkspacePage() {
   const searchParams = useSearchParams();
+  const confirm = useConfirm();
   const { hasPermission } = useAuth();
   const canRead = hasPermission('service', 'can_read');
   const canCreate = hasPermission('service', 'can_create');
@@ -287,6 +289,7 @@ function ServiceWorkspacePage() {
 
   const submitTicket = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (editingTicket && !(await confirm(saveChangesConfirm(`service ticket ${editingTicket.ticket_no}`)))) return;
     setSaving(true);
     setNotice(null);
 
@@ -326,7 +329,7 @@ function ServiceWorkspacePage() {
   };
 
   const deleteTicket = async (ticket: ServiceTicket) => {
-    if (!window.confirm(`Delete service ticket ${ticket.ticket_no}?`)) return;
+    if (!(await confirm({ title: 'Delete this service ticket?', message: `Ticket ${ticket.ticket_no} will be permanently removed. This cannot be undone.`, tone: 'danger' }))) return;
     setSaving(true);
     try {
       await api.delete(`/v1/service-tickets/${ticket.id}`);
@@ -786,8 +789,10 @@ function TicketWorkspace({
     return () => window.clearTimeout(timer);
   }, [loadUnit]);
 
+  const confirm = useConfirm();
   const restore = async () => {
     if (!unit?.warranty) return;
+    if (!(await confirm({ title: 'Restore this warranty?', message: 'The cancelled warranty will become active again and the unit will be covered for warranty claims.', confirmLabel: 'Restore warranty' }))) return;
     setWarrantyBusy(true);
     setWarrantyActionError(null);
     try {

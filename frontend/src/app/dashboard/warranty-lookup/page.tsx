@@ -10,6 +10,7 @@ import { unitKey, type SerialLookupUnit } from '@/lib/warranty';
 import { OperationHeader, OperationNotice } from '@/components/operation-ui';
 import { CancelWarrantyDialog, restoreWarranty } from '@/components/cancel-warranty-dialog';
 import { SerialWarrantyCard } from '@/components/serial-warranty-card';
+import { useConfirm } from '@/components/confirm-dialog';
 
 type LookupMode = 'serial' | 'invoice';
 
@@ -95,8 +96,10 @@ function WarrantyLookupWorkspace() {
     lookup(query, mode);
   };
 
+  const confirm = useConfirm();
   const restoreUnitWarranty = async (unit: SerialLookupUnit) => {
     if (!unit.warranty) return;
+    if (!(await confirm({ title: 'Restore this warranty?', message: unit.item_serial_no ? `Serial ${unit.item_serial_no} will be covered for warranty claims again.` : 'The cancelled warranty will become active again and the unit will be covered for warranty claims.', confirmLabel: 'Restore warranty' }))) return;
     setSaving(true);
     setError(null);
     try {

@@ -11,6 +11,7 @@ import {
   OperationNotice,
 } from '@/components/operation-ui';
 import { SearchSelect } from '@/components/search-select';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 export interface Category {
   id: number;
@@ -478,6 +479,7 @@ export function ItemFormModal({
     });
   };
 
+  const confirm = useConfirm();
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     // React bubbles submit through portals; never let this post the form behind the popup.
@@ -491,6 +493,8 @@ export function ItemFormModal({
       });
       return;
     }
+
+    if (item && !(await confirm(saveChangesConfirm(`item "${item.item_description}"`, 'The item master will be updated. Prices and settings apply to new transactions.')))) return;
 
     // Clear the previous attempt's message so each Save shows only its own result.
     setNotice(null);

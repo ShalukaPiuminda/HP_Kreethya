@@ -16,6 +16,7 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import { type FinanceOptions, type FinanceSummary, type Voucher, financeDate, financeMoney, financeToday } from '@/lib/finance';
 import { useAuth } from '@/lib/auth-context';
 import { SearchSelect } from '@/components/search-select';
+import { useConfirm, useConfirmInput } from '@/components/confirm-dialog';
 
 export default function VouchersPage() {
   const { hasPermission } = useAuth();
@@ -50,10 +51,14 @@ export default function VouchersPage() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  const confirm = useConfirm();
+  const confirmInput = useConfirmInput();
   async function transition(row: Voucher, action: 'post' | 'cancel') {
-    const reason = action === 'cancel' ? window.prompt('Cancellation reason') : null;
+    const reason = action === 'cancel'
+      ? await confirmInput({ title: `Cancel voucher ${row.invoice_no}?`, message: 'The draft will be marked as cancelled and can no longer be posted.', inputLabel: 'Cancellation reason', placeholder: 'Why is this voucher being cancelled?', confirmLabel: 'Cancel voucher', cancelLabel: 'Keep voucher', tone: 'danger', multiline: true })
+      : null;
     if (action === 'cancel' && !reason) return;
-    if (action === 'post' && !window.confirm(`Post voucher ${row.invoice_no}? This creates permanent ledger entries.`)) return;
+    if (action === 'post' && !(await confirm({ title: `Post voucher ${row.invoice_no}?`, message: 'Posting creates permanent ledger entries that cannot be edited afterwards.', confirmLabel: 'Post voucher', tone: 'success' }))) return;
     try {
       await api.post(`/v1/vouchers/${row.id}/${action}`, action === 'cancel' ? { reason } : {});
       setNotice({ type: 'success', text: action === 'post' ? 'Voucher posted.' : 'Voucher cancelled.' });

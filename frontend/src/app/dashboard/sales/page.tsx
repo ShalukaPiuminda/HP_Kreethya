@@ -91,6 +91,7 @@ import {
   SummaryRow,
   StickyFormFooter,
 } from '@/components/invoice-form-ui';
+import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
 
 type BatchPricingMode = 'batch' | 'average' | 'last';
 
@@ -449,6 +450,7 @@ const INVOICES_PER_PAGE = 25;
 
 export default function SalesPage() {
   const { hasPermission } = useAuth();
+  const confirm = useConfirm();
   const canRead = hasPermission('sales', 'can_read');
   const canCreate = hasPermission('sales', 'can_create');
 
@@ -755,7 +757,7 @@ export default function SalesPage() {
       setNotice({ type: 'error', message: invalidNic });
       return;
     }
-    if (!window.confirm(nic === '' ? NO_NIC_CONFIRM : nicConfirmMessage(nic))) return;
+    if (!(await confirm(confirmFromText(nic === '' ? NO_NIC_CONFIRM : nicConfirmMessage(nic), { confirmLabel: 'Yes, save', cancelLabel: 'Check again', tone: 'warning' })))) return;
 
     setCustomerSaving(true);
 

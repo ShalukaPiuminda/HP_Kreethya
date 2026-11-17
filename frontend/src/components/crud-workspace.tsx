@@ -17,6 +17,7 @@ import { OperationModal, OperationNotice } from './operation-ui';
 import { MobileInput, toLocalMobile } from './mobile-input';
 import { SearchSelect } from '@/components/search-select';
 import { usePopupKeyboard } from '@/lib/use-popup-keyboard';
+import { confirmFromText, saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 /** Rows rendered at a time; large master lists (customers, guarantors) stay fast. */
 const ROW_PAGE_SIZE = 100;
@@ -165,6 +166,7 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
   renderCustomForm,
 }: CrudWorkspaceProps<TRecord>) {
   const { hasPermission } = useAuth();
+  const confirm = useConfirm();
   const [records, setRecords] = useState<TRecord[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -315,7 +317,9 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
       setPendingConfirmation({ payload, message: confirmMessage });
       return;
     }
-    if (confirmMessage && !window.confirm(confirmMessage)) return;
+    if (confirmMessage && !(await confirm(confirmFromText(confirmMessage, { confirmLabel: 'Yes, save', cancelLabel: 'Check again', tone: 'warning' })))) return;
+    // Edits always ask once; a NIC check above already counts as that confirmation.
+    if (editingRecord && !confirmMessage && !(await confirm(saveChangesConfirm(`this ${singular.toLowerCase()}`)))) return;
 
     await savePayload(payload);
   };
@@ -348,7 +352,7 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
   };
 
   const handleDelete = async (record: TRecord) => {
-    if (!window.confirm(`Delete this ${singular.toLowerCase()}?`)) return;
+    if (!(await confirm({ title: `Delete this ${singular.toLowerCase()}?`, message: 'The record will be permanently removed. This cannot be undone.', tone: 'danger' }))) return;
 
     setDeletingId(record.id);
     setNotice(null);

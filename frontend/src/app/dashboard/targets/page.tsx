@@ -15,6 +15,7 @@ import {
   type TargetSetup,
   targetYears,
 } from '@/lib/targets';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 type Draft = Record<TargetMetric, string>;
 
@@ -106,7 +107,9 @@ export default function TargetSetupPage() {
     );
   }
 
+  const confirm = useConfirm();
   async function save() {
+    if (!(await confirm(saveChangesConfirm(`the ${year} targets for branch ${branch}`, 'The saved monthly and yearly targets will be replaced.')))) return;
     setSaving(true);
     setNotice(null);
     try {

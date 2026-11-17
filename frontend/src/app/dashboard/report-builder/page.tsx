@@ -8,6 +8,7 @@ import { LoadingTableRow, OperationHeader, OperationNotice, StatusPill } from '@
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import type { CustomReport } from '@/lib/custom-reports';
+import { useConfirm } from '@/components/confirm-dialog';
 
 export default function ReportBuilderPage() {
   const { hasPermission } = useAuth();
@@ -38,8 +39,9 @@ export default function ReportBuilderPage() {
     return () => window.clearTimeout(timer);
   }, [canRead, load]);
 
+  const confirm = useConfirm();
   async function remove(report: CustomReport) {
-    if (!window.confirm(`Delete the report "${report.name}"? It will be removed from the Reports tab.`)) return;
+    if (!(await confirm({ title: 'Delete this report?', message: `"${report.name}" will be removed from the Reports tab. This cannot be undone.`, tone: 'danger' }))) return;
     try {
       await api.delete(`/v1/report-builder/${report.id}`);
       setNotice({ type: 'success', text: 'Report deleted.' });

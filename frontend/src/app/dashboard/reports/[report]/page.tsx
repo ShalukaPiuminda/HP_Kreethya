@@ -40,6 +40,7 @@ import type {
 import { monthStart, reportToday } from '@/lib/reports';
 import { builtInReport, type BuiltInReportKey } from '@/lib/report-catalog';
 import { SearchSelect } from '@/components/search-select';
+import { useConfirm } from '@/components/confirm-dialog';
 
 type Tab = BuiltInReportKey;
 
@@ -1164,8 +1165,16 @@ function DayEndModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
     return () => window.clearTimeout(timer);
   }, [date]);
 
+  const confirm = useConfirm();
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    const closing = await confirm({
+      title: `Close business day ${date}?`,
+      message: `Counted cash: ${financeMoney(Number(counted || 0))}. Once closed, the day's closing cash becomes the next day's opening balance and this day cannot be closed again.`,
+      confirmLabel: 'Close day',
+      tone: 'warning',
+    });
+    if (!closing) return;
     setSaving(true);
     setError(null);
 

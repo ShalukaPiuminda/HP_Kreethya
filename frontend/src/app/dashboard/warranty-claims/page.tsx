@@ -44,6 +44,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { SerialWarrantyCard } from '@/components/serial-warranty-card';
+import { useConfirm } from '@/components/confirm-dialog';
 
 const inputClass =
   'w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
@@ -904,8 +905,10 @@ function ClaimDetailModal({
       )
     : [];
 
+  const confirm = useConfirm();
   const restoreClaimWarranty = async () => {
     if (!claim?.serial_warranty) return;
+    if (!(await confirm({ title: 'Restore this warranty?', message: 'The cancelled warranty will become active again and the unit will be covered for warranty claims.', confirmLabel: 'Restore warranty' }))) return;
     setSaving(true);
     setError(null);
     try {

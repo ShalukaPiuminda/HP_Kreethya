@@ -33,6 +33,7 @@ import {
   type Item,
   type Make,
 } from '@/components/item-form-modal';
+import { useConfirm } from '@/components/confirm-dialog';
 
 interface PaginationMeta {
   current_page: number;
@@ -211,8 +212,9 @@ export default function ItemsPage() {
     });
   };
 
+  const confirm = useConfirm();
   const handleDelete = async (item: Item) => {
-    if (!window.confirm('Delete this item?')) return;
+    if (!(await confirm({ title: 'Delete this item?', message: 'The item will be permanently removed from the item master. This cannot be undone.', tone: 'danger' }))) return;
 
     setDeletingId(item.id);
 

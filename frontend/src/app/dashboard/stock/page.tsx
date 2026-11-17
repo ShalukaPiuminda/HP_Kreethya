@@ -14,6 +14,7 @@ import {
 import { SearchSelect } from '@/components/search-select';
 import { ItemFormModal, type Item, type ItemFormState } from '@/components/item-form-modal';
 import { usePopupKeyboard } from '@/lib/use-popup-keyboard';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 const emptyReceipt = {
   item_code: '',
@@ -223,9 +224,11 @@ export default function StockPage() {
     }
   };
 
+  const confirm = useConfirm();
   const submitSerialEdit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!serialEdit) return;
+    if (!(await confirm(saveChangesConfirm(`opening serials for ${serialEdit.itemCode}`, 'The opening stock serial numbers will be replaced with the list you entered.')))) return;
 
     setSaving(true);
     setError(null);

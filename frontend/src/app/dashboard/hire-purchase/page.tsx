@@ -91,6 +91,7 @@ import {
   SummaryHighlight,
   SummaryRow,
 } from '@/components/invoice-form-ui';
+import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
 
 type LineForm = {
   item_code: string;
@@ -800,6 +801,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
     setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line));
   }
 
+  const confirm = useConfirm();
   async function savePersonQuickAdd(event: React.FormEvent) {
     event.preventDefault();
     if (!quickAddTarget) return;
@@ -812,7 +814,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
       setError(invalidNic);
       return;
     }
-    if (!window.confirm(nicConfirmMessage(nic))) return;
+    if (!(await confirm(confirmFromText(nicConfirmMessage(nic), { confirmLabel: 'Yes, save', cancelLabel: 'Check again', tone: 'warning' })))) return;
 
     setQuickAddSaving(true);
 

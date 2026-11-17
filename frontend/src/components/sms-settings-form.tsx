@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, MessageSquareText, Send } from 'lucide-react';
 import { OperationField, OperationNotice } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 type TemplateKey = 'payment' | 'invoice_payment' | 'advance' | 'arrears' | 'reminder';
 
@@ -71,9 +72,11 @@ export function SmsSettingsForm({ settingsUrl, testUrl, showEnvHint = false, rea
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  const confirm = useConfirm();
   async function saveSettings(event: React.FormEvent) {
     event.preventDefault();
     if (!settings) return;
+    if (!(await confirm(saveChangesConfirm('the SMS settings', 'Automatic messages will use the updated templates and options.')))) return;
     setSaving(true);
     try {
       const res = await api.put<SmsSettings>(settingsUrl, { ...settings });
