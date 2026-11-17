@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class SerialWarranty extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 'serial_warranties';
 
     protected $fillable = [

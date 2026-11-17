@@ -42,7 +42,7 @@ class ReportDemoDataService
     {
         $this->clear($branchCode);
 
-        return DB::transaction(function () use ($branchCode, $username) {
+        return app(ActivityLogger::class)->withoutLogging(fn () => DB::transaction(function () use ($branchCode, $username) {
             $user = $this->resolveUser($branchCode, $username);
             $today = Carbon::today()->format('Y-m-d');
             [$mainStore, $warehouseStore] = $this->resolveStores($user);
@@ -532,12 +532,12 @@ class ReportDemoDataService
                     'cash_rows' => count($cashFlow['rows']),
                 ],
             ];
-        });
+        }));
     }
 
     public function clear(string $branchCode = 'HQ'): array
     {
-        return DB::transaction(function () use ($branchCode) {
+        return app(ActivityLogger::class)->withoutLogging(fn () => DB::transaction(function () use ($branchCode) {
             $prefix = self::PREFIX.'%';
 
             $customerCodes = Customer::query()
@@ -798,7 +798,7 @@ class ReportDemoDataService
                 'seed_prefix' => self::PREFIX,
                 'deleted' => $deleted,
             ];
-        });
+        }));
     }
 
     private function resolveUser(string $branchCode, ?string $username): User

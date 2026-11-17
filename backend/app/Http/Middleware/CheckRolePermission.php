@@ -40,6 +40,9 @@ class CheckRolePermission
     {
         $user = $request->user();
 
+        // Module label for the activity log (App\Services\ActivityLogger).
+        $request->attributes->set('activity_module', $module);
+
         if (!$user) {
             return response()->json([
                 'success' => false,

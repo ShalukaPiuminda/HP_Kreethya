@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class TInvoiceSum extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 't_invoice_sums';
     protected $fillable = ['Invoice_no', 'reference_no', 'Invoice_date', 'customer_code', 'store_id', 'salesman_id', 'Customer_NIC', 'Customer_Name', 'Customer_Phone', 'Customer_Address', 'Gross_Amount', 'Discount', 'discount_type', 'discount_value', 'Net_Amount', 'Cash_Pay', 'card_payment', 'Credite', 'Cheque', 'bank_transfer', 'bank_detail_id', 'advance_applied', 'paid_amount', 'returned_amount', 'payment_status', 'status', 'serial_number', 'BC', 'UID'];
     public $timestamps = false;

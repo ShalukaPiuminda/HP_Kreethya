@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class TCustomerPayment extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 't_customer_payments';
     protected $fillable = ['Payment_no', 'Payment_date', 'customer_code', 'Customer_NIC', 'Customer_Name', 'Customer_Phone', 'Payment_note', 'Payment_Amount', 'cash_payment', 'card_payment', 'cheque_payment', 'bank_transfer', 'bank_detail_id', 'BC', 'UID'];
     public $timestamps = false;

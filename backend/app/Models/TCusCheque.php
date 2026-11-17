@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class TCusCheque extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 't_cus_cheques';
     protected $fillable = ['trans_no', 'trans_type', 'source_bank_detail_id', 'source_bank_branch_id', 'bank', 'branch_code', 'cheques_no', 'acc_no', 'due_date', 'amount', 'status', 'realized_date', 'bank_detail_id', 'return_reason', 'processed_by', 'status_changed_at', 'BC', 'UID'];
     public $timestamps = false;

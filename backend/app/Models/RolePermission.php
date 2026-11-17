@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Cache;
 
 class RolePermission extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     /** Backstop expiry for manual DB edits; app writes clear the cache immediately. */
     private const CACHE_TTL_SECONDS = 300;
 

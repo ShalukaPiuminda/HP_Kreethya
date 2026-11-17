@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Item extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 'items';
     protected $fillable = ['item_code', 'item_description', 'barcode', 'category_id', 'brand_id', 'make_id', 'color_id', 'is_batch', 'default_batch_price_mode', 'is_serialized', 'has_warranty', 'warranty_period', 'warranty_unit', 'supplier_warranty_period', 'supplier_warranty_unit', 'warranty_terms', 'reorder_level', 'sales_criteria_enabled', 'min_sales_qty', 'max_sales_qty', 'min_sales_price', 'max_sales_price', 'standard_purchase_price', 'standard_sales_price', 'BC', 'UID'];
     public $timestamps = false;

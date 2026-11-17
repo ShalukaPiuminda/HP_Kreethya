@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MSchema extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 'm_schemas';
 
     protected $fillable = [

@@ -88,6 +88,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/system/backups', [App\Http\Controllers\Api\V1\SystemBackupController::class, 'store'])->middleware('super.admin');
     Route::get('/v1/system/backups/{backup}/download', [App\Http\Controllers\Api\V1\SystemBackupController::class, 'download'])->middleware('super.admin');
 
+    // Activity / audit log viewer: Super Admin only
+    Route::get('/v1/activity-logs', [App\Http\Controllers\Api\V1\ActivityLogController::class, 'index'])->middleware('super.admin');
+    Route::get('/v1/activity-logs/filters', [App\Http\Controllers\Api\V1\ActivityLogController::class, 'filters'])->middleware('super.admin');
+    Route::get('/v1/activity-logs/{id}', [App\Http\Controllers\Api\V1\ActivityLogController::class, 'show'])->whereNumber('id')->middleware('super.admin');
+
     // Target setup: Super Admin only (dashboard charts read /v1/reports/targets)
     Route::get('/v1/targets', [App\Http\Controllers\Api\V1\TargetController::class, 'index'])->middleware('super.admin');
     Route::put('/v1/targets', [App\Http\Controllers\Api\V1\TargetController::class, 'update'])->middleware('super.admin');

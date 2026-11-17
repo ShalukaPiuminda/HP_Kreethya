@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class WarrantyClaim extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 'warranty_claims';
 
     protected $fillable = [

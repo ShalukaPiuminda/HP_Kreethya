@@ -14,7 +14,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(\App\Services\ActivityLogger::class);
     }
 
     /**
@@ -22,6 +22,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        /*
+         * Activity log rows are buffered in memory during the request and written
+         * here in one INSERT. On PHP-FPM this runs after the response has been
+         * sent, so users never wait for it. Also runs at the end of artisan commands.
+         */
+        $this->app->terminating(fn () => $this->app->make(\App\Services\ActivityLogger::class)->flush());
+
         /*
          * whereDate() compiles to DATE(col) = ? on MySQL, which prevents index use.
          * For columns that are already DATE typed, compare against a plain Y-m-d
