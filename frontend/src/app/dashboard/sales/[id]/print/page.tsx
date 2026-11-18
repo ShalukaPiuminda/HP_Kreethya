@@ -106,8 +106,8 @@ export default function SalesInvoicePrintPage() {
     <div className="mx-auto w-fit print:w-auto">
       <style>{`
         @media print {
-          @page { size: 140mm 245mm; margin: 8mm; }
-          .print-sheet { padding: 0 !important; }
+          @page { size: 245mm 140mm; margin: 0; }
+          .print-sheet { padding: 4mm 8mm !important; }
           .invoice-sheet { display: block !important; }
         }
         .invoice-sheet { font-family: Arial, Helvetica, sans-serif; font-size: 12px; font-weight: 500; }
@@ -141,8 +141,9 @@ export default function SalesInvoicePrintPage() {
         </div>
       </div>
 
-      {/* Invoice sheet (140 x 245 mm), with 8mm padding in preview and 8mm page margins in print. */}
-      <article className="invoice-sheet flex w-[140mm] flex-col bg-white p-[8mm] text-[11px] leading-snug text-slate-950 shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
+      {/* Invoice sheet: 245 mm wide x 140 mm tall continuous form (landscape). Long invoices flow onto the
+          next 140 mm form; the totals + signatures block (.invoice-closing) always stays together on one page. */}
+      <article className="invoice-sheet flex w-[245mm] flex-col bg-white p-[8mm] text-[11px] leading-snug text-slate-950 shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
         <header className="grid grid-cols-[1fr_auto] items-start gap-3 border-b border-slate-300 pb-2">
           <div className="flex min-w-0 items-center gap-2.5">
             {company?.logo && (
@@ -177,7 +178,9 @@ export default function SalesInvoicePrintPage() {
             <div>{invoice.Customer_Phone || invoice.customer?.phone || '—'}</div>
             <div className="mt-0.5 whitespace-pre-line text-slate-600">{invoice.Customer_Address || invoice.customer?.address || 'Address not captured on this invoice.'}</div>
           </div>
-          <dl className="ml-auto grid h-fit w-full max-w-[50mm] grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
+          {/* "All amounts in LKR" sits at the bottom of this column (beside the customer address) to save height. */}
+          <div className="ml-auto flex w-full max-w-[50mm] flex-col self-stretch">
+          <dl className="grid h-fit w-full grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
             <dt className="text-slate-500">Reference</dt>
             <dd className="text-right font-semibold">{invoice.reference_no || '—'}</dd>
             <dt className="text-slate-500">Store</dt>
@@ -187,10 +190,11 @@ export default function SalesInvoicePrintPage() {
             <dt className="text-slate-500">Payment status</dt>
             <dd className="text-right font-semibold capitalize">{invoice.payment_status}</dd>
           </dl>
+          <div className="mt-auto pt-1 text-right text-[10px] font-semibold">All amounts in LKR</div>
+          </div>
         </section>
 
-        <section className="mt-2">
-          <div className="mb-1 text-right text-[10px] font-semibold">All amounts in LKR</div>
+        <section className="mt-1">
           <table className="w-full table-fixed text-[10px]">
             <colgroup>
               <col />
@@ -232,7 +236,7 @@ export default function SalesInvoicePrintPage() {
 
         <div className="invoice-closing">
         <section className="mt-2 grid grid-cols-2 gap-4">
-          <div className="py-1.5">
+          <div>
             <h2 className="text-[10px] font-black uppercase tracking-wide">Payment Breakdown</h2>
             <div className="mt-1 grid gap-0.5 text-slate-700">
               <div className="flex justify-between"><span>Cash</span><span className="font-semibold">{formatCurrency(numeric(invoice.Cash_Pay))}</span></div>
@@ -257,7 +261,7 @@ export default function SalesInvoicePrintPage() {
           </dl>
         </section>
 
-        <section className="mt-2 grid grid-cols-3 gap-4 pt-6 text-center">
+        <section className="mt-1 grid grid-cols-3 gap-4 pt-6 text-center">
           {['Received in good condition (Customer)', 'Cashier', 'Authorized signature'].map((label) => (
             <div key={label} className="border-t border-black pt-1 text-[11px] font-semibold">
               {label}
@@ -265,7 +269,7 @@ export default function SalesInvoicePrintPage() {
           ))}
         </section>
 
-        <footer className="mt-2 text-center text-[9px] text-slate-400">
+        <footer className="mt-1 text-center text-[9px] text-slate-400">
           System generated on {new Date().toLocaleString('en-LK')} · {invoice.Invoice_no}
         </footer>
         </div>
