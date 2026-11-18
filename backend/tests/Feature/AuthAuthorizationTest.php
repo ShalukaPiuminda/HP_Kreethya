@@ -58,7 +58,7 @@ class AuthAuthorizationTest extends TestCase
             'email' => 'missing@erp.com',
             'password' => 'wrong-password',
         ])->assertUnprocessable()
-            ->assertJsonValidationErrors('email');
+            ->assertJsonValidationErrors('login');
     }
 
     public function test_role_permissions_are_not_tied_to_the_permission_audit_branch(): void
@@ -91,6 +91,52 @@ class AuthAuthorizationTest extends TestCase
 
         $this->getJson('/api/v1/items')->assertOk();
         $this->postJson('/api/v1/items', [])->assertForbidden();
+    }
+
+    public function test_permission_changes_take_effect_immediately_despite_cache(): void
+    {
+        $role = Role::create(['name' => 'Clerk', 'description' => 'Clerk']);
+        $clerk = User::create([
+            'username' => 'clerk',
+            'email' => 'clerk@example.com',
+            'password' => 'password',
+            'role_id' => $role->id,
+            'BC' => 'HQ',
+        ]);
+        $adminRole = Role::create(['name' => Role::SUPER_ADMIN, 'description' => 'Administrator']);
+        $admin = User::create([
+            'username' => 'admin',
+            'email' => 'admin@example.com',
+            'password' => 'password',
+            'role_id' => $adminRole->id,
+            'BC' => 'HQ',
+        ]);
+
+        // Prime the cache with "no permission".
+        Sanctum::actingAs($clerk);
+        $this->getJson('/api/v1/items')->assertForbidden();
+
+        $grant = fn (bool $canRead) => [
+            'permissions' => [[
+                'module' => 'items',
+                'can_read' => $canRead,
+                'can_create' => false,
+                'can_update' => false,
+                'can_delete' => false,
+            ]],
+        ];
+
+        Sanctum::actingAs($admin);
+        $this->putJson("/api/v1/permissions/{$role->id}", $grant(true))->assertOk();
+
+        Sanctum::actingAs($clerk);
+        $this->getJson('/api/v1/items')->assertOk();
+
+        Sanctum::actingAs($admin);
+        $this->putJson("/api/v1/permissions/{$role->id}", $grant(false))->assertOk();
+
+        Sanctum::actingAs($clerk);
+        $this->getJson('/api/v1/items')->assertForbidden();
     }
 
     public function test_user_and_role_administration_requires_super_admin_role_name(): void

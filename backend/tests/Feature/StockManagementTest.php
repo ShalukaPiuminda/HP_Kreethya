@@ -110,6 +110,63 @@ class StockManagementTest extends TestCase
             ->assertJsonPath('data.0.stores.0.store_name', 'Store A');
     }
 
+    public function test_stock_summary_matches_inventory_snapshot_value(): void
+    {
+        $batchItem = Item::create([
+            'item_code' => 'ITM0010',
+            'item_description' => 'Batch Item',
+            'is_batch' => true,
+            'is_serialized' => false,
+            'reorder_level' => 0,
+            'standard_purchase_price' => 0,
+            'standard_sales_price' => 0,
+            'BC' => 'HQ',
+            'UID' => 'admin',
+        ]);
+        ItemBatch::create([
+            'batch_no' => 'BATCH-S',
+            'item_code' => $batchItem->item_code,
+            'store_id' => $this->storeA->id,
+            'purchase_price' => 1000.5,
+            'sales_price' => 1250,
+            'qty_in_hand' => 3,
+            'BC' => 'HQ',
+            'UID' => 'admin',
+        ]);
+
+        $plainItem = Item::create([
+            'item_code' => 'ITM0011',
+            'item_description' => 'Standard Item',
+            'is_batch' => false,
+            'is_serialized' => false,
+            'reorder_level' => 0,
+            'standard_purchase_price' => 250,
+            'standard_sales_price' => 300,
+            'BC' => 'HQ',
+            'UID' => 'admin',
+        ]);
+        foreach ([[$this->storeA->id, 5, 1], [$this->storeB->id, 2, 0]] as $i => [$storeId, $in, $out]) {
+            TItemMovement::create([
+                'trans_no' => "OPS-HQ-S{$i}",
+                'dDate' => now(),
+                'trans_code' => 'OPS',
+                'item_code' => $plainItem->item_code,
+                'store_id' => $storeId,
+                'qun_in' => $in,
+                'qun_out' => $out,
+                'BC' => 'HQ',
+                'UID' => 'admin',
+            ]);
+        }
+
+        $snapshotTotal = collect($this->getJson('/api/v1/stock')->assertOk()->json('data'))->sum('stock_value');
+
+        $this->getJson('/api/v1/stock/summary')
+            ->assertOk()
+            ->assertJsonPath('data.stock_value', round($snapshotTotal, 2));
+        $this->assertEqualsWithDelta(3001.5 + 1500, $snapshotTotal, 0.001);
+    }
+
     public function test_non_batch_transfer_cannot_overdraw_source_store(): void
     {
         $item = Item::create([

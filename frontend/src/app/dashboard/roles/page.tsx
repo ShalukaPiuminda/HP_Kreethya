@@ -17,7 +17,6 @@ import {
   ShieldCheck,
   SquareDashedMousePointer,
   UsersRound,
-  X,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
@@ -29,6 +28,7 @@ import {
   OperationModal,
   OperationNotice,
 } from '@/components/operation-ui';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 interface Role {
   id: number;
@@ -118,6 +118,12 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         label: 'Customers',
         description: 'Customer profile setup and account ownership.',
         coverage: ['Customer master', 'HP customer picks', 'Sales customer picks'],
+      },
+      {
+        module: 'customer-nic',
+        label: 'Edit NIC (credit / HP customers)',
+        description: 'Change the NIC of a customer who already has credit sales or HP agreements. A reason is required and logged.',
+        coverage: ['Edit permission unlocks the NIC field', 'Customers without credit or HP can be edited with Customers permission'],
       },
       {
         module: 'items',
@@ -248,6 +254,18 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Arrears list & print (read)', 'Record letters as printed (create)', 'Letter formats, timing, next print dates (update)'],
       },
       {
+        module: 'warranty-claims',
+        label: 'Warranty Claims',
+        description: 'Receive warranty claims by serial, send to supplier, repair, replace or reject.',
+        coverage: ['Claims list (read)', 'New claims (create)', 'Status changes & unit replacement (update)'],
+      },
+      {
+        module: 'warranty-lookup',
+        label: 'Serial Lookup',
+        description: 'Look up a serial number for warranty status, sale, supplier and history.',
+        coverage: ['Serial warranty lookup'],
+      },
+      {
         module: 'service',
         label: 'Service',
         description: 'Service tickets, dispatches, repairs, and service billing.',
@@ -278,6 +296,12 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         label: 'SMS Notifications (Premium)',
         description: 'View the SMS log, send custom messages and arrears reminders, resend or delete entries.',
         coverage: ['SMS log (read)', 'Send / resend / custom SMS (create)', 'Delete log entries (delete)'],
+      },
+      {
+        module: 'sms-setup',
+        label: 'SMS Setup (Premium)',
+        description: 'SMS templates, reminder timing and send switches. Only available after the vendor turns on SMS setup for this system.',
+        coverage: ['Open SMS Setup page (view)', 'Save settings & send test SMS (edit)'],
       },
     ],
   },
@@ -540,8 +564,10 @@ export default function RolesPage() {
     }
   };
 
+  const confirm = useConfirm();
   const saveAll = async () => {
     if (!selectedRole || isSuperAdminRole) return;
+    if (!(await confirm(saveChangesConfirm(`permissions for ${currentRole?.name ?? 'this role'}`, 'Users with this role will get the new access rights the next time they load a page.')))) return;
 
     setSaving(true);
     setSaveStatus('saving');

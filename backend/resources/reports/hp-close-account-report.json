@@ -1,0 +1,179 @@
+{
+    "format": "erp-custom-report",
+    "version": 1,
+    "slug": "hp-close-account-report",
+    "name": "HP Close Account Report",
+    "category": "HP",
+    "description": null,
+    "sql_query": "SELECT\n    h.agreement_no                         AS agreement_no,\n    h.invoice_no                           AS invoice_no,\n    h.customer_nic                         AS customer_nic,\n    h.customer_name                        AS customer_name,\n    h.invoice_date                         AS sales_date,\n    p.closed_date                          AS closed_date,\n    h.due_amount                           AS instalment_amount,\n    ROUND(p.paid_amount, 2)                AS paid_amount,\n    ROUND(p.discount_amount, 2)            AS discount_amount,\n    ROUND(p.penalty_paid, 2)               AS penalty_paid,\n    h.contract_amount                      AS final_gross_amount,\n    h.net_amount                           AS net_amount,\n    h.down_payment                         AS down_payment\nFROM t_hire_purchase_sums h\nJOIN (\n    SELECT\n        ip.invoice_no,\n        MAX(ip.payment_date)               AS closed_date,\n        SUM(ip.principal_amount)           AS paid_amount,\n        SUM(ip.discount_amount)            AS discount_amount,\n        SUM(ip.penalty_amount)             AS penalty_paid\n    FROM t_hp_installment_payments ip\n    WHERE ip.BC = :bc\n      AND ip.status = 'posted'\n    GROUP BY ip.invoice_no\n) p ON p.invoice_no = h.invoice_no\nWHERE h.BC = :bc\n  AND h.status = 'completed'\n  AND p.closed_date <= :to\n  AND (:from     IS NULL OR p.closed_date  >= :from)\n  AND (:store_id IS NULL OR h.store_id      = :store_id)\n  AND (:customer IS NULL OR h.customer_code = :customer)\n  AND (:search   IS NULL OR h.agreement_no  LIKE CONCAT('%', :search, '%')\n                         OR h.invoice_no    LIKE CONCAT('%', :search, '%')\n                         OR h.customer_nic  LIKE CONCAT('%', :search, '%')\n                         OR h.customer_name LIKE CONCAT('%', :search, '%'))\nORDER BY p.closed_date, h.agreement_no;",
+    "parameters": [
+        {
+            "name": "from",
+            "label": "From",
+            "type": "date",
+            "required": true,
+            "default": "first day of this month",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "to",
+            "label": "To",
+            "type": "date",
+            "required": true,
+            "default": "today",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "store_id",
+            "label": "Store",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "stores",
+            "options": []
+        },
+        {
+            "name": "customer",
+            "label": "Customer",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "customers",
+            "options": []
+        },
+        {
+            "name": "search",
+            "label": "Search",
+            "type": "text",
+            "required": false,
+            "default": null,
+            "source": null,
+            "options": []
+        }
+    ],
+    "columns": [
+        {
+            "key": "agreement_no",
+            "label": "Agreement No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "invoice_no",
+            "label": "Invoice No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "customer_nic",
+            "label": "Customer Nic",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "customer_name",
+            "label": "Customer Name",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "sales_date",
+            "label": "Sales Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "closed_date",
+            "label": "Closed Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "instalment_amount",
+            "label": "Instalment Amount",
+            "align": "right",
+            "format": "money",
+            "total": false
+        },
+        {
+            "key": "paid_amount",
+            "label": "Paid Amount",
+            "align": "right",
+            "format": "money",
+            "total": false
+        },
+        {
+            "key": "discount_amount",
+            "label": "Discount Amount",
+            "align": "right",
+            "format": "money",
+            "total": false
+        },
+        {
+            "key": "penalty_paid",
+            "label": "Penalty Paid",
+            "align": "right",
+            "format": "money",
+            "total": false
+        },
+        {
+            "key": "final_gross_amount",
+            "label": "Final Gross Amount",
+            "align": "right",
+            "format": "money",
+            "total": false
+        },
+        {
+            "key": "net_amount",
+            "label": "Net Amount",
+            "align": "right",
+            "format": "money",
+            "total": false
+        },
+        {
+            "key": "down_payment",
+            "label": "Down Payment",
+            "align": "right",
+            "format": "money",
+            "total": false
+        }
+    ],
+    "layout": {
+        "page_size": "A4",
+        "orientation": "auto",
+        "margins": "normal",
+        "font_size": "normal",
+        "wrap_text": true,
+        "table_lines": "grid",
+        "header": {
+            "show_company": true,
+            "show_branch": false,
+            "text": "",
+            "align": "center",
+            "show_filters": true,
+            "repeat": false
+        },
+        "footer": {
+            "text": "",
+            "show_generated": true,
+            "show_page_numbers": true
+        },
+        "colors": {
+            "title": "#0F172A",
+            "header_bg": "#F1F5F9",
+            "header_text": "#334155",
+            "stripe_bg": "",
+            "border": "#E2E8F0"
+        }
+    },
+    "is_published": true,
+    "sort_order": 7
+}

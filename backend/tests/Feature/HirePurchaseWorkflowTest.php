@@ -116,6 +116,40 @@ class HirePurchaseWorkflowTest extends TestCase
         Sanctum::actingAs($this->user);
     }
 
+    public function test_installments_are_rounded_up_to_whole_numbers(): void
+    {
+        // Raw HP amount = 80000 + 8000 interest + 1600 doc + 1001 transport = 90601
+        // 90601 / 4 = 22650.25 -> rounded up to 22651, HP total 90604 (round-up 3.00)
+        $agreement = $this->postJson('/api/v1/hp', [
+            'invoice_date' => '2026-01-01',
+            'customer_code' => $this->customer->Code,
+            'guarantor_1_code' => $this->guarantor->Code,
+            'schema_type' => 'HP-4',
+            'store_id' => $this->store->id,
+            'down_payment' => 20000,
+            'down_payment_method' => 'cash',
+            'transport' => 1001,
+            'instalment_due_date' => 1,
+            'items' => [
+                ['item_code' => $this->item->item_code, 'qty' => 1],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('data.instalment', '22651.00')
+            ->assertJsonPath('data.instalment_amount', '8003.00')
+            ->assertJsonPath('data.due_amount', '90604.00')
+            ->assertJsonPath('data.contract_amount', '110604.00')
+            ->assertJsonCount(4, 'data.instalments');
+
+        foreach ($agreement->json('data.instalments') as $instalment) {
+            $this->assertSame(22651.0, (float) $instalment['base_amount']);
+        }
+
+        $this->assertSame(
+            (float) \DB::table('t_account_trans')->sum('dr_amount'),
+            (float) \DB::table('t_account_trans')->sum('cr_amount')
+        );
+    }
+
     public function test_agreement_uses_net_less_downpayment_and_supports_installment_and_conversion(): void
     {
         $agreement = $this->postJson('/api/v1/hp', [
@@ -229,6 +263,75 @@ class HirePurchaseWorkflowTest extends TestCase
         $this->getJson('/api/v1/hp/installments?aging=bogus')->assertStatus(422);
 
         Carbon::setTestNow();
+    }
+
+    public function test_installments_grouped_by_agreement_with_statement_and_arrears_collection(): void
+    {
+        $created = $this->postJson('/api/v1/hp', [
+            'invoice_date' => '2026-01-01',
+            'customer_code' => $this->customer->Code,
+            'guarantor_1_code' => $this->guarantor->Code,
+            'schema_type' => 'HP-4',
+            'store_id' => $this->store->id,
+            'down_payment' => 20000,
+            'down_payment_method' => 'cash',
+            'instalment_due_date' => 1,
+            'items' => [['item_code' => $this->item->item_code, 'qty' => 1]],
+        ])->assertCreated();
+        $agreementId = $created->json('data.id');
+
+        // Due dates: 2026-02-01, 03-01, 04-01, 05-01. Three are overdue on 2026-04-10.
+        Carbon::setTestNow('2026-04-10 10:00:00');
+
+        $row = $this->getJson('/api/v1/hp/installments/agreements?status=unpaid&search=901111111V')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('summary.count', 1)
+            ->assertJsonPath('summary.arrears_agreements', 1)
+            ->assertJsonPath('data.0.id', $agreementId)
+            ->assertJsonPath('data.0.instalment_count', 4)
+            ->assertJsonPath('data.0.paid_count', 0)
+            ->assertJsonPath('data.0.arrears_count', 3)
+            ->assertJsonPath('data.0.next_due_date', '2026-02-01')
+            ->assertJsonPath('data.0.days_overdue', 68)
+            ->json('data.0');
+        $this->assertEqualsWithDelta((float) $created->json('data.outstanding_amount'), $row['outstanding_total'], 0.01);
+        $this->assertGreaterThan(0, $row['estimated_penalty']);
+        $this->assertEqualsWithDelta($row['arrears_amount'] + $row['estimated_penalty'], $row['payable_now'], 0.01);
+
+        // Aging uses the oldest unpaid installment (68 days), so the agreement sits in one bucket only.
+        $this->getJson('/api/v1/hp/installments/agreements?aging=61-90')->assertOk()->assertJsonPath('meta.total', 1);
+        $this->getJson('/api/v1/hp/installments/agreements?aging=31-60')->assertOk()->assertJsonPath('meta.total', 0);
+        $this->getJson('/api/v1/hp/installments/agreements?view=upcoming')->assertOk()->assertJsonPath('meta.total', 1);
+        $this->getJson('/api/v1/hp/installments/agreements?search=nobody-matches')->assertOk()->assertJsonPath('meta.total', 0);
+        $this->getJson('/api/v1/hp/installments/agreements?sort=arrears_amount&direction=desc')->assertOk();
+        $this->getJson('/api/v1/hp/installments/agreements?sort=bogus')->assertStatus(422);
+
+        $statement = $this->getJson("/api/v1/hp/installments/agreements/{$agreementId}")
+            ->assertOk()
+            ->assertJsonCount(4, 'data.agreement.instalments')
+            ->assertJsonPath('data.totals.instalment_count', 4)
+            ->assertJsonPath('data.totals.arrears_count', 3)
+            ->assertJsonPath('data.agreement.instalments.0.days_overdue', 68)
+            ->assertJsonPath('data.agreement.instalments.3.estimated_penalty', 0)
+            ->json('data.totals');
+        $this->assertEqualsWithDelta($row['payable_now'], $statement['payable_now'], 0.01);
+        $this->assertSame($row['next_instalment_id'], $statement['next_instalment_id']);
+
+        // Payment numbers are sequenced off the DB clock, so stop faking "now" before posting.
+        Carbon::setTestNow();
+
+        // Collecting "payable now" (dated 2026-04-10) from the oldest installment clears exactly the arrears.
+        $this->postJson("/api/v1/installments/{$statement['next_instalment_id']}/pay", [
+            'payment_date' => '2026-04-10',
+            'amount' => $statement['payable_now'],
+            'payment_method' => 'cash',
+        ])->assertOk();
+
+        $this->getJson("/api/v1/hp/installments/agreements/{$agreementId}")
+            ->assertOk()
+            ->assertJsonPath('data.totals.paid_count', 3)
+            ->assertJsonPath('data.totals.next_due_date', '2026-05-01');
     }
 
     public function test_opening_hire_purchase_imports_existing_installments_without_stock_dispatch(): void
@@ -487,5 +590,140 @@ class HirePurchaseWorkflowTest extends TestCase
             'AccCode' => '1301',
             'dr_amount' => $firstBalance,
         ]);
+    }
+
+    public function test_document_charge_outside_capital_is_collected_upfront(): void
+    {
+        $this->createSchemeOption('HP-DOC-UP', ['IncludeDocumentCharge' => false]);
+
+        // Principal 80000 + interest 8000 = 88000 financed (22000 x 4).
+        // Document charge 1600 is collected now with the 20000 down payment.
+        $this->postJson('/api/v1/hp/calculate', [
+            'schema_type' => 'HP-DOC-UP',
+            'net_amount' => 100000,
+            'down_payment' => 20000,
+        ])->assertOk()
+            ->assertJsonPath('data.upfront_document_charge', 1600)
+            ->assertJsonPath('data.gross_hp_amount', 88000)
+            ->assertJsonPath('data.installment_monthly', 22000);
+
+        $this->postJson('/api/v1/hp', $this->agreementPayload('HP-DOC-UP', ['down_payment' => 20000]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('document_charge_confirmed');
+
+        $this->postJson('/api/v1/hp', $this->agreementPayload('HP-DOC-UP', [
+            'down_payment' => 20000,
+            'document_charge_confirmed' => true,
+        ]))
+            ->assertCreated()
+            ->assertJsonPath('data.document_charge', '1600.00')
+            ->assertJsonPath('data.document_charge_in_capital', false)
+            ->assertJsonPath('data.instalment', '22000.00')
+            ->assertJsonPath('data.due_amount', '88000.00')
+            ->assertJsonPath('data.contract_amount', '109600.00')
+            ->assertJsonPath('data.paid_amount', '21600.00')
+            ->assertJsonPath('data.outstanding_amount', '88000.00');
+
+        $this->assertDatabaseHas('t_customer_account_trances', [
+            'trance_type' => 'HP_DOWN_PAYMENT',
+            'cr_amount' => 21600,
+        ]);
+        $this->assertBooksBalance();
+    }
+
+    public function test_down_payment_requirement_follows_scheme(): void
+    {
+        $this->postJson('/api/v1/hp', $this->agreementPayload('HP-4', ['down_payment' => 0]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('down_payment');
+
+        $this->createSchemeOption('HP-NO-DP', ['DownpaymentRequired' => false, 'DownpaymentPrecentage' => 0]);
+
+        // Any amount sent is ignored: principal is the full 100000.
+        $this->postJson('/api/v1/hp', $this->agreementPayload('HP-NO-DP', ['down_payment' => 5000]))
+            ->assertCreated()
+            ->assertJsonPath('data.down_payment', '0.00')
+            ->assertJsonPath('data.due_amount', '112000.00')
+            ->assertJsonPath('data.instalment', '28000.00')
+            ->assertJsonPath('data.paid_amount', '0.00');
+
+        $this->assertBooksBalance();
+    }
+
+    public function test_first_installment_can_be_collected_at_sale(): void
+    {
+        $this->createSchemeOption('HP-FIRST', ['CollectFirstInstallment' => true]);
+
+        // Financed 80000 + 8000 + 1600 = 89600 -> 22400 monthly.
+        $this->postJson('/api/v1/hp', $this->agreementPayload('HP-FIRST', ['down_payment' => 20000]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('first_installment_amount');
+        $this->postJson('/api/v1/hp', $this->agreementPayload('HP-FIRST', [
+            'down_payment' => 20000,
+            'first_installment_amount' => 22401,
+        ]))->assertStatus(422)
+            ->assertJsonValidationErrors('first_installment_amount');
+
+        $full = $this->postJson('/api/v1/hp', $this->agreementPayload('HP-FIRST', [
+            'down_payment' => 20000,
+            'first_installment_amount' => 22400,
+        ]))->assertCreated()
+            ->assertJsonPath('data.first_installment_collected', '22400.00')
+            ->assertJsonPath('data.instalments.0.status', 'paid')
+            ->assertJsonPath('data.instalments.1.status', 'pending')
+            ->assertJsonPath('data.paid_amount', '42400.00')
+            ->assertJsonPath('data.outstanding_amount', '67200.00')
+            ->assertJsonCount(1, 'data.instalments.0.payments');
+        $this->assertSame('cash', $full->json('data.instalments.0.payments.0.payment_method'));
+
+        $this->postJson('/api/v1/hp', $this->agreementPayload('HP-FIRST', [
+            'down_payment' => 20000,
+            'first_installment_amount' => 10000,
+        ]))->assertCreated()
+            ->assertJsonPath('data.instalments.0.status', 'partial')
+            ->assertJsonPath('data.instalments.0.balance_amount', '12400.00')
+            ->assertJsonPath('data.outstanding_amount', '79600.00');
+
+        $this->assertBooksBalance();
+    }
+
+    private function createSchemeOption(string $type, array $overrides): void
+    {
+        MSchema::create(array_merge([
+            'SchemaType' => $type,
+            'DownpaymentPrecentage' => 20,
+            'InstallmentRate' => 10,
+            'NoOfInstallment' => 4,
+            'DocumentCharagePrecentage' => 2,
+            'PanaltyCharage' => 2.5,
+            'GracePeriodDays' => 5,
+            'BC' => 'HQ',
+            'UID' => 'admin',
+        ], $overrides));
+    }
+
+    private function agreementPayload(string $schemaType, array $overrides = []): array
+    {
+        return array_merge([
+            'invoice_date' => '2026-01-01',
+            'customer_code' => $this->customer->Code,
+            'guarantor_1_code' => $this->guarantor->Code,
+            'schema_type' => $schemaType,
+            'store_id' => $this->store->id,
+            'down_payment_method' => 'cash',
+            'instalment_due_date' => 1,
+            'items' => [
+                ['item_code' => $this->item->item_code, 'qty' => 1],
+            ],
+        ], $overrides);
+    }
+
+    private function assertBooksBalance(): void
+    {
+        $this->assertEqualsWithDelta(
+            (float) \DB::table('t_account_trans')->sum('dr_amount'),
+            (float) \DB::table('t_account_trans')->sum('cr_amount'),
+            0.001
+        );
     }
 }

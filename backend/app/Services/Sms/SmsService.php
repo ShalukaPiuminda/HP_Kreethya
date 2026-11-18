@@ -51,19 +51,65 @@ class SmsService
         $settings = array_replace(self::DEFAULT_SETTINGS, $stored);
         $settings['templates'] = array_replace(self::DEFAULT_SETTINGS['templates'], $stored['templates'] ?? []);
 
+        // Access flag managed by the developer, not an SMS setting.
+        unset($settings[Features::SMS_CLIENT_SETUP]);
+
         return $settings;
+    }
+
+    /** Validation rules shared by the developer and client SMS setup pages. */
+    public static function validationRules(): array
+    {
+        return [
+            'company_name' => ['nullable', 'string', 'max:60'],
+            'send_payment' => ['required', 'boolean'],
+            'send_arrears' => ['required', 'boolean'],
+            'send_reminder' => ['required', 'boolean'],
+            'reminder_days_before' => ['required', 'integer', 'between:1,30'],
+            'arrears_repeat_days' => ['required', 'integer', 'between:1,60'],
+            'templates' => ['required', 'array'],
+            'templates.*' => ['required', 'string', 'max:480'],
+        ];
+    }
+
+    /** Clean validated input from validationRules() before saving. */
+    public static function normaliseInput(array $validated): array
+    {
+        $validated['company_name'] = (string) ($validated['company_name'] ?? '');
+        $validated['templates'] = collect($validated['templates'])
+            ->only(array_keys(self::DEFAULT_SETTINGS['templates']))
+            ->all();
+
+        return $validated;
     }
 
     public function saveSettings(array $settings): array
     {
         $current = $this->settings();
         $settings['templates'] = array_replace($current['templates'], $settings['templates'] ?? []);
+        unset($settings[Features::SMS_CLIENT_SETUP]);
+
+        $merged = array_replace($current, $settings);
+        $stored = Features::settings(Features::SMS);
+        if (array_key_exists(Features::SMS_CLIENT_SETUP, $stored)) {
+            $merged[Features::SMS_CLIENT_SETUP] = (bool) $stored[Features::SMS_CLIENT_SETUP];
+        }
 
         $feature = SystemFeature::firstOrCreate(['key' => Features::SMS]);
-        $feature->settings = array_replace($current, $settings);
+        $feature->settings = $merged;
         $feature->save();
 
         return $this->settings();
+    }
+
+    /** Turn the client-facing SMS setup page on or off. */
+    public function setClientSetup(bool $enabled): void
+    {
+        $feature = SystemFeature::firstOrCreate(['key' => Features::SMS]);
+        $settings = is_array($feature->settings) ? $feature->settings : [];
+        $settings[Features::SMS_CLIENT_SETUP] = $enabled;
+        $feature->settings = $settings;
+        $feature->save();
     }
 
     public function isConfigured(): bool

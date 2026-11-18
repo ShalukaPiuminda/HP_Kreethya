@@ -1,0 +1,149 @@
+{
+    "format": "erp-custom-report",
+    "version": 1,
+    "slug": "hp-arrears-report",
+    "name": "HP Arrears report",
+    "category": "HP",
+    "description": null,
+    "sql_query": "SELECT\n    h.customer_nic                                           AS customer_nic,\n    h.customer_name                                          AS customer_name,\n    h.invoice_date                                           AS sales_date,\n    MIN(CASE WHEN a.arrears > 0 THEN a.instalment_date END)  AS arrears_date,\n    h.agreement_no                                           AS agreement_no,\n    ROUND(SUM(a.instalment_amount), 2)                       AS instalment_amount,\n    ROUND(SUM(a.paid_amount), 2)                             AS paid_amount,\n    ROUND(SUM(a.arrears), 2)                                 AS arrears_amount,\n    ROUND(SUM(a.penalty), 2)                                 AS penalty_charges,\n    ROUND(SUM(a.arrears + a.penalty), 2)                     AS total_arrears\nFROM t_hire_purchase_sums h\nJOIN (\n    SELECT\n        y.invoice_no,\n        y.instalment_date,\n        y.instalment_amount,\n        y.paid_amount,\n        y.arrears,\n        CASE\n            WHEN y.arrears > 0\n             AND :to > DATE_ADD(y.instalment_date, INTERVAL y.grace_days DAY)\n            THEN ROUND(y.arrears * (POW(1 + y.penalty_rate / 100, GREATEST(1,\n                     CASE WHEN y.floor_date >= :to THEN y.months\n                          ELSE y.months + DATEDIFF(:to, y.floor_date) / DATEDIFF(y.ceil_date, y.floor_date)\n                     END)) - 1), 2)\n            ELSE 0\n        END                                                  AS penalty\n    FROM (\n        SELECT\n            x.*,\n            DATE_ADD(DATE_ADD(x.first_of_month, INTERVAL x.months MONTH),\n                     INTERVAL DAY(x.instalment_date) - 1 DAY)  AS floor_date,\n            DATE_ADD(DATE_ADD(x.first_of_month, INTERVAL x.months + 1 MONTH),\n                     INTERVAL DAY(x.instalment_date) - 1 DAY)  AS ceil_date\n        FROM (\n            SELECT\n                t.invoice_no,\n                t.instalment_date,\n                t.instalment                                         AS instalment_amount,\n                LEAST(t.instalment, COALESCE(p.paid, 0))             AS paid_amount,\n                GREATEST(t.instalment - COALESCE(p.paid, 0), 0)      AS arrears,\n                sc.PanaltyCharage                                    AS penalty_rate,\n                sc.GracePeriodDays                                   AS grace_days,\n                DATE_SUB(t.instalment_date, INTERVAL DAY(t.instalment_date) - 1 DAY) AS first_of_month,\n                GREATEST(0, (YEAR(:to) - YEAR(t.instalment_date)) * 12\n                          + MONTH(:to) - MONTH(t.instalment_date)\n                          - (DAY(t.instalment_date) > DAY(:to)))     AS months\n            FROM t_instalments t\n            JOIN t_hire_purchase_sums h2 ON h2.invoice_no = t.invoice_no\n            JOIN m_schemas sc ON sc.SchemaType = h2.schema_type AND sc.BC = h2.BC\n            LEFT JOIN (\n                SELECT ip.instalment_id,\n                       SUM(ip.principal_amount + ip.discount_amount) AS paid\n                FROM t_hp_installment_payments ip\n                WHERE ip.BC = :bc\n                  AND ip.status = 'posted'\n                  AND ip.payment_date <= :to\n                GROUP BY ip.instalment_id\n            ) p ON p.instalment_id = t.id\n            WHERE t.BC = :bc\n              AND t.instalment_date < :to\n              AND t.status NOT IN ('cancelled', 'converted')\n        ) x\n    ) y\n) a ON a.invoice_no = h.invoice_no\nWHERE h.BC = :bc\n  AND h.status = 'active'\n  AND (:store_id IS NULL OR h.store_id      = :store_id)\n  AND (:customer IS NULL OR h.customer_code = :customer)\n  AND (:search   IS NULL OR h.customer_nic  LIKE CONCAT('%', :search, '%')\n                         OR h.customer_name LIKE CONCAT('%', :search, '%')\n                         OR h.agreement_no  LIKE CONCAT('%', :search, '%')\n                         OR h.invoice_no    LIKE CONCAT('%', :search, '%'))\nGROUP BY h.id, h.customer_nic, h.customer_name, h.invoice_date, h.agreement_no\nHAVING arrears_amount > 0\nORDER BY arrears_date, h.agreement_no;",
+    "parameters": [
+        {
+            "name": "to",
+            "label": "To",
+            "type": "date",
+            "required": true,
+            "default": "today",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "store_id",
+            "label": "Store",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "stores",
+            "options": []
+        },
+        {
+            "name": "customer",
+            "label": "Customer",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "customers",
+            "options": []
+        },
+        {
+            "name": "search",
+            "label": "Search",
+            "type": "text",
+            "required": false,
+            "default": null,
+            "source": null,
+            "options": []
+        }
+    ],
+    "columns": [
+        {
+            "key": "customer_nic",
+            "label": "Customer Nic",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "customer_name",
+            "label": "Customer Name",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "sales_date",
+            "label": "Sales Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "arrears_date",
+            "label": "Arrears Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "agreement_no",
+            "label": "Agreement No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "instalment_amount",
+            "label": "Instalment Amount",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "paid_amount",
+            "label": "Paid Amount",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "arrears_amount",
+            "label": "Arrears Amount",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "penalty_charges",
+            "label": "Penalty Charges",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "total_arrears",
+            "label": "Total Arrears",
+            "align": "right",
+            "format": "money",
+            "total": true
+        }
+    ],
+    "layout": {
+        "page_size": "A4",
+        "orientation": "auto",
+        "margins": "normal",
+        "font_size": "normal",
+        "wrap_text": true,
+        "table_lines": "grid",
+        "header": {
+            "show_company": true,
+            "show_branch": false,
+            "text": "",
+            "align": "center",
+            "show_filters": true,
+            "repeat": false
+        },
+        "footer": {
+            "text": "",
+            "show_generated": true,
+            "show_page_numbers": true
+        },
+        "colors": {
+            "title": "#0F172A",
+            "header_bg": "#F1F5F9",
+            "header_text": "#334155",
+            "stripe_bg": "",
+            "border": "#E2E8F0"
+        }
+    },
+    "is_published": true,
+    "sort_order": 2
+}

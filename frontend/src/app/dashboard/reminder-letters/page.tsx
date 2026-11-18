@@ -30,6 +30,7 @@ import {
   printPath,
   renderTemplate,
 } from '@/lib/reminder-letters';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 type Tab = 'list' | 'templates' | 'settings';
 type Notice = { type: 'success' | 'error'; text: string } | null;
@@ -361,6 +362,10 @@ function NextDateModal({ row, onClose, onSaved }: { row: ArrearsRow; onClose: ()
     event.preventDefault();
     setSaving(true);
     setError(null);
+    if (!(await confirm(saveChangesConfirm(`the next letter date for ${row.agreement_no}`, 'The next reminder letter will be scheduled for the date you picked instead of the automatic date.')))) {
+      setSaving(false);
+      return;
+    }
     try {
       const response = await api.put('/v1/reminder-letters/next-date', { invoice_no: row.invoice_no, next_print_date: date, note: note || null });
       onSaved(response.message || 'Next letter date updated.');
@@ -370,7 +375,9 @@ function NextDateModal({ row, onClose, onSaved }: { row: ArrearsRow; onClose: ()
     }
   }
 
+  const confirm = useConfirm();
   async function reset() {
+    if (!(await confirm({ title: 'Reset to the automatic date?', message: `The manually set date will be removed and the next letter will follow the automatic schedule (${shortDate(row.auto_next_date)}).`, confirmLabel: 'Reset date', tone: 'warning' }))) return;
     setSaving(true);
     setError(null);
     try {
@@ -494,8 +501,9 @@ function TemplateEditor({ onNotice, canEdit }: { onNotice: (notice: Notice) => v
   };
   const dirty = current ? current.title !== title || current.body !== body : false;
 
-  function selectStage(next: LetterStage) {
-    if (dirty && !window.confirm('Discard unsaved changes to this letter?')) return;
+  const confirm = useConfirm();
+  async function selectStage(next: LetterStage) {
+    if (dirty && !(await confirm({ title: 'Discard unsaved changes?', message: 'Your edits to this letter have not been saved and will be lost.', confirmLabel: 'Discard changes', cancelLabel: 'Keep editing', tone: 'warning' }))) return;
     const template = templates.find((item) => item.stage === next);
     setStage(next);
     setTitle(template?.title || '');
@@ -515,6 +523,7 @@ function TemplateEditor({ onNotice, canEdit }: { onNotice: (notice: Notice) => v
   }
 
   async function save() {
+    if (!(await confirm(saveChangesConfirm(`the ${STAGE_LABELS[stage]} template`, 'Letters printed from now on will use the updated wording.')))) return;
     setSaving(true);
     try {
       const response = await api.put<LetterTemplate>(`/v1/reminder-letters/templates/${stage}`, { title, body });
@@ -584,6 +593,7 @@ function TemplateEditor({ onNotice, canEdit }: { onNotice: (notice: Notice) => v
 
 function TimingSettings({ onNotice, canEdit }: { onNotice: (notice: Notice) => void; canEdit: boolean }) {
   const [settings, setSettings] = useState<LetterSettings | null>(null);
+  const confirm = useConfirm();
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -605,6 +615,7 @@ function TimingSettings({ onNotice, canEdit }: { onNotice: (notice: Notice) => v
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!settings) return;
+    if (!(await confirm(saveChangesConfirm('the letter timing settings', 'Reminder letter schedules will be recalculated with the new timing.')))) return;
     setSaving(true);
     try {
       const response = await api.put<LetterSettings>('/v1/reminder-letters/settings', { ...settings });

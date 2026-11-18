@@ -1,0 +1,223 @@
+{
+    "format": "erp-custom-report",
+    "version": 1,
+    "slug": "hp-installment-report",
+    "name": "HP Installment Report",
+    "category": "HP",
+    "description": null,
+    "sql_query": "SELECT\n    t.invoice_no              AS invoice_no,\n    t.agreement_no            AS agreement_no,\n    t.invoice_date            AS invoice_date,\n    t.customer_code           AS customer_code,\n    t.customer_name           AS customer_name,\n    t.instalment_no           AS instalment_no,\n    t.instalment_date         AS instalment_date,\n    t.instalment              AS instalment_amount,\n    t.amount_pay              AS amount_pay,\n    t.cash_payment            AS cash_payment,\n    t.card_payment            AS card_payment,\n    t.cheque_payment          AS cheque_payment,\n    t.bank_transfer           AS bank_transfer,\n    t.balance_amount          AS balance_amount,\n    t.status                  AS status\nFROM t_instalments t\nJOIN t_hire_purchase_sums h ON h.invoice_no = t.invoice_no\nWHERE t.BC = :bc\n  AND t.instalment_date BETWEEN :from AND :to\n  AND (:store_id IS NULL OR h.store_id      = :store_id)\n  AND (:customer IS NULL OR t.customer_code = :customer)\n  AND (:status   IS NULL OR t.status        = :status)\n  AND (:search   IS NULL OR t.invoice_no    LIKE CONCAT('%', :search, '%')\n                         OR t.agreement_no  LIKE CONCAT('%', :search, '%')\n                         OR t.customer_code LIKE CONCAT('%', :search, '%')\n                         OR t.customer_name LIKE CONCAT('%', :search, '%'))\nORDER BY t.instalment_date, t.invoice_no, t.instalment_no;",
+    "parameters": [
+        {
+            "name": "from",
+            "label": "From",
+            "type": "date",
+            "required": true,
+            "default": "first day of this month",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "to",
+            "label": "To",
+            "type": "date",
+            "required": true,
+            "default": "today",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "store_id",
+            "label": "Store",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "stores",
+            "options": []
+        },
+        {
+            "name": "customer",
+            "label": "Customer",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "customers",
+            "options": []
+        },
+        {
+            "name": "status",
+            "label": "Status",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "list",
+            "options": [
+                {
+                    "value": "pending",
+                    "label": "pending"
+                },
+                {
+                    "value": "partial",
+                    "label": "partial"
+                },
+                {
+                    "value": "paid",
+                    "label": "paid"
+                },
+                {
+                    "value": "converted",
+                    "label": "converted"
+                },
+                {
+                    "value": "cancelled",
+                    "label": "cancelled"
+                }
+            ]
+        },
+        {
+            "name": "search",
+            "label": "Search",
+            "type": "text",
+            "required": false,
+            "default": null,
+            "source": null,
+            "options": []
+        }
+    ],
+    "columns": [
+        {
+            "key": "invoice_no",
+            "label": "Invoice No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "agreement_no",
+            "label": "Agreement No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "invoice_date",
+            "label": "Invoice Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "customer_code",
+            "label": "Customer Code",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "customer_name",
+            "label": "Customer Name",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "instalment_no",
+            "label": "Instalment No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "instalment_date",
+            "label": "Instalment Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "instalment_amount",
+            "label": "Instalment Amount",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "amount_pay",
+            "label": "Amount Pay",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "cash_payment",
+            "label": "Cash Payment",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "card_payment",
+            "label": "Card Payment",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "cheque_payment",
+            "label": "Cheque Payment",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "bank_transfer",
+            "label": "Bank Transfer",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "balance_amount",
+            "label": "Balance Amount",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "status",
+            "label": "Status",
+            "align": "left",
+            "format": "text",
+            "total": false
+        }
+    ],
+    "layout": {
+        "page_size": "A4",
+        "orientation": "auto",
+        "margins": "normal",
+        "font_size": "normal",
+        "wrap_text": true,
+        "table_lines": "grid",
+        "header": {
+            "show_company": true,
+            "show_branch": false,
+            "text": "",
+            "align": "center",
+            "show_filters": true,
+            "repeat": false
+        },
+        "footer": {
+            "text": "",
+            "show_generated": true,
+            "show_page_numbers": true
+        },
+        "colors": {
+            "title": "#0F172A",
+            "header_bg": "#F1F5F9",
+            "header_text": "#334155",
+            "stripe_bg": "",
+            "border": "#E2E8F0"
+        }
+    },
+    "is_published": true,
+    "sort_order": 7
+}

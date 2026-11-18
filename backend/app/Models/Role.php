@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Role extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     public const SUPER_ADMIN = 'Super Admin';
 
     protected $table = 'roles';

@@ -20,6 +20,9 @@ return [
 
     'default' => env('LOG_CHANNEL', 'stack'),
 
+    // Days of user activity / audit log to keep (php artisan activity-logs:prune).
+    'activity_days' => (int) env('ACTIVITY_LOG_DAYS', 365),
+
     /*
     |--------------------------------------------------------------------------
     | Deprecations Log Channel

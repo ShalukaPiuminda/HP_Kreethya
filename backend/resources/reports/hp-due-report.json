@@ -1,0 +1,200 @@
+{
+    "format": "erp-custom-report",
+    "version": 1,
+    "slug": "hp-due-report",
+    "name": "HP Due Report",
+    "category": "HP",
+    "description": null,
+    "sql_query": "SELECT\n    h.customer_nic                                                                 AS customer_nic,\n    h.customer_name                                                                AS customer_name,\n    h.customer_phone                                                               AS customer_phone,\n    h.invoice_no                                                                   AS invoice_no,\n    h.agreement_no                                                                 AS agreement_no,\n    h.schema_type                                                                  AS schema_type,\n    inst.instalment_no                                                             AS instalment_no,\n    inst.instalment_date                                                           AS due_date,\n    COALESCE(s.GracePeriodDays, 5)                                                 AS grace_period_days,\n    DATE_ADD(inst.instalment_date, INTERVAL COALESCE(s.GracePeriodDays, 5) DAY)    AS grace_deadline,\n    DATEDIFF(CURRENT_DATE(), inst.instalment_date)                                 AS days_past_due,\n    (COALESCE(s.GracePeriodDays, 5) - DATEDIFF(CURRENT_DATE(), inst.instalment_date)) AS grace_days_remaining,\n    inst.instalment_amount                                                         AS instalment_amount,\n    inst.amount_pay                                                                AS paid_amount,\n    inst.balance_amount                                                            AS due_amount,\n    inst.status                                                                    AS status\nFROM t_instalments inst\nJOIN t_hire_purchase_sums h ON h.invoice_no = inst.invoice_no\nLEFT JOIN m_schemas s ON s.SchemaType = h.schema_type AND s.BC = h.BC\nWHERE h.BC = :bc\n  AND inst.instalment_date BETWEEN :from AND :to\n  AND h.is_opening = 0\n  AND inst.status IN ('pending', 'partial')\n  AND inst.balance_amount > 0\n  AND CURRENT_DATE() >= inst.instalment_date\n  AND CURRENT_DATE() <= DATE_ADD(inst.instalment_date, INTERVAL COALESCE(s.GracePeriodDays, 5) DAY)\n  AND (:store_id IS NULL OR h.store_id      = :store_id)\n  AND (:customer IS NULL OR h.customer_code = :customer)\n  AND (:search   IS NULL OR h.customer_nic   LIKE CONCAT('%', :search, '%')\n                         OR h.customer_name  LIKE CONCAT('%', :search, '%')\n                         OR h.customer_phone LIKE CONCAT('%', :search, '%')\n                         OR h.invoice_no     LIKE CONCAT('%', :search, '%')\n                         OR h.agreement_no   LIKE CONCAT('%', :search, '%'))\nORDER BY inst.instalment_date, h.agreement_no;",
+    "parameters": [
+        {
+            "name": "from",
+            "label": "From",
+            "type": "date",
+            "required": true,
+            "default": "first day of this month",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "to",
+            "label": "To",
+            "type": "date",
+            "required": true,
+            "default": "today",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "store_id",
+            "label": "Store",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "stores",
+            "options": []
+        },
+        {
+            "name": "customer",
+            "label": "Customer",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "customers",
+            "options": []
+        },
+        {
+            "name": "search",
+            "label": "Search",
+            "type": "text",
+            "required": false,
+            "default": null,
+            "source": null,
+            "options": []
+        }
+    ],
+    "columns": [
+        {
+            "key": "customer_nic",
+            "label": "Customer Nic",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "customer_name",
+            "label": "Customer Name",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "customer_phone",
+            "label": "Customer Phone",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "invoice_no",
+            "label": "Invoice No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "agreement_no",
+            "label": "Agreement No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "schema_type",
+            "label": "Schema Type",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "instalment_no",
+            "label": "Instalment No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "due_date",
+            "label": "Due Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "grace_period_days",
+            "label": "Grace Period Days",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "grace_deadline",
+            "label": "Grace Deadline",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "days_past_due",
+            "label": "Days Past Due",
+            "align": "right",
+            "format": "money",
+            "total": false
+        },
+        {
+            "key": "grace_days_remaining",
+            "label": "Grace Days Remaining",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "instalment_amount",
+            "label": "Instalment Amount",
+            "align": "right",
+            "format": "money",
+            "total": false
+        },
+        {
+            "key": "paid_amount",
+            "label": "Paid Amount",
+            "align": "right",
+            "format": "money",
+            "total": false
+        },
+        {
+            "key": "due_amount",
+            "label": "Due Amount",
+            "align": "right",
+            "format": "money",
+            "total": false
+        },
+        {
+            "key": "status",
+            "label": "Status",
+            "align": "left",
+            "format": "text",
+            "total": false
+        }
+    ],
+    "layout": {
+        "page_size": "A4",
+        "orientation": "auto",
+        "margins": "normal",
+        "font_size": "normal",
+        "wrap_text": true,
+        "table_lines": "grid",
+        "header": {
+            "show_company": true,
+            "show_branch": false,
+            "text": "",
+            "align": "center",
+            "show_filters": true,
+            "repeat": false
+        },
+        "footer": {
+            "text": "",
+            "show_generated": true,
+            "show_page_numbers": true
+        },
+        "colors": {
+            "title": "#0F172A",
+            "header_bg": "#F1F5F9",
+            "header_text": "#334155",
+            "stripe_bg": "",
+            "border": "#E2E8F0"
+        }
+    },
+    "is_published": true,
+    "sort_order": 9
+}

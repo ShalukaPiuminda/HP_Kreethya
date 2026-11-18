@@ -33,6 +33,7 @@ import {
   SupplierOption,
 } from '@/lib/purchases';
 import { SearchSelect } from '@/components/search-select';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 interface OrderLineForm {
   key: number;
@@ -72,6 +73,7 @@ function blankForm(): OrderForm {
 
 export default function PurchaseOrdersPage() {
   const { hasPermission } = useAuth();
+  const confirm = useConfirm();
   const canRead = hasPermission('purchases', 'can_read');
   const canCreate = hasPermission('purchases', 'can_create');
   const canUpdate = hasPermission('purchases', 'can_update');
@@ -248,6 +250,7 @@ export default function PurchaseOrdersPage() {
 
   const submitOrder = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (editingOrder && !(await confirm(saveChangesConfirm(`purchase order ${editingOrder.po_no}`, 'The order lines, dates and supplier will be updated.')))) return;
     setSaving(true);
     setNotice(null);
 
@@ -293,11 +296,11 @@ export default function PurchaseOrdersPage() {
     action: 'approve' | 'cancel' | 'delete'
   ) => {
     const prompts = {
-      approve: `Approve ${order.po_no}? It will become available for receiving.`,
-      cancel: `Cancel ${order.po_no}?`,
-      delete: `Delete draft ${order.po_no}?`,
+      approve: { title: `Approve ${order.po_no}?`, message: 'The order will become available for receiving against a GRN.', confirmLabel: 'Approve order', tone: 'success' as const },
+      cancel: { title: `Cancel ${order.po_no}?`, message: 'The order will be closed and can no longer be received.', confirmLabel: 'Cancel order', cancelLabel: 'Keep order', tone: 'danger' as const },
+      delete: { title: `Delete draft ${order.po_no}?`, message: 'The draft purchase order will be permanently removed. This cannot be undone.', confirmLabel: 'Delete draft', tone: 'danger' as const },
     };
-    if (!window.confirm(prompts[action])) return;
+    if (!(await confirm(prompts[action]))) return;
 
     setWorkingId(order.id);
     setNotice(null);

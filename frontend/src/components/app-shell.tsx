@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -9,13 +10,13 @@ import {
   BadgeCheck,
   BadgePercent,
   Banknote,
+  Barcode,
   Boxes,
   BriefcaseBusiness,
   Building2,
   CalendarClock,
   ChartNoAxesCombined,
   ChevronDown,
-  ChevronRight,
   ClipboardList,
   ClipboardPen,
   ContactRound,
@@ -27,11 +28,14 @@ import {
   FolderTree,
   GitBranch,
   HandCoins,
+  History,
   Landmark,
   LayoutDashboard,
   LogOut,
   Map,
   Menu,
+  Settings2,
+  MoreHorizontal,
   MessageSquareWarning,
   Package,
   PackageCheck,
@@ -41,6 +45,7 @@ import {
   ReceiptText,
   RefreshCcw,
   RotateCcw,
+  ScanSearch,
   ScrollText,
   ShieldCheck,
   ShoppingCart,
@@ -57,12 +62,15 @@ import {
   KeyRound,
   LockKeyhole,
   MessageSquareText,
-  LifeBuoy,
+  SlidersHorizontal,
+  Target,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useFieldTabbing } from '@/lib/use-popup-keyboard';
 import type { FeatureKey } from '@/lib/auth-types';
+import { HelpDeskRobotCompanion } from '@/components/helpdesk-robot-companion';
+import { ThemeSegmented, ThemeToggleButton } from '@/components/theme-toggle';
 
 interface NavItem {
   label: string;
@@ -73,10 +81,16 @@ interface NavItem {
   developerOnly?: boolean;
   /** Paid feature: shown to everyone with a lock badge until the developer enables it. */
   feature?: FeatureKey;
+  /** Only shown when the developer allows client users to open the SMS setup page. */
+  requiresSmsSetup?: boolean;
+  /** Highlight only on this exact path (a child route has its own nav item). */
+  exact?: boolean;
 }
 
 interface NavGroup {
   label: string;
+  /** Groups with an icon collapse; a group without one (Main) shows its items flat. */
+  icon?: LucideIcon;
   items: NavItem[];
 }
 
@@ -87,16 +101,18 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Master Data',
+    icon: UsersRound,
     items: [
       { label: 'Customers', href: '/dashboard/customers', icon: UsersRound, module: 'customers' },
       { label: 'Items', href: '/dashboard/items', icon: Package, module: 'items' },
       { label: 'Suppliers', href: '/dashboard/suppliers', icon: Truck, module: 'suppliers' },
       { label: 'Guarantors', href: '/dashboard/guarantors', icon: UserRoundCheck, module: 'guarantors' },
-      { label: 'Schemas', href: '/dashboard/schemas', icon: FileChartColumn, module: 'schemas' },
+      { label: 'Schemes', href: '/dashboard/schemas', icon: FileChartColumn, module: 'schemas' },
     ],
   },
   {
     label: 'Product Setup',
+    icon: Package,
     items: [
       { label: 'Categories', href: '/dashboard/categories', icon: FolderTree, module: 'categories' },
       { label: 'Brands', href: '/dashboard/brands', icon: Tags, module: 'brands' },
@@ -108,6 +124,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Operations Setup',
+    icon: Settings2,
     items: [
       { label: 'Areas & Routes', href: '/dashboard/areas', icon: Map, module: 'areas' },
       { label: 'Banks & Branches', href: '/dashboard/banks', icon: Landmark, module: 'banks' },
@@ -119,6 +136,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Sales',
+    icon: ShoppingCart,
     items: [
       { label: 'Invoices', href: '/dashboard/sales', icon: ReceiptText, module: 'sales' },
       { label: 'Sales Returns', href: '/dashboard/sales-returns', icon: RotateCcw, module: 'sales' },
@@ -127,6 +145,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Hire Purchase',
+    icon: ScrollText,
     items: [
       { label: 'HP Agreements', href: '/dashboard/hire-purchase', icon: ScrollText, module: 'hire-purchase' },
       { label: 'Installments', href: '/dashboard/installments', icon: CalendarClock, module: 'installments' },
@@ -136,14 +155,17 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Purchases',
+    icon: Truck,
     items: [
       { label: 'Purchase Orders', href: '/dashboard/purchase-orders', icon: ClipboardList, module: 'purchases' },
       { label: 'Purchase Receipts', href: '/dashboard/purchases', icon: PackageCheck, module: 'purchases' },
       { label: 'Supplier Payments', href: '/dashboard/supplier-payments', icon: HandCoins, module: 'purchases' },
+      { label: 'Barcode Printing', href: '/dashboard/barcode-printing', icon: Barcode, module: 'purchases' },
     ],
   },
   {
     label: 'Inventory',
+    icon: Boxes,
     items: [
       { label: 'Stock Levels', href: '/dashboard/stock', icon: Boxes, module: 'items' },
       { label: 'Stock Transfers', href: '/dashboard/stock-transfers', icon: ArrowLeftRight, module: 'items' },
@@ -156,12 +178,22 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Service',
+    icon: Wrench,
     items: [
       { label: 'Service Tickets', href: '/dashboard/service', icon: Wrench, module: 'service' },
     ],
   },
   {
+    label: 'Warranty',
+    icon: ShieldCheck,
+    items: [
+      { label: 'Warranty Claims', href: '/dashboard/warranty-claims', icon: ShieldCheck, module: 'warranty-claims' },
+      { label: 'Serial Lookup', href: '/dashboard/warranty-lookup', icon: ScanSearch, module: 'warranty-lookup' },
+    ],
+  },
+  {
     label: 'Accounts',
+    icon: Landmark,
     items: [
       { label: 'Cheque Clearing', href: '/dashboard/cheques', icon: BadgeCheck, module: 'accounts' },
       { label: 'Chart of Accounts', href: '/dashboard/chart-of-accounts', icon: Landmark, module: 'accounts' },
@@ -172,28 +204,30 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Administration',
+    icon: UserCog,
     items: [
       { label: 'Users', href: '/dashboard/users', icon: UserCog, superAdminOnly: true },
       { label: 'Roles & Permissions', href: '/dashboard/roles', icon: ShieldCheck, superAdminOnly: true },
       { label: 'Backups & Refresh', href: '/dashboard/backups', icon: Database, superAdminOnly: true },
+      { label: 'Activity Log', href: '/dashboard/activity-logs', icon: History, superAdminOnly: true },
+      { label: 'Target Setup', href: '/dashboard/targets', icon: Target, superAdminOnly: true },
       { label: 'Reports', href: '/dashboard/reports', icon: ChartNoAxesCombined, module: 'reports' },
       { label: 'Report Builder', href: '/dashboard/report-builder', icon: FileCode2, developerOnly: true },
-      { label: 'SMS Notifications', href: '/dashboard/sms', icon: MessageSquareText, module: 'sms', feature: 'sms' },
+      { label: 'SMS Notifications', href: '/dashboard/sms', icon: MessageSquareText, module: 'sms', feature: 'sms', exact: true },
+      { label: 'SMS Setup', href: '/dashboard/sms/setup', icon: SlidersHorizontal, requiresSmsSetup: true },
     ],
   },
   {
-    label: 'Support',
-    items: [{ label: 'Help Desk', href: '/dashboard/help-desk', icon: LifeBuoy, module: 'help-desk' }],
-  },
-  {
     label: 'Developer',
+    icon: KeyRound,
     items: [
       { label: 'Feature Control', href: '/dashboard/developer', icon: KeyRound, developerOnly: true },
     ],
   },
 ];
 
-function isActivePath(pathname: string, href: string) {
+function isActivePath(pathname: string, href: string, exact = false) {
+  if (exact) return pathname === href;
   if (href === '/dashboard') return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -209,17 +243,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     logout,
     hasPermission,
     featureEnabled,
+    smsSetupVisible,
   } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const navGroups = useMemo(
     () =>
       NAV_GROUPS.map((group) => ({
         ...group,
         items: group.items.filter((item) => {
           if (item.developerOnly) return isDeveloper;
+          if (item.requiresSmsSetup) return smsSetupVisible && hasPermission('sms-setup', 'can_read');
           // Locked paid features stay visible so users know they can be bought.
           if (item.feature && !featureEnabled(item.feature)) return true;
           if (item.superAdminOnly) return isSuperAdmin;
@@ -227,12 +264,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           return hasPermission(item.module, 'can_read');
         }),
       })).filter((group) => group.items.length > 0),
-    [featureEnabled, hasPermission, isDeveloper, isSuperAdmin]
+    [featureEnabled, hasPermission, isDeveloper, isSuperAdmin, smsSetupVisible]
   );
   const activeGroupLabel = useMemo(
     () =>
       navGroups.find((group) =>
-        group.items.some((item) => isActivePath(pathname, item.href))
+        group.items.some((item) => isActivePath(pathname, item.href, item.exact))
       )?.label || navGroups[0]?.label || 'Main',
     [navGroups, pathname]
   );
@@ -242,7 +279,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const currentPage =
     navGroups
       .flatMap((group) => group.items)
-      .find((item) => isActivePath(pathname, item.href))?.label || 'Dashboard';
+      .find((item) => isActivePath(pathname, item.href, item.exact))?.label || 'Dashboard';
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
@@ -257,7 +294,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [isAuthenticated, loading, pathname, router]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setMobileOpen(false), 0);
+    const timer = window.setTimeout(() => {
+      setMobileOpen(false);
+      setExpandedGroup(null);
+    }, 0);
     return () => window.clearTimeout(timer);
   }, [pathname]);
 
@@ -282,7 +322,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     .toUpperCase();
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-950 print:block print:h-auto print:overflow-visible print:bg-white">
+    <div className="relative flex h-screen overflow-hidden bg-slate-50 text-slate-950 print:block print:h-auto print:overflow-visible print:bg-white">
       {mobileOpen && (
         <button
           type="button"
@@ -293,189 +333,221 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex h-screen shrink-0 flex-col border-r border-slate-200 bg-white text-slate-950 shadow-2xl shadow-slate-950/10 transition-all duration-300 print:hidden lg:relative lg:inset-auto lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex shrink-0 p-3 transition-all duration-300 print:hidden lg:absolute lg:inset-y-0 lg:left-0 lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
-        } ${collapsed ? 'w-20' : 'w-72'}`}
+        } ${collapsed ? 'w-[100px]' : 'w-[296px]'}`}
       >
-        <div className="border-b border-slate-200 px-3 py-3">
-          <div className="flex items-center justify-between gap-2">
-          <Link href="/dashboard" className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-white shadow-sm">
-              <ShoppingCart className="h-5 w-5" strokeWidth={2.2} />
-            </span>
-            {!collapsed && (
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-bold tracking-wide text-slate-950">
-                  Hire Purchase
-                </span>
-                <span className="block truncate text-xs text-slate-500">
-                  Operations workspace
-                </span>
+        <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_8px_30px_-12px_rgba(15,23,42,0.15)]">
+          {/* Brand */}
+          <div className={`flex items-center gap-2 pb-5 pt-5 ${collapsed ? 'flex-col px-2' : 'justify-between px-5'}`}>
+            <Link href="/dashboard" className="flex min-w-0 items-center gap-3" title="HP-Kreethya">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-white shadow-sm">
+                <ShoppingCart className="h-5 w-5" strokeWidth={2.2} />
               </span>
-            )}
-          </Link>
-
-          <button
-            type="button"
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-950 lg:inline-flex"
-            onClick={() => setCollapsed((value) => !value)}
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="h-4 w-4" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            aria-label="Close navigation"
-            className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-950 lg:hidden"
-            onClick={() => setMobileOpen(false)}
-          >
-            <X className="h-5 w-5" />
-          </button>
-          </div>
-
-          <div
-            className={`mt-3 flex items-center rounded-xl border border-slate-200 bg-slate-50 ${
-              collapsed ? 'justify-center p-2' : 'gap-2 p-2'
-            }`}
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-xs font-bold text-slate-900 shadow-sm ring-1 ring-slate-200">
-              {initials}
-            </span>
-            {!collapsed && (
-              <>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-slate-950">
-                    {user?.username}
+              {!collapsed && (
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px] font-extrabold uppercase tracking-[0.08em] text-slate-950">
+                    HP-Kreethya
                   </span>
-                  <span className="block truncate text-xs text-slate-500">
-                    {user?.role?.name} / {user?.BC}
-                  </span>
+                  <span className="block truncate text-[11px] font-medium text-slate-500">Operations workspace</span>
                 </span>
-                <button
-                  type="button"
-                  title="Sign out"
-                  className="rounded-lg p-2 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600"
-                  onClick={logout}
-                >
-                  <LogOut className="h-4 w-4" />
-                </button>
-              </>
-            )}
-          </div>
+              )}
+            </Link>
 
-          {collapsed && (
             <button
               type="button"
-              title="Sign out"
-              className="mt-2 flex w-full items-center justify-center rounded-lg p-2 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600"
-              onClick={logout}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="hidden rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 lg:inline-flex"
+              onClick={() => setCollapsed((value) => !value)}
             >
-              <LogOut className="h-4 w-4" />
+              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </button>
-          )}
-        </div>
 
-        <div className="relative min-h-0 flex-1 overflow-hidden">
-          <nav
-            className="sidebar-scrollbar h-full space-y-2 overflow-y-auto px-3 py-4 pr-4"
-          >
-            {navGroups.map((group) => (
-              <div key={group.label} className="rounded-2xl">
-                {!collapsed && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExpandedGroup((current) =>
-                        (current ?? activeGroupLabel) === group.label
-                          ? ''
-                          : group.label
-                      )
-                    }
-                    className={`mb-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold uppercase tracking-[0.12em] transition ${
-                      selectedGroup === group.label
-                        ? 'bg-slate-100 text-slate-950'
-                        : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+            <button
+              type="button"
+              aria-label="Close navigation"
+              className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-950 lg:hidden"
+              onClick={() => setMobileOpen(false)}
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          {/* Navigation */}
+          <nav className={`sidebar-scrollbar min-h-0 flex-1 overflow-y-auto pb-3 ${collapsed ? 'px-3' : 'px-3 pr-2'}`}>
+            {navGroups.map((group, groupIndex) => {
+              // A group without an icon (Main) is shown as plain top-level items.
+              const flat = !group.icon;
+              const open = collapsed || flat || selectedGroup === group.label;
+              const groupActive = group.items.some((item) => isActivePath(pathname, item.href, item.exact));
+              const GroupIcon = group.icon;
+
+              return (
+                <div
+                  key={group.label}
+                  className={groupIndex === 0 ? '' : collapsed ? 'mt-2 border-t border-slate-100 pt-2' : 'mt-0.5'}
+                >
+                  {!collapsed && GroupIcon && (
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() =>
+                        setExpandedGroup((current) => ((current ?? activeGroupLabel) === group.label ? '' : group.label))
+                      }
+                      className={`group/label flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-[13.5px] transition ${
+                        groupActive ? 'font-semibold text-slate-950' : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-950'
+                      }`}
+                    >
+                      <GroupIcon
+                        className={`h-[18px] w-[18px] shrink-0 ${groupActive ? 'text-indigo-600' : 'text-slate-500 group-hover/label:text-slate-800'}`}
+                        strokeWidth={1.8}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{group.label}</span>
+                      <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                  )}
+
+                  <div
+                    className={`${open ? 'block' : 'hidden'} ${
+                      !collapsed && !flat ? 'mb-1 ml-[22px] mt-0.5 space-y-0.5 border-l border-slate-200 pl-2.5' : 'space-y-0.5'
                     }`}
                   >
-                    <span className="min-w-0 flex-1 truncate">
-                      {group.label}
-                    </span>
-                    <ChevronDown
-                      className={`h-4 w-4 shrink-0 transition ${
-                        selectedGroup === group.label ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                )}
+                    {group.items.map((item) => {
+                      const active = isActivePath(pathname, item.href, item.exact);
+                      const Icon = item.icon;
+                      const locked = !!item.feature && !featureEnabled(item.feature);
+                      const child = !collapsed && !flat;
 
-                <div
-                  className={`space-y-1 ${
-                    collapsed || selectedGroup === group.label
-                      ? 'block'
-                      : 'hidden'
-                  }`}
-                >
-                  {group.items.map((item) => {
-                    const active = isActivePath(pathname, item.href);
-                    const Icon = item.icon;
-                    const locked = !!item.feature && !featureEnabled(item.feature);
-
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        title={
-                          locked
-                            ? `${item.label} (Premium - contact us to enable)`
-                            : collapsed
-                              ? item.label
-                              : undefined
-                        }
-                        className={`group flex items-center rounded-xl text-sm font-medium transition ${
-                          collapsed
-                            ? 'justify-center px-2 py-2.5'
-                            : 'gap-3 px-3 py-2.5'
-                        } ${
-                          active
-                            ? 'bg-slate-950 text-white shadow-lg shadow-slate-200'
-                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
-                        }`}
-                      >
-                        <Icon
-                          className={`h-[18px] w-[18px] shrink-0 transition ${
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          aria-current={active ? 'page' : undefined}
+                          title={locked ? `${item.label} (Premium - contact us to enable)` : collapsed ? item.label : undefined}
+                          className={`group relative flex items-center rounded-xl transition ${
+                            collapsed
+                              ? 'mx-auto h-11 w-11 justify-center rounded-2xl'
+                              : child
+                                ? 'gap-2.5 px-2.5 py-1.5 text-[13px]'
+                                : 'gap-3 rounded-2xl px-3 py-2 text-[13.5px]'
+                          } ${
                             active
-                              ? 'text-white'
-                              : 'text-slate-400 group-hover:text-slate-700'
+                              ? 'nav-beam bg-indigo-50 font-semibold text-indigo-700'
+                              : 'nav-beam-hover font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-950'
                           }`}
-                          strokeWidth={2}
-                        />
-                        {!collapsed && (
-                          <>
-                            <span className="min-w-0 flex-1 truncate">
-                              {item.label}
-                            </span>
-                            {locked && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
-                                <LockKeyhole className="h-3 w-3" />
-                                Premium
-                              </span>
-                            )}
-                            {active && !locked && <ChevronRight className="h-4 w-4" />}
-                          </>
-                        )}
-                      </Link>
-                    );
-                  })}
+                        >
+                          <Icon
+                            className={`shrink-0 transition ${child ? 'h-4 w-4' : 'h-[18px] w-[18px]'} ${
+                              active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'
+                            }`}
+                            strokeWidth={1.8}
+                          />
+                          {!collapsed && (
+                            <>
+                              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                              {locked && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+                                  <LockKeyhole className="h-3 w-3" />
+                                  Premium
+                                </span>
+                              )}
+                            </>
+                          )}
+                          {collapsed && locked && (
+                            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-white" />
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </nav>
 
+          {/* User */}
+          <div className="relative p-3 pt-2">
+            {userMenuOpen && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Close account menu"
+                  className="fixed inset-0 z-10 cursor-default"
+                  onClick={() => setUserMenuOpen(false)}
+                />
+                <div
+                  role="menu"
+                  className={`absolute bottom-full left-3 z-20 mb-2 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10 ${
+                    collapsed ? 'w-56' : 'right-3'
+                  }`}
+                >
+                  <div className="px-3 py-2">
+                    <p className="truncate text-sm font-semibold text-slate-900">{user?.username}</p>
+                    <p className="truncate text-xs text-slate-500">
+                      {user?.role?.name} · Branch {user?.BC}
+                    </p>
+                  </div>
+                  <div className="my-1 h-px bg-slate-100" />
+                  <div className="px-1.5 pb-1.5 pt-1">
+                    <p className="mb-1.5 px-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Theme</p>
+                    <ThemeSegmented />
+                  </div>
+                  <div className="my-1 h-px bg-slate-100" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-rose-600 transition hover:bg-rose-50"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      logout();
+                    }}
+                  >
+                    <LogOut className="h-4 w-4" /> Sign out
+                  </button>
+                </div>
+              </>
+            )}
+
+            {collapsed ? (
+              <button
+                type="button"
+                aria-label="Account menu"
+                aria-haspopup="menu"
+                aria-expanded={userMenuOpen}
+                title={user?.username}
+                onClick={() => setUserMenuOpen((value) => !value)}
+                className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-xs font-bold text-white shadow-sm ring-4 ring-white transition hover:brightness-110"
+              >
+                {initials}
+              </button>
+            ) : (
+              <div className="flex items-center gap-3 rounded-2xl bg-slate-50 p-2.5 ring-1 ring-slate-200/70">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-xs font-bold text-white">
+                  {initials}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-slate-950">{user?.username}</span>
+                  <span className="block truncate text-xs text-slate-500">
+                    {user?.role?.name} · {user?.BC}
+                  </span>
+                </span>
+                <ThemeToggleButton className="-mr-1.5" />
+                <button
+                  type="button"
+                  aria-label="Account menu"
+                  aria-haspopup="menu"
+                  aria-expanded={userMenuOpen}
+                  onClick={() => setUserMenuOpen((value) => !value)}
+                  className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </aside>
 
@@ -497,14 +569,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {user?.BC} branch
             </p>
           </div>
+          <ThemeToggleButton className="ml-auto" />
         </header>
 
         <main className="content-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto print:block print:overflow-visible">
-          <div className="mx-auto w-full max-w-[1600px] p-4 sm:p-6 lg:p-8 print-sheet print:max-w-none">
-            {children}
+          {/* On desktop the floating sidebar overlays the left of <main>; this padding keeps
+              content clear of it while full-bleed backgrounds can run underneath. */}
+          <div
+            className={`flex min-h-full flex-col transition-[padding] duration-300 print:block print:pl-0 ${collapsed ? 'lg:pl-[100px]' : 'lg:pl-[296px]'}`}
+          >
+            <div className="mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-6 lg:p-8 print-sheet print:max-w-none">
+              {children}
+            </div>
+            <footer className="mx-auto flex w-full max-w-[1600px] items-center justify-center gap-2.5 border-t border-slate-200/80 px-4 py-3 text-xs font-medium text-slate-500 sm:px-6 lg:px-8 print:hidden">
+              Developed by
+              <a
+                href="https://www.kreethya.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Kreethya — visit www.kreethya.com"
+                title="www.kreethya.com"
+                className="group rounded-md px-1 py-0.5 transition hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+              >
+                {/* Soft glow keeps the dark-green wordmark legible on the dark theme. */}
+                <Image
+                  src="/kreethya-logo.webp"
+                  alt="Kreethya"
+                  width={1520}
+                  height={378}
+                  className="brand-glow h-5 w-auto"
+                />
+              </a>
+            </footer>
           </div>
         </main>
       </div>
+
+      <HelpDeskRobotCompanion />
     </div>
   );
 }

@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class PriceRevision extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     public const STATUS_APPLIED = 'applied';
     public const STATUS_REVERSED = 'reversed';
 

@@ -16,6 +16,8 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import { type FinanceOptions, type FinanceSummary, type LedgerAccount, financeMoney } from '@/lib/finance';
 import { useAuth } from '@/lib/auth-context';
 import { SearchSelect } from '@/components/search-select';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
+import { TablePagination, usePagination } from '@/components/table-pagination';
 
 export default function ChartOfAccountsPage() {
   const { hasPermission } = useAuth();
@@ -25,6 +27,7 @@ export default function ChartOfAccountsPage() {
   const [editing, setEditing] = useState<LedgerAccount | 'new' | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const pagination = usePagination(accounts);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -49,8 +52,9 @@ export default function ChartOfAccountsPage() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  const confirm = useConfirm();
   async function remove(account: LedgerAccount) {
-    if (!window.confirm(`Delete ${account.code} · ${account.description}?`)) return;
+    if (!(await confirm({ title: 'Delete this account?', message: `${account.code} · ${account.description} will be removed from the chart of accounts. This cannot be undone.`, tone: 'danger' }))) return;
     try {
       await api.delete(`/v1/accounts/${account.id}`);
       setNotice({ type: 'success', text: 'Account deleted.' });
@@ -70,10 +74,21 @@ export default function ChartOfAccountsPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3">Code</th><th className="px-5 py-3">Account</th><th className="px-5 py-3">Classification</th><th className="px-5 py-3">Balance</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Actions</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {loading ? <LoadingTableRow columns={6} label="Loading accounts..." /> : accounts.map((account) => <tr key={account.id}><td className="px-5 py-4 font-mono font-semibold text-indigo-700">{account.code}</td><td className="px-5 py-4 font-medium">{account.description}</td><td className="px-5 py-4"><div>{account.type?.name}</div><div className="text-xs text-slate-500">{account.type?.category?.name}</div></td><td className="px-5 py-4 font-semibold">{financeMoney(account.balance)}</td><td className="px-5 py-4"><StatusPill status={account.is_active ? 'active' : 'inactive'} /></td><td className="px-5 py-4 text-right"><div className="inline-flex gap-1">{hasPermission('accounts', 'can_update') && <button onClick={() => setEditing(account)} className="rounded-lg p-2 text-indigo-600 hover:bg-indigo-50"><Pencil className="h-4 w-4" /></button>}{hasPermission('accounts', 'can_delete') && <button onClick={() => remove(account)} className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>}</div></td></tr>)}
+              {loading ? <LoadingTableRow columns={6} label="Loading accounts..." /> : pagination.pageItems.map((account) => <tr key={account.id}><td className="px-5 py-4 font-mono font-semibold text-indigo-700">{account.code}</td><td className="px-5 py-4 font-medium">{account.description}</td><td className="px-5 py-4"><div>{account.type?.name}</div><div className="text-xs text-slate-500">{account.type?.category?.name}</div></td><td className="px-5 py-4 font-semibold">{financeMoney(account.balance)}</td><td className="px-5 py-4"><StatusPill status={account.is_active ? 'active' : 'inactive'} /></td><td className="px-5 py-4 text-right"><div className="inline-flex gap-1">{hasPermission('accounts', 'can_update') && <button onClick={() => setEditing(account)} className="rounded-lg p-2 text-indigo-600 hover:bg-indigo-50"><Pencil className="h-4 w-4" /></button>}{hasPermission('accounts', 'can_delete') && <button onClick={() => remove(account)} className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>}</div></td></tr>)}
             </tbody>
           </table>
         </div>
+        {!loading && accounts.length > 0 && (
+          <TablePagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            pageCount={pagination.pageCount}
+            total={pagination.total}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            itemLabel="accounts"
+          />
+        )}
       </section>
       {editing && options && <AccountModal account={editing === 'new' ? null : editing} options={options} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice({ type: 'success', text: 'Account saved.' }); load(); }} />}
     </div>
@@ -89,8 +104,10 @@ function AccountModal({ account, options, onClose, onSaved }: { account: LedgerA
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const confirm = useConfirm();
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (account && !(await confirm(saveChangesConfirm(`account ${account.code}`)))) return;
     setSaving(true);
     setError(null);
     try {

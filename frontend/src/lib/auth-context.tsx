@@ -17,6 +17,8 @@ interface AuthContextType {
   /** Paid features bought for this system. The developer account always has access. */
   features: FeatureMap;
   featureEnabled: (key: FeatureKey) => boolean;
+  /** SMS is enabled and the developer has switched on "Show SMS setup to users". */
+  smsSetupVisible: boolean;
   refreshFeatures: () => Promise<void>;
 }
 
@@ -44,10 +46,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     try {
+      // Fetch the user and feature flags in parallel instead of one after the other.
+      const featuresPromise = api.get<FeatureMap>('/v1/features').catch(() => null);
       const res = await api.getUser();
       if (res.success && res.data) {
+        const featuresRes = await featuresPromise;
         setUser(res.data);
-        await refreshFeatures();
+        setFeatures(featuresRes?.data ?? {});
       } else {
         api.clearToken();
       }
@@ -56,7 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [refreshFeatures]);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(checkAuth, 0);
@@ -124,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         hasPermission,
         features,
         featureEnabled,
+        smsSetupVisible: !!features.sms && !!features.sms_setup,
         refreshFeatures,
       }}
     >

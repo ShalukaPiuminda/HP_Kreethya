@@ -162,6 +162,14 @@ class StockController extends BaseController
         ], 'Opening stock serial numbers updated successfully.');
     }
 
+    public function summary()
+    {
+        return $this->successResponse(
+            $this->stockService->stockValueSummary(auth()->user()->BC),
+            'Stock summary retrieved successfully.'
+        );
+    }
+
     public function reorderAlerts()
     {
         return $this->successResponse(

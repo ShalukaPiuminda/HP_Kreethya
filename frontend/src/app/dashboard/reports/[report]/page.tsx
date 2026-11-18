@@ -1,12 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
 import { CalendarCheck2, ChartNoAxesCombined, Eye, Filter, PackageSearch } from 'lucide-react';
 import { ReportTable, type ReportColumn } from '@/components/report-table';
 import { ReportBreadcrumb } from '@/components/report-breadcrumb';
 import {
-  LoadingTableRow,
   OperationActions,
   OperationField,
   OperationHeader,
@@ -16,11 +15,13 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { useAuth } from '@/lib/auth-context';
 import { financeDate, financeMoney } from '@/lib/finance';
 import type {
   BinCardReport,
   CashFlowReport,
+  CashFlowRow,
   DayEndPreview,
   DayEndRecord,
   HirePurchaseDetailRow,
@@ -40,6 +41,7 @@ import type {
 import { monthStart, reportToday } from '@/lib/reports';
 import { builtInReport, type BuiltInReportKey } from '@/lib/report-catalog';
 import { SearchSelect } from '@/components/search-select';
+import { useConfirm } from '@/components/confirm-dialog';
 
 type Tab = BuiltInReportKey;
 
@@ -70,11 +72,31 @@ const defaultFilters = (): ReportFilters => ({
 });
 
 export default function BuiltInReportPage() {
+  return <Suspense fallback={null}><BuiltInReportRoute /></Suspense>;
+}
+
+function BuiltInReportRoute() {
+  const params = useParams<{ report: string }>();
+  const searchParams = useSearchParams();
+  const from = searchParams.get('from') ?? '';
+  const to = searchParams.get('to') ?? '';
+  return <BuiltInReportView key={`${params.report}:${from}:${to}`} initialFrom={from} initialTo={to} />;
+}
+
+function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; initialTo: string }) {
   const { hasPermission } = useAuth();
   const params = useParams<{ report: string }>();
   const meta = builtInReport(params.report);
   const tab: Tab = meta?.key ?? 'overview';
-  const [filters, setFilters] = useState<ReportFilters>(defaultFilters);
+  const [filters, setFilters] = useState<ReportFilters>(() => {
+    const initial = defaultFilters();
+    const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+    return {
+      ...initial,
+      from: validDate(initialFrom) ? initialFrom : initial.from,
+      to: validDate(initialTo) ? initialTo : initial.to,
+    };
+  });
   const [options, setOptions] = useState<ReportOptions | null>(null);
 
   const [overview, setOverview] = useState<OverviewReport | null>(null);
@@ -195,7 +217,11 @@ export default function BuiltInReportPage() {
   }, [filters, tab]);
 
   useEffect(() => {
-    void loadOptions();
+    const timer = window.setTimeout(() => {
+      void loadOptions();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [loadOptions]);
 
   useEffect(() => {
@@ -417,7 +443,7 @@ function ReportFiltersPanel({
             <SearchSelect
               value={filters.customer_code}
               onChange={(value) => onChange((current) => ({ ...current, customer_code: value }))}
-              options={(options?.customers ?? []).map((customer) => ({ value: customer.Code, label: customer.name, keywords: customer.Code }))}
+              options={(options?.customers ?? []).map((customer) => ({ value: customer.Code, label: customer.name, description: customerDetail(customer), keywords: customerKeywords(customer) }))}
               title="Select customer"
               emptyOption="All customers"
               searchPlaceholder="Search customers..."
@@ -1097,9 +1123,9 @@ function CashFlowView({ report }: { report: CashFlowReport | null }) {
         exportName={`cash-flow-${report.account.code}`}
         initialSortKey="date"
         columns={[
-          textColumn('date', 'Date', (row) => row.date),
-          textColumn('trance_type', 'Type', (row) => `${row.trance_type} · ${row.trance_no}`),
-          textColumn('reference_no', 'Reference', (row) => row.reference_no),
+          textColumn<CashFlowRow>('date', 'Date', (row) => row.date),
+          textColumn<CashFlowRow>('trance_type', 'Type', (row) => `${row.trance_type} · ${row.trance_no}`),
+          textColumn<CashFlowRow>('reference_no', 'Reference', (row) => row.reference_no),
           moneyColumn('cash_in', 'Cash In'),
           moneyColumn('cash_out', 'Cash Out'),
           moneyColumn('running_balance', 'Running Balance'),
@@ -1111,7 +1137,7 @@ function CashFlowView({ report }: { report: CashFlowReport | null }) {
             exportValue: (row) => row.counterpart_accounts.join(' | '),
             render: (row) => (row.counterpart_accounts.length ? <CellList items={row.counterpart_accounts} /> : <span className="text-slate-400">—</span>),
           },
-          textColumn('uid', 'User', (row) => row.uid),
+          textColumn<CashFlowRow>('uid', 'User', (row) => row.uid),
         ]}
       />
     </div>
@@ -1140,8 +1166,16 @@ function DayEndModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
     return () => window.clearTimeout(timer);
   }, [date]);
 
+  const confirm = useConfirm();
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    const closing = await confirm({
+      title: `Close business day ${date}?`,
+      message: `Counted cash: ${financeMoney(Number(counted || 0))}. Once closed, the day's closing cash becomes the next day's opening balance and this day cannot be closed again.`,
+      confirmLabel: 'Close day',
+      tone: 'warning',
+    });
+    if (!closing) return;
     setSaving(true);
     setError(null);
 
@@ -1313,7 +1347,7 @@ function moneyColumn<T>(key: keyof T & string, label: string): ReportColumn<T> {
   };
 }
 
-function numberColumn<T = any>(key: string, label: string, accessor: (row: T) => number): ReportColumn<T> {
+function numberColumn<T = unknown>(key: string, label: string, accessor: (row: T) => number): ReportColumn<T> {
   return {
     key,
     label,
@@ -1325,7 +1359,7 @@ function numberColumn<T = any>(key: string, label: string, accessor: (row: T) =>
   };
 }
 
-function textColumn<T = any>(key: string, label: string, accessor: (row: T) => string): ReportColumn<T> {
+function textColumn<T = unknown>(key: string, label: string, accessor: (row: T) => string): ReportColumn<T> {
   return {
     key,
     label,

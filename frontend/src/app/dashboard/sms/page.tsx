@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
   ChevronLeft,
@@ -13,6 +14,7 @@ import {
   Search,
   Send,
   ShieldAlert,
+  SlidersHorizontal,
   Trash2,
   UserRound,
   X,
@@ -118,7 +120,8 @@ function formatTime(value: string) {
 }
 
 export default function SmsPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, smsSetupVisible } = useAuth();
+  const canSetup = smsSetupVisible && hasPermission('sms-setup', 'can_read');
   const canRead = hasPermission('sms', 'can_read');
   const canSend = hasPermission('sms', 'can_create');
   const canDelete = hasPermission('sms', 'can_delete');
@@ -300,8 +303,19 @@ export default function SmsPage() {
         description="Customers get an SMS as soon as a payment is recorded. Arrears and due-date reminders go out automatically every morning."
         icon={MessageSquareText}
         actions={
-          canSend && (
+          (canSend || canSetup) && (
             <>
+              {canSetup && (
+                <Link
+                  href="/dashboard/sms/setup"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:text-indigo-700"
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                  SMS setup
+                </Link>
+              )}
+              {canSend && (
+              <>
               <button
                 type="button"
                 onClick={askArrears}
@@ -318,6 +332,8 @@ export default function SmsPage() {
                 <MessageSquarePlus className="h-4 w-4" />
                 Custom message
               </button>
+              </>
+              )}
             </>
           )
         }
