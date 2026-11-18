@@ -40,6 +40,9 @@ class CheckRolePermission
     {
         $user = $request->user();
 
+        // Module label for the activity log (App\Services\ActivityLogger).
+        $request->attributes->set('activity_module', $module);
+
         if (!$user) {
             return response()->json([
                 'success' => false,
@@ -53,12 +56,9 @@ class CheckRolePermission
 
         $action ??= self::METHOD_ACTION_MAP[$request->method()] ?? 'can_read';
 
-        $permission = RolePermission::query()
-            ->where('role_id', $user->role_id)
-            ->where('module', $module)
-            ->first();
+        $permission = RolePermission::cachedForRole($user->role_id)[$module] ?? null;
 
-        if (!$permission || !$permission->$action) {
+        if (!$permission || empty($permission[$action])) {
             $actionLabel = match($action) {
                 'can_read' => 'view',
                 'can_create' => 'create',

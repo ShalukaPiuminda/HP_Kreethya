@@ -11,10 +11,12 @@ import {
   Plus,
   RefreshCcw,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { formatPeriod } from '@/lib/warranty';
 import {
   LoadingTableRow,
   OperationHeader,
@@ -31,6 +33,7 @@ import {
   type Item,
   type Make,
 } from '@/components/item-form-modal';
+import { useConfirm } from '@/components/confirm-dialog';
 
 interface PaginationMeta {
   current_page: number;
@@ -54,7 +57,7 @@ export default function ItemsPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [makes, setMakes] = useState<Make[]>([]);
-  const [colors, setColors] = useState<Color[]>([]);
+  const [, setColors] = useState<Color[]>([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
@@ -173,11 +176,8 @@ export default function ItemsPage() {
       ...(makes.length === 0
         ? ['Create at least one make or model before adding items.']
         : []),
-      ...(colors.length === 0
-        ? ['Create at least one color before adding items.']
-        : []),
     ],
-    [brands.length, categories.length, colors.length, makes.length]
+    [brands.length, categories.length, makes.length]
   );
 
   const openCreate = () => {
@@ -212,8 +212,9 @@ export default function ItemsPage() {
     });
   };
 
+  const confirm = useConfirm();
   const handleDelete = async (item: Item) => {
-    if (!window.confirm('Delete this item?')) return;
+    if (!(await confirm({ title: 'Delete this item?', message: 'The item will be permanently removed from the item master. This cannot be undone.', tone: 'danger' }))) return;
 
     setDeletingId(item.id);
 
@@ -412,7 +413,16 @@ export default function ItemsPage() {
                             Serial
                           </span>
                         ) : null}
-                        {!item.is_batch && !item.is_serialized ? (
+                        {item.has_warranty ? (
+                          <span
+                            title={`Customer warranty: ${formatPeriod(item.warranty_period, item.warranty_unit)}`}
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200"
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            {formatPeriod(item.warranty_period, item.warranty_unit)}
+                          </span>
+                        ) : null}
+                        {!item.is_batch && !item.is_serialized && !item.has_warranty ? (
                           <span className="text-slate-400">—</span>
                         ) : null}
                       </div>

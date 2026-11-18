@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Store extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 'stores';
     protected $fillable = ['name', 'location', 'BC', 'UID'];
     public $timestamps = false;

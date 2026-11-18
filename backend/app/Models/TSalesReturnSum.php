@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class TSalesReturnSum extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 't_sales_return_sums';
     protected $fillable = ['return_no', 'return_date', 'invoice_no', 'customer_nic', 'reason_id', 'store_id', 'gross_amount', 'net_amount', 'credit_adjustment', 'refund_amount', 'refund_method', 'status', 'BC', 'UID'];
     public $timestamps = false;

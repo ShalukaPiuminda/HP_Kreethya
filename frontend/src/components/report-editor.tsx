@@ -31,6 +31,7 @@ import {
   type CustomReportResult,
 } from '@/lib/custom-reports';
 import { CATEGORY_ORDER } from '@/lib/report-catalog';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 export type ReportDraft = {
   id?: number;
@@ -337,6 +338,7 @@ export function ReportEditor({
       setError('Enter the SQL query before saving.');
       return;
     }
+    if (draft.id && !(await confirm(saveChangesConfirm(`the report "${draft.name.trim()}"`, draft.is_published ? 'This report is published; users will see the changes straight away.' : undefined)))) return;
 
     setSaving(true);
     setError(null);
@@ -375,8 +377,9 @@ export function ReportEditor({
     }
   }
 
-  function goBack() {
-    if (dirty && !window.confirm('You have unsaved changes. Leave without saving?')) return;
+  const confirm = useConfirm();
+  async function goBack() {
+    if (dirty && !(await confirm({ title: 'Leave without saving?', message: 'You have unsaved changes to this report. They will be lost if you leave now.', confirmLabel: 'Leave without saving', cancelLabel: 'Stay', tone: 'warning' }))) return;
     onBack();
   }
 

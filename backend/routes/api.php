@@ -48,6 +48,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Developer (vendor) controls: paid features & SMS setup
     Route::middleware('developer')->group(function () {
         Route::get('/v1/developer/features', [App\Http\Controllers\Api\V1\DeveloperController::class, 'features']);
+        Route::put('/v1/developer/features/sms/client-setup', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateSmsClientSetup']);
         Route::put('/v1/developer/features/{key}', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateFeature']);
         Route::get('/v1/developer/sms-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'smsSettings']);
         Route::put('/v1/developer/sms-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateSmsSettings']);
@@ -55,6 +56,13 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     // SMS notifications (paid feature)
+    // Client SMS setup: also needs the developer's "Show SMS setup to users" switch.
+    Route::get('/v1/sms/settings', [App\Http\Controllers\Api\V1\SmsController::class, 'settings'])
+        ->middleware(['feature:sms', 'role.permission:sms-setup,can_read']);
+    Route::put('/v1/sms/settings', [App\Http\Controllers\Api\V1\SmsController::class, 'updateSettings'])
+        ->middleware(['feature:sms', 'role.permission:sms-setup,can_update']);
+    Route::post('/v1/sms/test', [App\Http\Controllers\Api\V1\SmsController::class, 'test'])
+        ->middleware(['feature:sms', 'role.permission:sms-setup,can_update']);
     Route::get('/v1/sms/logs', [App\Http\Controllers\Api\V1\SmsController::class, 'logs'])
         ->middleware(['feature:sms', 'role.permission:sms,can_read']);
     Route::get('/v1/sms/summary', [App\Http\Controllers\Api\V1\SmsController::class, 'summary'])
@@ -83,6 +91,15 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/system/backups', [App\Http\Controllers\Api\V1\SystemBackupController::class, 'index'])->middleware('super.admin');
     Route::post('/v1/system/backups', [App\Http\Controllers\Api\V1\SystemBackupController::class, 'store'])->middleware('super.admin');
     Route::get('/v1/system/backups/{backup}/download', [App\Http\Controllers\Api\V1\SystemBackupController::class, 'download'])->middleware('super.admin');
+
+    // Activity / audit log viewer: Super Admin only
+    Route::get('/v1/activity-logs', [App\Http\Controllers\Api\V1\ActivityLogController::class, 'index'])->middleware('super.admin');
+    Route::get('/v1/activity-logs/filters', [App\Http\Controllers\Api\V1\ActivityLogController::class, 'filters'])->middleware('super.admin');
+    Route::get('/v1/activity-logs/{id}', [App\Http\Controllers\Api\V1\ActivityLogController::class, 'show'])->whereNumber('id')->middleware('super.admin');
+
+    // Target setup: Super Admin only (dashboard charts read /v1/reports/targets)
+    Route::get('/v1/targets', [App\Http\Controllers\Api\V1\TargetController::class, 'index'])->middleware('super.admin');
+    Route::put('/v1/targets', [App\Http\Controllers\Api\V1\TargetController::class, 'update'])->middleware('super.admin');
 
     // Master Registries with dynamic RBAC checks
     Route::apiResource('/v1/companies', App\Http\Controllers\Api\V1\CompanyController::class)->middleware('role.permission:companies');
@@ -117,6 +134,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/v1/stock/opening-serials/{transNo}', [App\Http\Controllers\Api\V1\StockController::class, 'updateOpeningSerials'])
         ->middleware('role.permission:items');
     Route::get('/v1/stock/reorder-alerts', [App\Http\Controllers\Api\V1\StockController::class, 'reorderAlerts'])
+        ->middleware('role.permission:items');
+    Route::get('/v1/stock/summary', [App\Http\Controllers\Api\V1\StockController::class, 'summary'])
         ->middleware('role.permission:items');
     Route::get('/v1/stock-adjustments', [App\Http\Controllers\Api\V1\StockAdjustmentController::class, 'index'])
         ->middleware('role.permission:stock-adjustments');
@@ -161,6 +180,19 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:purchases');
     Route::patch('/v1/purchase-receipts/{purchaseReceipt}/serials', [App\Http\Controllers\Api\V1\PurchaseReceiptController::class, 'updateSerials'])
         ->middleware('role.permission:purchases');
+
+    Route::get('/v1/barcode-prints', [App\Http\Controllers\Api\V1\BarcodePrintController::class, 'index'])
+        ->middleware('role.permission:purchases');
+    Route::post('/v1/barcode-prints/mark', [App\Http\Controllers\Api\V1\BarcodePrintController::class, 'markPrinted'])
+        ->middleware('role.permission:purchases');
+    Route::post('/v1/barcode-prints/unmark', [App\Http\Controllers\Api\V1\BarcodePrintController::class, 'markUnprinted'])
+        ->middleware('role.permission:purchases');
+
+    // Invoice / receipt print log (drives the REPRINT badge)
+    Route::get('/v1/document-prints/{type}/{key}', [App\Http\Controllers\Api\V1\DocumentPrintController::class, 'show'])
+        ->where('key', '.*');
+    Route::post('/v1/document-prints/{type}/{key}', [App\Http\Controllers\Api\V1\DocumentPrintController::class, 'store'])
+        ->where('key', '.*');
 
     Route::get('/v1/supplier-payments/outstanding', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'outstanding'])
         ->middleware('role.permission:purchases');
@@ -225,6 +257,14 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:service');
     Route::get('/v1/service-tickets/summary', [App\Http\Controllers\Api\V1\ServiceTicketController::class, 'summary'])
         ->middleware('role.permission:service');
+    Route::get('/v1/service-tickets/warranty-check', [App\Http\Controllers\Api\V1\ServiceTicketController::class, 'warrantyCheck'])
+        ->middleware('role.permission:service');
+    Route::get('/v1/service-tickets/{serviceTicket}/print-data', [App\Http\Controllers\Api\V1\ServiceTicketController::class, 'printData'])
+        ->whereNumber('serviceTicket')
+        ->middleware('role.permission:service');
+    Route::post('/v1/service-tickets/{serviceTicket}/handover', [App\Http\Controllers\Api\V1\ServiceTicketController::class, 'handover'])
+        ->whereNumber('serviceTicket')
+        ->middleware('role.permission:service,can_update');
     Route::post('/v1/service-tickets/{serviceTicket}/dispatch', [App\Http\Controllers\Api\V1\ServiceTicketController::class, 'dispatch'])
         ->middleware('role.permission:service,can_update');
     Route::post('/v1/service-tickets/{serviceTicket}/receive-back', [App\Http\Controllers\Api\V1\ServiceTicketController::class, 'receiveBack'])
@@ -241,6 +281,50 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:service,can_update');
     Route::apiResource('/v1/service-tickets', App\Http\Controllers\Api\V1\ServiceTicketController::class)
         ->middleware('role.permission:service');
+
+    // Warranty: serial lookup and warranty claims
+    Route::get('/v1/warranty/lookup/{serial}', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'lookup'])
+        ->where('serial', '.*')
+        ->middleware('role.permission:warranty-lookup');
+    Route::get('/v1/warranty/invoice/{invoice}', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'lookupInvoice'])
+        ->where('invoice', '.*')
+        ->middleware('role.permission:warranty-lookup');
+    Route::get('/v1/warranty-claims/lookup/{serial}', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'lookup'])
+        ->where('serial', '.*')
+        ->middleware('role.permission:warranty-claims');
+    Route::get('/v1/warranty-claims/invoice/{invoice}', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'lookupInvoice'])
+        ->where('invoice', '.*')
+        ->middleware('role.permission:warranty-claims');
+    Route::get('/v1/warranty-claims/summary', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'summary'])
+        ->middleware('role.permission:warranty-claims');
+    Route::post('/v1/warranty-claims/warranties/{warrantyId}/cancel', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'cancelWarranty'])
+        ->whereNumber('warrantyId')
+        ->middleware('role.permission:warranty-claims,can_update');
+    Route::post('/v1/warranty-claims/warranties/{warrantyId}/restore', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'restoreWarranty'])
+        ->whereNumber('warrantyId')
+        ->middleware('role.permission:warranty-claims,can_update');
+    Route::post('/v1/warranty-claims/{id}/status', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'changeStatus'])
+        ->whereNumber('id')
+        ->middleware('role.permission:warranty-claims,can_update');
+    Route::post('/v1/warranty-claims/{id}/send-to-service', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'sendToService'])
+        ->whereNumber('id')
+        ->middleware('role.permission:warranty-claims,can_update');
+    Route::get('/v1/warranty-claims/{id}/print-data', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'printData'])
+        ->whereNumber('id')
+        ->middleware('role.permission:warranty-claims');
+    Route::get('/v1/warranty-claims/{id}/replacement-options', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'replacementOptions'])
+        ->whereNumber('id')
+        ->middleware('role.permission:warranty-claims,can_update');
+    Route::get('/v1/warranty-claims', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'index'])
+        ->middleware('role.permission:warranty-claims');
+    Route::post('/v1/warranty-claims', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'store'])
+        ->middleware('role.permission:warranty-claims');
+    Route::get('/v1/warranty-claims/{id}', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'show'])
+        ->whereNumber('id')
+        ->middleware('role.permission:warranty-claims');
+    Route::put('/v1/warranty-claims/{id}', [App\Http\Controllers\Api\V1\WarrantyClaimController::class, 'update'])
+        ->whereNumber('id')
+        ->middleware('role.permission:warranty-claims');
 
     // Financial operations
     Route::get('/v1/finance/options', [App\Http\Controllers\Api\V1\FinancialController::class, 'options'])
@@ -272,6 +356,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/bank-entries', [App\Http\Controllers\Api\V1\FinancialController::class, 'storeBankEntry'])
         ->middleware('role.permission:accounts,can_create');
     Route::get('/v1/reports/overview', [App\Http\Controllers\Api\V1\ReportingController::class, 'overview'])
+        ->middleware('role.permission:reports');
+    Route::get('/v1/reports/targets', [App\Http\Controllers\Api\V1\ReportingController::class, 'targets'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/trial-balance', [App\Http\Controllers\Api\V1\ReportingController::class, 'trialBalance'])
         ->middleware('role.permission:reports');
@@ -340,7 +426,14 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:hire-purchase');
     Route::get('/v1/hp/summary', [App\Http\Controllers\Api\V1\HPController::class, 'summary'])
         ->middleware('role.permission:hire-purchase');
+    Route::get('/v1/hp/dashboard', [App\Http\Controllers\Api\V1\HPController::class, 'dashboard'])
+        ->middleware('role.permission:hire-purchase');
     Route::get('/v1/hp/installments', [App\Http\Controllers\Api\V1\HPController::class, 'installments'])
+        ->middleware('role.permission:installments');
+    Route::get('/v1/hp/installments/agreements', [App\Http\Controllers\Api\V1\HPController::class, 'installmentAgreements'])
+        ->middleware('role.permission:installments');
+    Route::get('/v1/hp/installments/agreements/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'installmentStatement'])
+        ->whereNumber('id')
         ->middleware('role.permission:installments');
     Route::get('/v1/hp', [App\Http\Controllers\Api\V1\HPController::class, 'index'])
         ->middleware('role.permission:hire-purchase');

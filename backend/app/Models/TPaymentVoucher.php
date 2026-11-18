@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class TPaymentVoucher extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 't_payment_vouchers';
     protected $fillable = ['invoice_no', 'date', 'cramount', 'crcode', 'dramount', 'drcode', 'description', 'amount', 'status', 'payment_method', 'bank_detail_id', 'approved_by', 'approved_at', 'cancellation_reason', 'BC', 'UID'];
     public $timestamps = false;

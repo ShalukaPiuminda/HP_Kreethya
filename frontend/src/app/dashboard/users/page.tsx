@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { SearchSelect } from '@/components/search-select';
+import { TablePagination, usePagination } from '@/components/table-pagination';
 
 interface User {
   id: number;
@@ -29,6 +30,7 @@ export default function UsersPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ username: '', email: '', password: '', role_id: '' });
   const [notice, setNotice] = useState<string | null>(null);
+  const pagination = usePagination(users);
 
   const fetchData = async () => {
     try {
@@ -131,7 +133,7 @@ export default function UsersPage() {
             {loading ? (
               <tr><td colSpan={4} className="px-4 py-8 text-center text-gray-400">Loading...</td></tr>
             ) : (
-              users.map((u) => (
+              pagination.pageItems.map((u) => (
                 <tr key={u.id} className="border-b hover:bg-gray-50 transition">
                   <td className="px-4 py-3 font-medium">{u.username}</td>
                   <td className="px-4 py-3 text-gray-600">{u.email}</td>
@@ -142,6 +144,17 @@ export default function UsersPage() {
             )}
           </tbody>
         </table>
+        {!loading && users.length > 0 && (
+          <TablePagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            pageCount={pagination.pageCount}
+            total={pagination.total}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            itemLabel="users"
+          />
+        )}
       </div>
     </div>
   );

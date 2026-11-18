@@ -19,6 +19,7 @@ import {
   OperationNotice,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { smsNote } from '@/lib/sms';
 import { useAuth } from '@/lib/auth-context';
 import { formatCurrency } from '@/lib/inventory';
@@ -157,7 +158,7 @@ export default function CustomerPaymentsPage() {
       (payment) =>
         payment.Payment_no.toLowerCase().includes(term)
         || payment.Customer_Name?.toLowerCase().includes(term)
-        || payment.Customer_NIC.toLowerCase().includes(term)
+        || (payment.Customer_NIC ?? '').toLowerCase().includes(term)
     );
   }, [payments, search]);
 
@@ -168,7 +169,7 @@ export default function CustomerPaymentsPage() {
       (advance) =>
         advance.payment_no.toLowerCase().includes(term)
         || advance.customer_name?.toLowerCase().includes(term)
-        || advance.customer_nic.toLowerCase().includes(term)
+        || (advance.customer_nic ?? '').toLowerCase().includes(term)
     );
   }, [advances, search]);
 
@@ -417,7 +418,7 @@ export default function CustomerPaymentsPage() {
             {notice?.type === 'error' && <OperationNotice type="error">{notice.message}</OperationNotice>}
             <div className="grid gap-4 md:grid-cols-3">
               <OperationField label="Date" required><input type="date" value={form.payment_date} onChange={(event) => setForm({ ...form, payment_date: event.target.value })} className={inputClass} required /></OperationField>
-              <OperationField label="Customer" required><SearchSelect value={form.customer_code} onChange={changeCustomer} options={customers.map((customer) => ({ value: customer.Code, label: `${customer.Code} - ${customer.name}`, keywords: customer.NIC }))} placeholder="Select customer" searchPlaceholder="Search customers..." className={inputClass} required /></OperationField>
+              <OperationField label="Customer" required><SearchSelect value={form.customer_code} onChange={changeCustomer} options={customers.map((customer) => ({ value: customer.Code, label: `${customer.Code} - ${customer.name}`, description: customerDetail(customer), keywords: customerKeywords(customer) }))} placeholder="Select customer" searchPlaceholder="Search customers..." className={inputClass} required /></OperationField>
               <OperationField label="Note"><input value={form.payment_note} onChange={(event) => setForm({ ...form, payment_note: event.target.value })} className={inputClass} /></OperationField>
             </div>
 

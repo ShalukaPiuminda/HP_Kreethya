@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class StockAdjustment extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     public const REASONS = [
         'COUNT_CORRECTION',
         'DAMAGED',

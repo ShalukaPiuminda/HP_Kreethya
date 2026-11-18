@@ -41,6 +41,7 @@ import { SearchSelect } from '@/components/search-select';
 import { ItemFormModal, type Item, type ItemFormState } from '@/components/item-form-modal';
 import { ScanInput } from '@/components/scan-input';
 import { findItemByScan } from '@/lib/barcode';
+import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 type BatchPricingMode = 'batch' | 'average' | 'last';
 type DiscountType = 'amount' | 'percent';
@@ -187,6 +188,7 @@ function discountAmount(baseAmount: number, value: string, type: DiscountType): 
 
 export default function PurchasesPage() {
   const { hasPermission } = useAuth();
+  const confirm = useConfirm();
   const canRead = hasPermission('purchases', 'can_read');
   const canCreate = hasPermission('purchases', 'can_create');
   const canCreateSupplier = hasPermission('suppliers', 'can_create');
@@ -621,6 +623,7 @@ export default function PurchasesPage() {
   const submitSerialEdit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!serialEdit) return;
+    if (!(await confirm(saveChangesConfirm(`serial numbers for ${serialEdit.itemCode}`, 'The serial numbers recorded on this GRN line will be replaced with the list you entered.')))) return;
 
     setSaving(true);
     setNotice(null);

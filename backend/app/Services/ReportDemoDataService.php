@@ -42,7 +42,7 @@ class ReportDemoDataService
     {
         $this->clear($branchCode);
 
-        return DB::transaction(function () use ($branchCode, $username) {
+        return app(ActivityLogger::class)->withoutLogging(fn () => DB::transaction(function () use ($branchCode, $username) {
             $user = $this->resolveUser($branchCode, $username);
             $today = Carbon::today()->format('Y-m-d');
             [$mainStore, $warehouseStore] = $this->resolveStores($user);
@@ -115,7 +115,7 @@ class ReportDemoDataService
             $customerOne = Customer::query()->create([
                 'Code' => self::PREFIX.'-CUS-001',
                 'name' => self::PREFIX.' Customer One',
-                'NIC' => self::PREFIX.'NIC001',
+                'NIC' => '190036600001', // valid format, birth year 1900: never a real customer
                 'phone' => '0777000001',
                 'address' => 'Demo Customer Address 1',
                 'advance_balance' => 0,
@@ -126,7 +126,7 @@ class ReportDemoDataService
             $customerTwo = Customer::query()->create([
                 'Code' => self::PREFIX.'-CUS-002',
                 'name' => self::PREFIX.' Customer Two',
-                'NIC' => self::PREFIX.'NIC002',
+                'NIC' => '190036600002',
                 'phone' => '0777000002',
                 'address' => 'Demo Customer Address 2',
                 'advance_balance' => 0,
@@ -137,7 +137,7 @@ class ReportDemoDataService
             $guarantorOne = MGuarantor::query()->create([
                 'Code' => self::PREFIX.'-GUA-001',
                 'name' => self::PREFIX.' Guarantor One',
-                'NIC' => self::PREFIX.'GUA001',
+                'NIC' => '190036600011',
                 'phone' => '0777000011',
                 'address' => 'Demo Guarantor 1',
                 'BC' => $user->BC,
@@ -147,7 +147,7 @@ class ReportDemoDataService
             $guarantorTwo = MGuarantor::query()->create([
                 'Code' => self::PREFIX.'-GUA-002',
                 'name' => self::PREFIX.' Guarantor Two',
-                'NIC' => self::PREFIX.'GUA002',
+                'NIC' => '190036600012',
                 'phone' => '0777000012',
                 'address' => 'Demo Guarantor 2',
                 'BC' => $user->BC,
@@ -532,12 +532,12 @@ class ReportDemoDataService
                     'cash_rows' => count($cashFlow['rows']),
                 ],
             ];
-        });
+        }));
     }
 
     public function clear(string $branchCode = 'HQ'): array
     {
-        return DB::transaction(function () use ($branchCode) {
+        return app(ActivityLogger::class)->withoutLogging(fn () => DB::transaction(function () use ($branchCode) {
             $prefix = self::PREFIX.'%';
 
             $customerCodes = Customer::query()
@@ -798,7 +798,7 @@ class ReportDemoDataService
                 'seed_prefix' => self::PREFIX,
                 'deleted' => $deleted,
             ];
-        });
+        }));
     }
 
     private function resolveUser(string $branchCode, ?string $username): User

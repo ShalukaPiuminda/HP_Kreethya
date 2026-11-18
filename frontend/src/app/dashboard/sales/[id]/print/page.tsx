@@ -8,6 +8,8 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import { formatCurrency } from '@/lib/inventory';
 import { displayDate, numeric } from '@/lib/purchases';
 import type { SalesInvoice } from '@/lib/sales';
+import { usePrintTracker } from '@/lib/print-tracker';
+import { ReprintBadge } from '@/components/reprint-badge';
 
 interface CompanyProfile {
   id: number;
@@ -40,6 +42,7 @@ export default function SalesInvoicePrintPage() {
   const [payload, setPayload] = useState<InvoicePrintPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hasPrinted = useRef(false);
+  const printTracker = usePrintTracker('sales-invoice', params.id);
 
   useEffect(() => {
     const timer = window.setTimeout(async () => {
@@ -57,7 +60,7 @@ export default function SalesInvoicePrintPage() {
   }, [params.id]);
 
   useEffect(() => {
-    if (!payload || hasPrinted.current) return;
+    if (!payload || !printTracker.ready || hasPrinted.current) return;
 
     const timer = window.setTimeout(() => {
       window.print();
@@ -65,7 +68,7 @@ export default function SalesInvoicePrintPage() {
     }, 350);
 
     return () => window.clearTimeout(timer);
-  }, [payload]);
+  }, [payload, printTracker.ready]);
 
   const summary = useMemo(() => {
     const invoice = payload?.invoice;
@@ -148,7 +151,7 @@ export default function SalesInvoicePrintPage() {
             )}
             <div className="min-w-0">
               <div className="text-[17px] font-black uppercase leading-tight tracking-tight">
-                {company?.name || 'Hire Purchase ERP'}
+                {company?.name || 'HP-Kreethya'}
               </div>
               {address && <div className="mt-0.5 whitespace-pre-line text-[12px] text-slate-700">{address}</div>}
             </div>
@@ -161,7 +164,10 @@ export default function SalesInvoicePrintPage() {
           </dl>
         </header>
 
-        <h1 className="mx-auto mt-0.5 w-fit border-b-2 border-slate-900 px-3 pb-0.5 text-[18px] font-black uppercase tracking-[0.3em]">Invoice</h1>
+        <div className="relative mt-0.5 flex justify-center">
+          <h1 className="w-fit border-b-2 border-slate-900 px-3 pb-0.5 text-[18px] font-black uppercase tracking-[0.3em]">Invoice</h1>
+          <ReprintBadge printCount={printTracker.printCount} className="absolute right-0 top-0" />
+        </div>
 
         <section className="mt-1.5 grid grid-cols-2 items-start gap-4">
           <div className="min-w-0">

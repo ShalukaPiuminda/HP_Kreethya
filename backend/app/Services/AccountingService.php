@@ -125,9 +125,25 @@ class AccountingService
         }
     }
 
+    /** Codes created by ensureSystemAccounts(); keep in sync with the list below. */
+    private const SYSTEM_ACCOUNT_CODES = [
+        self::CASH, self::BANK, self::ACCOUNTS_RECEIVABLE, self::CHEQUES_IN_HAND,
+        self::INVENTORY, self::HP_RECEIVABLE, self::ACCOUNTS_PAYABLE, self::CHEQUES_PAYABLE,
+        self::CUSTOMER_ADVANCES, self::OPENING_BALANCE_EQUITY, self::SERVICE_INCOME,
+        self::SALES_INCOME, self::HP_INTEREST_INCOME, self::DOCUMENT_CHARGE_INCOME,
+        self::TRANSPORT_INCOME, self::PENALTY_INCOME, self::SERVICE_EXPENSE,
+        self::GENERAL_EXPENSE, self::BANK_CHARGES, self::SALES_DISCOUNT,
+    ];
+
     public function ensureSystemAccounts(User $user): void
     {
-        $assets = MMainCategory::firstOrCreate(['name' => 'Assets']);
+        // Fast path: one query instead of ~37 firstOrCreate lookups on every posting.
+        $codes = array_values(array_unique(self::SYSTEM_ACCOUNT_CODES));
+        if (MChartofAccount::query()->whereIn('code', $codes)->distinct()->count('code') === count($codes)) {
+            return;
+        }
+
+        $assets =MMainCategory::firstOrCreate(['name' => 'Assets']);
         $liabilities = MMainCategory::firstOrCreate(['name' => 'Liabilities']);
         $equity = MMainCategory::firstOrCreate(['name' => 'Equity']);
 

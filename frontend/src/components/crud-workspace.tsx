@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LoaderCircle,
   Pencil,
@@ -13,10 +13,12 @@ import {
 } from 'lucide-react';
 import { ApiError, api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { OperationNotice } from './operation-ui';
+import { OperationModal, OperationNotice } from './operation-ui';
 import { MobileInput, toLocalMobile } from './mobile-input';
 import { SearchSelect } from '@/components/search-select';
 import { usePopupKeyboard } from '@/lib/use-popup-keyboard';
+import { confirmFromText, saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
+import { TablePagination, usePagination } from '@/components/table-pagination';
 
 export interface CrudRecord {
   id: number;
@@ -33,10 +35,15 @@ export interface CrudField<TRecord extends CrudRecord = CrudRecord> {
   label: string;
   /** 'mobile' = Sri Lankan mobile: digits only, 10 characters, validated while typing. */
   /** 'image' = uploaded picture stored as a resized base64 data URL. */
-  type?: 'text' | 'email' | 'tel' | 'mobile' | 'number' | 'textarea' | 'select' | 'image';
+  /** 'toggle' = on/off switch: kept as '1' / '0' in the form and sent as a boolean. */
+  type?: 'text' | 'email' | 'tel' | 'mobile' | 'number' | 'textarea' | 'select' | 'image' | 'toggle' | 'hidden';
   required?: boolean;
   placeholder?: string;
-  help?: string;
+  help?: string | ((editingRecord: TRecord | null, values: Record<string, string>) => string | undefined);
+  /** Read-only when this returns true (text and textarea inputs). */
+  disabled?: (editingRecord: TRecord | null, values: Record<string, string>) => boolean;
+  /** Not shown, and not sent, when this returns true. */
+  hidden?: (editingRecord: TRecord | null, values: Record<string, string>) => boolean;
   min?: number;
   max?: number;
   minLength?: number;
@@ -61,6 +68,10 @@ export interface CrudColumn<TRecord extends CrudRecord> {
   label: string;
   className?: string;
   render?: (record: TRecord, records: TRecord[]) => React.ReactNode;
+}
+
+function isToggleOn(value: unknown) {
+  return value === true || value === 1 || value === '1' || value === 'true';
 }
 
 function buildErrorNotice(error: unknown, fallback: string) {
@@ -99,6 +110,31 @@ interface CrudWorkspaceProps<TRecord extends CrudRecord> {
     editingRecord: TRecord | null
   ) => Record<string, unknown>;
   onRecordsChange?: (records: TRecord[]) => void;
+  /** Adjust the built payload (e.g. normalise values) before it is validated and sent. */
+  preparePayload?: (
+    payload: Record<string, unknown>,
+    editingRecord: TRecord | null
+  ) => Record<string, unknown>;
+  /** Return an error message to block saving, or null to continue. */
+  validateSubmit?: (
+    payload: Record<string, unknown>,
+    editingRecord: TRecord | null
+  ) => string | null;
+  /** Return a message the user must confirm before saving, or null to skip. */
+  confirmSubmit?: (
+    payload: Record<string, unknown>,
+    editingRecord: TRecord | null
+  ) => string | null;
+  renderConfirmation?: (payload: Record<string, unknown>, message: string) => React.ReactNode;
+  renderFormExtra?: (values: Record<string, string>, onChange: (values: Record<string, string>) => void) => React.ReactNode;
+  formWidth?: string;
+  renderCustomForm?: (props: {
+    values: Record<string, string>;
+    setValues: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+    editingRecord: TRecord | null;
+    saving: boolean;
+    onCancel: () => void;
+  }) => React.ReactNode;
 }
 
 export function CrudWorkspace<TRecord extends CrudRecord>({
@@ -119,12 +155,22 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
   transformRecords,
   transformSubmit,
   onRecordsChange,
+  preparePayload,
+  validateSubmit,
+  confirmSubmit,
+  renderConfirmation,
+  renderFormExtra,
+  formWidth = 'max-w-2xl',
+  renderCustomForm,
 }: CrudWorkspaceProps<TRecord>) {
   const { hasPermission } = useAuth();
+  const confirm = useConfirm();
   const [records, setRecords] = useState<TRecord[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [pendingConfirmation, setPendingConfirmation] = useState<{ payload: Record<string, unknown>; message: string } | null>(null);
+  const saveInFlight = useRef(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [editingRecord, setEditingRecord] = useState<TRecord | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -173,8 +219,11 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
     return () => window.clearTimeout(timer);
   }, [fetchRecords]);
 
+  // Deferred so typing stays responsive while large lists re-filter.
+  const deferredSearch = useDeferredValue(search);
+
   const filteredRecords = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = deferredSearch.trim().toLowerCase();
     if (!term) return records;
 
     return records.filter((record) =>
@@ -184,7 +233,9 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
           .includes(term)
       )
     );
-  }, [records, search, searchKeys]);
+  }, [records, deferredSearch, searchKeys]);
+  const pagination = usePagination(filteredRecords);
+  const visibleRecords = pagination.pageItems;
 
   if (!canRead) {
     return (
@@ -206,6 +257,10 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
 
     fields.forEach((field) => {
       const value = record[field.name];
+      if (field.type === 'toggle') {
+        nextValues[field.name] = isToggleOn(value) ? '1' : '0';
+        return;
+      }
       nextValues[field.name] =
         value === null || value === undefined ? '' : String(value);
     });
@@ -220,7 +275,13 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
     if (transformSubmit) return transformSubmit(values, editingRecord);
 
     return fields.reduce<Record<string, unknown>>((payload, field) => {
+      if (field.hidden?.(editingRecord, values)) return payload;
+
       const rawValue = values[field.name] ?? '';
+      if (field.type === 'toggle') {
+        payload[field.name] = isToggleOn(rawValue);
+        return payload;
+      }
       // Send exactly what the mobile input shows (digits only, 07XXXXXXXX).
       const value = field.type === 'mobile' ? toLocalMobile(rawValue) : rawValue;
 
@@ -238,12 +299,35 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setSaving(true);
     setNotice(null);
 
-    try {
-      const payload = buildPayload();
+    const builtPayload = buildPayload();
+    const payload = preparePayload ? preparePayload(builtPayload, editingRecord) : builtPayload;
 
+    const validationError = validateSubmit?.(payload, editingRecord) ?? null;
+    if (validationError) {
+      setNotice({ type: 'error', message: validationError });
+      return;
+    }
+
+    const confirmMessage = confirmSubmit?.(payload, editingRecord) ?? null;
+    if (confirmMessage && renderConfirmation) {
+      setPendingConfirmation({ payload, message: confirmMessage });
+      return;
+    }
+    if (confirmMessage && !(await confirm(confirmFromText(confirmMessage, { confirmLabel: 'Yes, save', cancelLabel: 'Check again', tone: 'warning' })))) return;
+    // Edits always ask once; a NIC check above already counts as that confirmation.
+    if (editingRecord && !confirmMessage && !(await confirm(saveChangesConfirm(`this ${singular.toLowerCase()}`)))) return;
+
+    await savePayload(payload);
+  };
+
+  const savePayload = async (payload: Record<string, unknown>) => {
+    if (saveInFlight.current) return;
+    saveInFlight.current = true;
+    setSaving(true);
+
+    try {
       if (editingRecord) {
         await api.put(`${endpoint}/${editingRecord.id}`, payload);
       } else {
@@ -259,12 +343,14 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
     } catch (error: unknown) {
       setNotice(buildErrorNotice(error, `Unable to save ${singular}.`));
     } finally {
+      setPendingConfirmation(null);
+      saveInFlight.current = false;
       setSaving(false);
     }
   };
 
   const handleDelete = async (record: TRecord) => {
-    if (!window.confirm(`Delete this ${singular.toLowerCase()}?`)) return;
+    if (!(await confirm({ title: `Delete this ${singular.toLowerCase()}?`, message: 'The record will be permanently removed. This cannot be undone.', tone: 'danger' }))) return;
 
     setDeletingId(record.id);
     setNotice(null);
@@ -325,7 +411,10 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
             <input
               type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                pagination.setPage(1);
+              }}
               placeholder={searchPlaceholder || `Search ${plural.toLowerCase()}...`}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-2 focus:ring-indigo-100"
             />
@@ -381,7 +470,7 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
                   </td>
                 </tr>
               ) : (
-                filteredRecords.map((record) => (
+                visibleRecords.map((record) => (
                   <tr key={record.id} className="transition hover:bg-slate-50/80">
                     {columns.map((column) => (
                       <td
@@ -430,13 +519,24 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
             </tbody>
           </table>
         </div>
+        {!loading && filteredRecords.length > 0 && (
+          <TablePagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            pageCount={pagination.pageCount}
+            total={pagination.total}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            itemLabel={plural.toLowerCase()}
+          />
+        )}
       </section>
 
       {showForm && (
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm"
         >
-          <div ref={formPanelRef} role="dialog" aria-modal="true" className="content-scrollbar max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
+          <div ref={formPanelRef} role="dialog" aria-modal="true" className={`content-scrollbar max-h-[92vh] w-full ${formWidth} overflow-y-auto rounded-3xl bg-white shadow-2xl`}>
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/95 px-6 py-5 backdrop-blur">
               <div>
                 <h2 className="text-lg font-bold text-slate-950">
@@ -456,13 +556,64 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2">
-              {fields.map((field) => {
+            <form onSubmit={handleSubmit} className={renderCustomForm ? 'p-6' : 'grid grid-cols-1 gap-5 p-6 sm:grid-cols-2'}>
+              {notice?.type === 'error' && (
+                <div className={renderCustomForm ? 'mb-5' : 'sm:col-span-2'}>
+                  <OperationNotice type="error" details={notice.details}>
+                    {notice.message}
+                  </OperationNotice>
+                </div>
+              )}
+              {renderCustomForm ? (
+                renderCustomForm({
+                  values,
+                  setValues,
+                  editingRecord,
+                  saving,
+                  onCancel: () => setShowForm(false),
+                })
+              ) : (
+                <>
+                  {fields.map((field) => {
+                if (field.type === 'hidden') return null;
+                if (field.hidden?.(editingRecord, values)) return null;
+
                 const options =
                   typeof field.options === 'function'
                     ? field.options(editingRecord, records)
                     : field.options || [];
                 const fieldClass = field.span === 2 ? 'sm:col-span-2' : '';
+                const disabled = field.disabled?.(editingRecord, values) ?? false;
+                const help = typeof field.help === 'function' ? field.help(editingRecord, values) : field.help;
+                const inputClass = `w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100${disabled ? ' cursor-not-allowed bg-slate-100 text-slate-500' : ''}`;
+
+                if (field.type === 'toggle') {
+                  const on = isToggleOn(values[field.name]);
+                  return (
+                    <div key={field.name} className={`flex items-start justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 ${fieldClass}`}>
+                      <div className="min-w-0">
+                        <span id={`toggle-${field.name}`} className="block text-sm font-semibold text-slate-800">{field.label}</span>
+                        {help && <span className="mt-0.5 block text-xs text-slate-500">{help}</span>}
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={on}
+                        aria-labelledby={`toggle-${field.name}`}
+                        disabled={disabled}
+                        onClick={() =>
+                          setValues((current) => ({
+                            ...current,
+                            [field.name]: isToggleOn(current[field.name]) ? '0' : '1',
+                          }))
+                        }
+                        className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:cursor-not-allowed disabled:opacity-60 ${on ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                      >
+                        <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${on ? 'translate-x-5' : 'translate-x-0.5'}`} />
+                      </button>
+                    </div>
+                  );
+                }
 
                 return (
                   <label key={field.name} className={fieldClass}>
@@ -492,8 +643,9 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
                         }
                         placeholder={field.placeholder}
                         required={field.required}
+                        disabled={disabled}
                         rows={4}
-                        className="w-full resize-y rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                        className={`resize-y ${inputClass}`}
                       />
                     ) : field.type === 'mobile' ? (
                       <MobileInput
@@ -543,19 +695,21 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
                         pattern={field.pattern}
                         title={field.patternTitle}
                         step={field.step}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                        disabled={disabled}
+                        className={inputClass}
                       />
                     )}
 
-                    {field.help && (
+                    {help && (
                       <span className="mt-1.5 block text-xs leading-5 text-slate-500">
-                        {field.help}
+                        {help}
                       </span>
                     )}
                   </label>
                 );
               })}
 
+              {renderFormExtra && <div className="sm:col-span-2">{renderFormExtra(values, setValues)}</div>}
               <div className="flex justify-end gap-3 border-t border-slate-200 pt-5 sm:col-span-2">
                 <button
                   type="button"
@@ -574,9 +728,22 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
                   {editingRecord ? 'Save changes' : `Create ${singular.toLowerCase()}`}
                 </button>
               </div>
-            </form>
+            </>
+          )}
+        </form>
           </div>
         </div>
+      )}
+      {showForm && pendingConfirmation && renderConfirmation && (
+        <OperationModal title="Review customer details" description="Check the NIC details before saving." width="max-w-lg" icon={Icon} onClose={() => { if (!saveInFlight.current) setPendingConfirmation(null); }}>
+          <div className="p-6">
+            {renderConfirmation(pendingConfirmation.payload, pendingConfirmation.message)}
+            <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-5">
+              <button type="button" disabled={saving} onClick={() => setPendingConfirmation(null)} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50">Go back</button>
+              <button type="button" disabled={saving} onClick={() => void savePayload(pendingConfirmation.payload)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">{saving && <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" />}{saving ? 'Saving…' : 'Confirm and save'}</button>
+            </div>
+          </div>
+        </OperationModal>
       )}
     </div>
   );

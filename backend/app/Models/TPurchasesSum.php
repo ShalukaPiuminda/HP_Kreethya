@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class TPurchasesSum extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 't_purchases_sums';
     protected $fillable = ['Invoice_no', 'Ref_no', 'Invoice_date', 'supplier_code', 'purchase_order_no', 'store_id', 'Customer_NIC', 'Customer_Name', 'Customer_Phone', 'Gross_Amount', 'Discount', 'discount_type', 'discount_value', 'Net_Amount', 'cash_payment', 'credit_payment', 'cheque_payment', 'paid_amount', 'payment_status', 'BC', 'UID'];
     public $timestamps = false;

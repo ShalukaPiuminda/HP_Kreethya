@@ -50,6 +50,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { parseSerialNumbers, type StockItem } from '@/lib/inventory';
 import { findItemByScan } from '@/lib/barcode';
 import { ScanInput } from '@/components/scan-input';
@@ -59,6 +60,7 @@ import {
   type HpOptions,
   type HpSummary,
   money,
+  schemeFlag,
   shortDate,
   today,
 } from '@/lib/hp';
@@ -69,6 +71,9 @@ import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
 import { MobileInput } from '@/components/mobile-input';
 import { SearchSelect } from '@/components/search-select';
 import { StockQtyInput } from '@/components/stock-qty-input';
+import { WarrantyLineBadge } from '@/components/warranty-line-badge';
+import { lineWarranties, warrantySummary } from '@/lib/warranty';
+import { nicConfirmMessage, nicError, normalizeNic } from '@/lib/nic';
 import {
   Badge,
   DiscountInput,
@@ -87,6 +92,7 @@ import {
   SummaryHighlight,
   SummaryRow,
 } from '@/components/invoice-form-ui';
+import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
 
 type LineForm = {
   item_code: string;
@@ -125,6 +131,7 @@ type AgreementForm = {
   store_id: string;
   down_payment: string;
   advance_amount: string;
+  first_installment_amount: string;
   down_payment_method: string;
   bank_detail_id: string;
   transport: string;
@@ -159,6 +166,10 @@ type PersonQuickAddForm = {
   address: string;
 };
 
+// Installments fall on the same day of the month as the agreement date
+// (e.g. Oct 28 -> Nov 28, Dec 28...). The backend clamps 29-31 to short months.
+const dueDayFromDate = (date: string): string => String(Number(date.slice(8, 10)) || 1);
+
 const emptyForm = (): AgreementForm => ({
   invoice_date: today(),
   reference_no: '',
@@ -169,12 +180,13 @@ const emptyForm = (): AgreementForm => ({
   store_id: '',
   down_payment: '0',
   advance_amount: '0',
+  first_installment_amount: '',
   down_payment_method: 'cash',
   bank_detail_id: '',
   transport: '0',
   discount: '0',
   discount_type: 'amount',
-  instalment_due_date: '1',
+  instalment_due_date: dueDayFromDate(today()),
   cheque_bank_id: '',
   cheque_bank_branch_id: '',
   cheque_no: '',
@@ -338,21 +350,17 @@ export default function HirePurchasePage() {
   const [openingOpen, setOpeningOpen] = useState(false);
   const [action, setAction] = useState<'convert' | 'return' | null>(null);
 
-  const load = useCallback(async () => {
+  // The agreement list depends on search/status; options and summary do not,
+  // so typing in the search box only refetches the list.
+  const loadList = useCallback(async () => {
     setLoading(true);
     try {
       const query = new URLSearchParams();
       if (search) query.set('search', search);
       if (status) query.set('status', status);
       const listPath = query.toString() ? `/v1/hp?${query}` : '/v1/hp';
-      const [list, optionResponse, summaryResponse] = await Promise.all([
-        api.getAll<HpAgreement>(listPath),
-        api.get<HpOptions>('/v1/hp/options'),
-        api.get<HpSummary>('/v1/hp/summary'),
-      ]);
+      const list = await api.getAll<HpAgreement>(listPath);
       setAgreements(list.data || []);
-      setOptions(optionResponse.data || null);
-      setSummary(summaryResponse.data || null);
     } catch (error) {
       setNotice({ type: 'error', text: getApiErrorMessage(error, 'Unable to load hire purchase agreements.') });
     } finally {
@@ -360,10 +368,34 @@ export default function HirePurchasePage() {
     }
   }, [search, status]);
 
+  const loadMeta = useCallback(async () => {
+    try {
+      const [optionResponse, summaryResponse] = await Promise.all([
+        api.get<HpOptions>('/v1/hp/options'),
+        api.get<HpSummary>('/v1/hp/summary'),
+      ]);
+      setOptions(optionResponse.data || null);
+      setSummary(summaryResponse.data || null);
+    } catch (error) {
+      setNotice({ type: 'error', text: getApiErrorMessage(error, 'Unable to load hire purchase agreements.') });
+    }
+  }, []);
+
+  /** Full refresh (after saves): list, options and summary. */
+  const load = useCallback(async () => {
+    await Promise.all([loadList(), loadMeta()]);
+  }, [loadList, loadMeta]);
+
   useEffect(() => {
-    const timer = window.setTimeout(load, 200);
+    const timer = window.setTimeout(loadMeta, 0);
     return () => window.clearTimeout(timer);
-  }, [load]);
+  }, [loadMeta]);
+
+  useEffect(() => {
+    // Debounce only while typing a search; the initial/status load runs immediately.
+    const timer = window.setTimeout(loadList, search ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loadList, search]);
 
   async function openAgreement(id: number) {
     try {
@@ -387,7 +419,16 @@ export default function HirePurchasePage() {
               <button onClick={() => setOpeningOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
                 <Plus className="h-4 w-4" /> Opening HP
               </button>
-              <button onClick={() => setCreateOpen(true)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700">
+              <button onClick={async () => {
+                // Reload schemes so changes made on the Schemes page apply to this form.
+                try {
+                  const fresh = await api.get<HpOptions>('/v1/hp/options');
+                  if (fresh.data) setOptions(fresh.data);
+                } catch {
+                  // Keep the options already loaded.
+                }
+                setCreateOpen(true);
+              }} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700">
                 <Plus className="h-4 w-4" /> New agreement
               </button>
             </div>
@@ -595,7 +636,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <OperationField label="Opening date" required><input type="date" value={form.invoice_date} onChange={(event) => setForm({ ...form, invoice_date: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
           <OperationField label="Old agreement no."><input value={form.opening_reference_no} onChange={(event) => setForm({ ...form, opening_reference_no: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Legacy/reference number" /></OperationField>
-          <OperationField label="Customer" required><SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value })} options={options.customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customer.NIC }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
+          <OperationField label="Customer" required><SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value })} options={options.customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customerDetail(customer), keywords: customerKeywords(customer) }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
           <OperationField label="Scheme" required><SearchSelect value={form.schema_type} onChange={(value) => setForm({ ...form, schema_type: value })} options={options.schemas.map((schema) => ({ value: schema.SchemaType, label: schema.SchemaType }))} placeholder="Select scheme" searchPlaceholder="Search schemes..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
           <OperationField label="Primary guarantor"><SearchSelect value={form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_1_code: value })} options={options.guarantors.map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select primary guarantor" emptyOption="No guarantor" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
           <OperationField label="Second guarantor"><SearchSelect value={form.guarantor_2_code} onChange={(value) => setForm({ ...form, guarantor_2_code: value })} options={options.guarantors.filter((g) => g.Code !== form.guarantor_1_code).map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select second guarantor" emptyOption="No second guarantor" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
@@ -610,8 +651,8 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
               <div key={index} className="grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-2 xl:grid-cols-12">
                 <OperationField label="Item" required className="xl:col-span-4"><SearchSelect value={line.item_code} onChange={(value) => { const item = options.items.find((candidate) => candidate.item_code === value); const unitPrice = String(item?.standard_sales_price || ''); updateLine(index, { item_code: value, unit_price: unitPrice, net_value: String(Number(unitPrice || 0) * Number(line.qty || 1)) }); }} options={options.items.map((item) => ({ value: item.item_code, label: `${item.item_code} - ${item.item_description}` }))} placeholder="Select item" searchPlaceholder="Search by code or description..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
                 <OperationField label="Qty" required className="xl:col-span-2"><input type="number" min="1" value={line.qty} onChange={(event) => updateLine(index, { qty: event.target.value, net_value: String(Number(line.unit_price || 0) * Number(event.target.value || 0)) })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Unit price" required className="xl:col-span-2"><input type="number" min="0.01" value={line.unit_price} onChange={(event) => updateLine(index, { unit_price: event.target.value, net_value: String(Number(event.target.value || 0) * Number(line.qty || 0)) })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Line value" required className="xl:col-span-2"><input type="number" min="0.01" value={line.net_value} onChange={(event) => updateLine(index, { net_value: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
+                <OperationField label="Unit price" required className="xl:col-span-2"><input type="number" step="0.01" min="0.01" value={line.unit_price} onChange={(event) => updateLine(index, { unit_price: event.target.value, net_value: String(Number(event.target.value || 0) * Number(line.qty || 0)) })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
+                <OperationField label="Line value" required className="xl:col-span-2"><input type="number" step="0.01" min="0.01" value={line.net_value} onChange={(event) => updateLine(index, { net_value: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
                 <OperationField label="Serials / batch" className="xl:col-span-2"><input value={line.serial_numbers} onChange={(event) => updateLine(index, { serial_numbers: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" placeholder="Serials separated by comma" /></OperationField>
                 {lines.length > 1 && <button type="button" onClick={() => setLines(lines.filter((_, lineIndex) => lineIndex !== index))} className="justify-self-start rounded-xl p-2.5 text-rose-600 hover:bg-rose-50 xl:col-span-12"><Trash2 className="h-4 w-4" /></button>}
               </div>
@@ -626,9 +667,9 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
               <div key={index} className="grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-2 xl:grid-cols-12">
                 <OperationField label="No." required className="xl:col-span-1"><input type="number" min="1" value={row.instalment_no} onChange={(event) => updateInstallment(index, { instalment_no: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
                 <OperationField label="Due date" required className="xl:col-span-3"><input type="date" value={row.instalment_date} onChange={(event) => updateInstallment(index, { instalment_date: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Installment amount" required className="xl:col-span-3"><input type="number" min="0.01" value={row.base_amount} onChange={(event) => updateInstallmentAmount(index, 'base_amount', event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Already paid" className="xl:col-span-2"><input type="number" min="0" value={row.amount_pay} onChange={(event) => updateInstallmentAmount(index, 'amount_pay', event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Balance" required className="xl:col-span-2"><input type="number" min="0" value={row.balance_amount} onChange={(event) => updateInstallmentAmount(index, 'balance_amount', event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
+                <OperationField label="Installment amount" required className="xl:col-span-3"><input type="number" step="0.01" min="0.01" value={row.base_amount} onChange={(event) => updateInstallmentAmount(index, 'base_amount', event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
+                <OperationField label="Already paid" className="xl:col-span-2"><input type="number" step="0.01" min="0" value={row.amount_pay} onChange={(event) => updateInstallmentAmount(index, 'amount_pay', event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
+                <OperationField label="Balance" required className="xl:col-span-2"><input type="number" step="0.01" min="0" value={row.balance_amount} onChange={(event) => updateInstallmentAmount(index, 'balance_amount', event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
                 {installments.length > 1 && <button type="button" onClick={() => setInstallments(installments.filter((_, rowIndex) => rowIndex !== index).map((current, rowIndex) => ({ ...current, instalment_no: String(rowIndex + 1) })))} className="self-end rounded-xl p-2.5 text-rose-600 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>}
               </div>
             ))}
@@ -664,6 +705,13 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const [quickAddForm, setQuickAddForm] = useState<PersonQuickAddForm>(emptyPersonQuickAdd);
   const [quickAddSaving, setQuickAddSaving] = useState(false);
   const [calculation, setCalculation] = useState<HpCalculation | null>(null);
+  // Until the user edits it, the 1st installment field follows the monthly installment.
+  const [firstInstallmentTouched, setFirstInstallmentTouched] = useState(false);
+  // The upfront document charge amount the user confirmed as received. If the
+  // amount changes afterwards (scheme, items or down payment), it must be confirmed again.
+  const [docChargeConfirmedAmount, setDocChargeConfirmedAmount] = useState<number | null>(null);
+  // Same for the 1st installment collected at sale.
+  const [firstInstallmentConfirmedAmount, setFirstInstallmentConfirmedAmount] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scanNotice, setScanNotice] = useState<ScanOutcome | null>(null);
@@ -696,10 +744,29 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
 
   const selectedStore = Number(form.store_id);
   const selectedCustomer = customers.find((customer) => customer.Code === form.customer_code);
+  const selectedSchema = options.schemas.find((schema) => schema.SchemaType === form.schema_type);
+  // The live calculation carries the scheme's current settings from the server;
+  // the scheme list is the fallback before a calculation is available.
+  const dpRequired = calculation?.down_payment_required ?? schemeFlag(selectedSchema?.DownpaymentRequired, true);
+  const docInCapital = calculation?.document_charge_in_capital ?? schemeFlag(selectedSchema?.IncludeDocumentCharge, true);
+  const collectFirst = calculation?.collect_first_installment ?? schemeFlag(selectedSchema?.CollectFirstInstallment, false);
+  const downPayment = dpRequired ? Number(form.down_payment || 0) : 0;
+  const advanceAmount = dpRequired ? Number(form.advance_amount || 0) : 0;
+  const upfrontDocumentCharge = calculation && !docInCapital ? Number(calculation.upfront_document_charge || 0) : 0;
+  const docChargeConfirmed = upfrontDocumentCharge <= 0
+    || (docChargeConfirmedAmount !== null && Math.abs(docChargeConfirmedAmount - upfrontDocumentCharge) < 0.005);
+  const firstInstallmentInput = firstInstallmentTouched
+    ? form.first_installment_amount
+    : calculation && collectFirst ? String(calculation.installment_monthly) : '';
+  const firstInstallment = collectFirst ? Number(firstInstallmentInput || 0) : 0;
+  const firstInstallmentConfirmed = firstInstallment > 0
+    && firstInstallmentConfirmedAmount !== null
+    && Math.abs(firstInstallmentConfirmedAmount - firstInstallment) < 0.005;
   const tenderAmount = Math.max(
     0,
-    Number(form.down_payment || 0) - Number(form.advance_amount || 0)
-  );
+    downPayment + upfrontDocumentCharge - advanceAmount
+  ) + firstInstallment;
+  const showPaymentMethod = dpRequired || tenderAmount > 0;
   const netAmount = useMemo(() => lines.reduce((total, line) => {
     const item = options.items.find((candidate) => candidate.item_code === line.item_code);
     const batch = item?.batches.find((candidate) => candidate.batch_no === line.batch_no && candidate.store_id === selectedStore);
@@ -711,7 +778,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const itemNetAmount = Math.max(0, netAmount - headerDiscountAmount);
 
   useEffect(() => {
-    if (!form.schema_type || itemNetAmount <= 0 || Number(form.down_payment) > itemNetAmount) {
+    if (!form.schema_type || itemNetAmount <= 0 || downPayment > itemNetAmount) {
       const clearTimer = window.setTimeout(() => setCalculation(null), 0);
       return () => window.clearTimeout(clearTimer);
     }
@@ -720,7 +787,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         const response = await api.post<HpCalculation>('/v1/hp/calculate', {
           schema_type: form.schema_type,
           net_amount: itemNetAmount,
-          down_payment: Number(form.down_payment || 0),
+          down_payment: downPayment,
           transport: Number(form.transport || 0),
         });
         setCalculation(response.data || null);
@@ -729,24 +796,34 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
       }
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [form.down_payment, form.schema_type, form.transport, itemNetAmount]);
+  }, [downPayment, form.schema_type, form.transport, itemNetAmount]);
 
   function updateLine(index: number, patch: Partial<LineForm>) {
     setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line));
   }
 
+  const confirm = useConfirm();
   async function savePersonQuickAdd(event: React.FormEvent) {
     event.preventDefault();
     if (!quickAddTarget) return;
 
-    setQuickAddSaving(true);
     setError(null);
+
+    const nic = normalizeNic(quickAddForm.NIC);
+    const invalidNic = nicError(nic);
+    if (invalidNic) {
+      setError(invalidNic);
+      return;
+    }
+    if (!(await confirm(confirmFromText(nicConfirmMessage(nic), { confirmLabel: 'Yes, save', cancelLabel: 'Check again', tone: 'warning' })))) return;
+
+    setQuickAddSaving(true);
 
     try {
       const endpoint = quickAddTarget === 'customer' ? '/v1/customers' : '/v1/guarantors';
       const response = await api.post(endpoint, {
         name: quickAddForm.name.trim(),
-        NIC: quickAddForm.NIC.trim(),
+        NIC: nic,
         phone: quickAddForm.phone.trim() || null,
         address: quickAddForm.address.trim() || null,
       });
@@ -788,8 +865,10 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         guarantor_2_code: form.guarantor_2_code || null,
         schema_type: form.schema_type,
         store_id: Number(form.store_id),
-        down_payment: Number(form.down_payment || 0),
-        advance_amount: Number(form.advance_amount || 0),
+        down_payment: downPayment,
+        advance_amount: advanceAmount,
+        first_installment_amount: collectFirst ? firstInstallment : null,
+        document_charge_confirmed: upfrontDocumentCharge > 0 ? docChargeConfirmed : null,
         down_payment_method: form.down_payment_method,
         bank_detail_id: form.bank_detail_id ? Number(form.bank_detail_id) : null,
         transport: Number(form.transport || 0),
@@ -821,8 +900,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
     }
   }
 
-  const selectedSchema = options.schemas.find((schema) => schema.SchemaType === form.schema_type);
-  const needsBankAccount = ['card', 'bank_transfer'].includes(form.down_payment_method);
+  const needsBankAccount = showPaymentMethod && ['card', 'bank_transfer'].includes(form.down_payment_method);
   const totalUnits = lines.reduce((sum, line) => sum + Number(line.qty || 0), 0);
   const blockReason = !form.customer_code
     ? 'Select a customer to continue.'
@@ -834,13 +912,23 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
           ? 'Select a hire purchase scheme.'
           : lines.some((line) => !line.item_code || Number(line.qty || 0) <= 0)
             ? 'Choose an item and quantity on every line.'
-            : Number(form.down_payment || 0) > itemNetAmount
-              ? 'Down payment exceeds the net item value.'
-              : needsBankAccount && !form.bank_detail_id
-                ? 'Choose the bank account for card / bank transfer.'
+            : dpRequired && downPayment <= 0
+              ? 'Enter the down payment. This scheme requires one.'
+              : downPayment > itemNetAmount
+                ? 'Down payment exceeds the net item value.'
                 : !calculation
                   ? 'Calculating the installment plan...'
-                  : null;
+                  : !docChargeConfirmed
+                    ? 'Confirm the document charge has been received from the customer.'
+                  : collectFirst && firstInstallment <= 0
+                    ? 'Enter the 1st installment payment collected now.'
+                    : collectFirst && firstInstallment > Number(calculation.installment_monthly) + 0.009
+                      ? '1st installment payment cannot exceed the monthly installment.'
+                    : collectFirst && !firstInstallmentConfirmed
+                      ? 'Confirm the 1st installment has been received from the customer.'
+                      : needsBankAccount && !form.bank_detail_id
+                        ? 'Choose the bank account for card / bank transfer.'
+                        : null;
 
   return (
     <>
@@ -858,7 +946,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-12">
             <Field label="Agreement Date" required className="xl:col-span-2">
               <IconSlot icon={CalendarDays}>
-                <input type="date" value={form.invoice_date} onChange={(event) => setForm({ ...form, invoice_date: event.target.value })} className={iconInputClass} required />
+                <input type="date" value={form.invoice_date} onChange={(event) => setForm({ ...form, invoice_date: event.target.value, instalment_due_date: dueDayFromDate(event.target.value) })} className={iconInputClass} required />
               </IconSlot>
             </Field>
             <Field label="Reference" className="xl:col-span-2">
@@ -869,7 +957,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
             <Field label="Customer" required className="md:col-span-2 xl:col-span-5">
               <div className="flex gap-2">
                 <IconSlot icon={UserRound} className="flex-1">
-                  <SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value, advance_amount: '0' })} options={customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customer.NIC }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className={iconInputClass} required />
+                  <SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value, advance_amount: '0' })} options={customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customerDetail(customer), keywords: customerKeywords(customer) }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className={iconInputClass} required />
                 </IconSlot>
                 <NewPersonButton onClick={() => { setQuickAddTarget('customer'); setQuickAddForm(emptyPersonQuickAdd()); }} title="Add a new customer" />
               </div>
@@ -915,12 +1003,23 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
             </Field>
             <Field label="Scheme" required className="xl:col-span-3">
               <IconSlot icon={Layers}>
-                <SearchSelect value={form.schema_type} onChange={(value) => setForm({ ...form, schema_type: value })} options={options.schemas.map((schema) => ({ value: schema.SchemaType, label: schema.SchemaType, description: `${schema.NoOfInstallment} months` }))} placeholder="Select scheme" searchPlaceholder="Search schemes..." className={iconInputClass} required />
+                <SearchSelect value={form.schema_type} onChange={(value) => {
+                  const next = options.schemas.find((schema) => schema.SchemaType === value);
+                  const nextDpRequired = schemeFlag(next?.DownpaymentRequired, true);
+                  setFirstInstallmentTouched(false);
+                  setForm({
+                    ...form,
+                    schema_type: value,
+                    first_installment_amount: '',
+                    down_payment: nextDpRequired ? form.down_payment : '0',
+                    advance_amount: nextDpRequired ? form.advance_amount : '0',
+                  });
+                }} options={options.schemas.map((schema) => ({ value: schema.SchemaType, label: schema.SchemaType, description: `${schema.NoOfInstallment} months` }))} placeholder="Select scheme" searchPlaceholder="Search schemes..." className={iconInputClass} required />
               </IconSlot>
             </Field>
-            <Field label="Installment Due Day" required hint="1 – 28" className="xl:col-span-2">
+            <Field label="Installment Due Day" required hint="Same day as agreement date" className="xl:col-span-2">
               <IconSlot icon={CalendarClock}>
-                <input type="number" min="1" max="28" value={form.instalment_due_date} onChange={(event) => setForm({ ...form, instalment_due_date: event.target.value })} className={`${iconInputClass} tabular-nums`} required />
+                <input type="number" min="1" max="31" value={form.instalment_due_date} onChange={(event) => setForm({ ...form, instalment_due_date: event.target.value })} className={`${iconInputClass} tabular-nums`} required />
               </IconSlot>
             </Field>
           </div>
@@ -929,8 +1028,17 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
             <div className="mt-4 flex flex-wrap gap-2">
               <Badge icon={CalendarClock} tone="indigo">{selectedSchema.NoOfInstallment} installments</Badge>
               <Badge icon={Percent}>Rate {Number(selectedSchema.InstallmentRate)}%</Badge>
-              <Badge icon={Banknote}>Down payment {Number(selectedSchema.DownpaymentPrecentage)}%</Badge>
-              <Badge icon={FileText}>Document charge {Number(selectedSchema.DocumentCharagePrecentage)}%</Badge>
+              <Badge icon={Banknote}>{dpRequired ? `Down payment ${Number(selectedSchema.DownpaymentPrecentage)}%` : 'No down payment'}</Badge>
+              <Badge icon={FileText}>
+                Document charge{' '}
+                {selectedSchema.DocumentChargeType === 'fixed'
+                  ? `LKR ${Number(selectedSchema.DocumentChargeAmount || 0).toLocaleString()}`
+                  : selectedSchema.DocumentChargeType === 'range'
+                  ? 'Tiered range'
+                  : `${Number(selectedSchema.DocumentCharagePrecentage)}%`}
+                {docInCapital ? '' : ' · upfront'}
+              </Badge>
+              {collectFirst && <Badge icon={CalendarClock} tone="indigo">1st installment at sale</Badge>}
               <Badge icon={AlertTriangle}>Grace period {selectedSchema.GracePeriodDays} days</Badge>
             </div>
           )}
@@ -1075,6 +1183,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                         </Badge>
                       )}
                       {item.is_serialized && <Badge icon={Barcode} tone="indigo">Serialized item</Badge>}
+                      <WarrantyLineBadge item={item} saleDate={form.invoice_date} />
                     </div>
                   )}
 
@@ -1122,7 +1231,13 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         </FormSection>
 
         <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <FormSection icon={CreditCard} title="Down Payment" subtitle="Collected now. The rest is split into monthly installments.">
+          <FormSection
+            icon={CreditCard}
+            title="Payment at Sale"
+            subtitle={tenderAmount > 0 || dpRequired
+              ? 'Collected now. The rest is split into monthly installments.'
+              : 'This scheme takes no payment at sale. The full amount is split into monthly installments.'}
+          >
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <Field label="Header Discount">
                 <DiscountInput
@@ -1135,12 +1250,67 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               <Field label="Transport">
                 <MoneyInput icon={Truck} value={form.transport} onChange={(value) => setForm({ ...form, transport: value })} />
               </Field>
-              <Field label="Down Payment" required hint={calculation ? `Rec. ${money(calculation.recommended_down_payment)}` : undefined}>
-                <MoneyInput icon={Banknote} value={form.down_payment} onChange={(value) => setForm({ ...form, down_payment: value })} required />
-              </Field>
-              <Field label="Apply Advance" hint={selectedCustomer ? `Avail. ${money(selectedCustomer.advance_balance)}` : undefined}>
-                <MoneyInput icon={Wallet} value={form.advance_amount} max={Math.min(Number(form.down_payment || 0), Number(selectedCustomer?.advance_balance || 0))} onChange={(value) => setForm({ ...form, advance_amount: value })} />
-              </Field>
+              {dpRequired && (
+                <Field label="Down Payment" required hint={calculation ? `Rec. ${money(calculation.recommended_down_payment)}` : undefined}>
+                  <MoneyInput icon={Banknote} value={form.down_payment} onChange={(value) => setForm({ ...form, down_payment: value })} required />
+                </Field>
+              )}
+              {!docInCapital && calculation && (
+                <Field label="Document Charge" required hint={docChargeConfirmed ? 'Received' : 'Confirm when paid'}>
+                  <div className="flex items-stretch gap-2">
+                    <div className="min-w-0 flex-1">
+                      <IconSlot icon={FileText}>
+                        <input type="text" readOnly value={money(upfrontDocumentCharge)} className={`${iconInputClass} cursor-default bg-slate-50 tabular-nums`} />
+                      </IconSlot>
+                    </div>
+                    <button
+                      type="button"
+                      aria-pressed={docChargeConfirmed}
+                      onClick={() => setDocChargeConfirmedAmount(docChargeConfirmed ? null : upfrontDocumentCharge)}
+                      title={docChargeConfirmed ? 'Click to undo the confirmation' : 'Confirm the customer has paid the document charge'}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-indigo-100 ${docChargeConfirmed ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'}`}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {docChargeConfirmed ? 'Paid' : 'Confirm'}
+                    </button>
+                  </div>
+                </Field>
+              )}
+              {collectFirst && (
+                <Field label="1st Installment Payment" required hint={firstInstallmentConfirmed ? 'Received' : calculation ? `Installment ${money(calculation.installment_monthly)}` : undefined}>
+                  <div className="flex items-stretch gap-2">
+                    <div className="min-w-0 flex-1">
+                      <MoneyInput
+                        icon={CalendarClock}
+                        value={firstInstallmentInput}
+                        max={calculation ? Number(calculation.installment_monthly) : undefined}
+                        onChange={(value) => {
+                          setFirstInstallmentTouched(true);
+                          setForm({ ...form, first_installment_amount: value });
+                        }}
+                        required
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      aria-pressed={firstInstallmentConfirmed}
+                      disabled={firstInstallment <= 0}
+                      onClick={() => setFirstInstallmentConfirmedAmount(firstInstallmentConfirmed ? null : firstInstallment)}
+                      title={firstInstallmentConfirmed ? 'Click to undo the confirmation' : 'Confirm the customer has paid the 1st installment'}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:opacity-50 ${firstInstallmentConfirmed ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'}`}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {firstInstallmentConfirmed ? 'Paid' : 'Confirm'}
+                    </button>
+                  </div>
+                </Field>
+              )}
+              {dpRequired && (
+                <Field label="Apply Advance" hint={selectedCustomer ? `Avail. ${money(selectedCustomer.advance_balance)}` : undefined}>
+                  <MoneyInput icon={Wallet} value={form.advance_amount} max={Math.min(downPayment + upfrontDocumentCharge, Number(selectedCustomer?.advance_balance || 0))} onChange={(value) => setForm({ ...form, advance_amount: value })} />
+                </Field>
+              )}
+              {showPaymentMethod && (
               <Field label="Payment Method" required>
                 <IconSlot icon={paymentMethodIcon(form.down_payment_method)}>
                   <select value={form.down_payment_method} onChange={(event) => setForm({ ...form, down_payment_method: event.target.value, bank_detail_id: ['card', 'bank_transfer'].includes(event.target.value) ? form.bank_detail_id || options.bank_accounts[0]?.id?.toString() || '' : form.bank_detail_id })} className={iconInputClass}>
@@ -1151,6 +1321,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                   </select>
                 </IconSlot>
               </Field>
+              )}
               {needsBankAccount && (
                 <Field label="Bank Account" required>
                   <IconSlot icon={Landmark}>
@@ -1160,7 +1331,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               )}
             </div>
 
-            {form.down_payment_method === 'cheque' && tenderAmount > 0 && (
+            {showPaymentMethod && form.down_payment_method === 'cheque' && tenderAmount > 0 && (
               <div className="mt-5 border-t border-slate-100 pt-5">
                 <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <ScrollText className="h-4 w-4 text-indigo-500" />
@@ -1184,16 +1355,27 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               <SummaryRow label="Items after line discounts" value={money(netAmount)} />
               <SummaryRow label="Header discount" value={headerDiscountAmount > 0 ? `− ${money(headerDiscountAmount)}` : money(0)} tone={headerDiscountAmount > 0 ? 'rose' : undefined} />
               <SummaryHighlight label="Net Items" value={money(itemNetAmount)} />
-              <SummaryRow label="Down payment" value={money(form.down_payment)} />
-              <SummaryRow label="Advance used" value={money(form.advance_amount)} tone="emerald" />
+              <SummaryRow label="Down payment" value={dpRequired ? money(downPayment) : 'Not required'} />
+              {upfrontDocumentCharge > 0 && (
+                <SummaryRow label="Document charge (now)" value={money(upfrontDocumentCharge)} />
+              )}
+              {collectFirst && (
+                <SummaryRow label="1st installment (now)" value={money(firstInstallment)} />
+              )}
+              {advanceAmount > 0 && (
+                <SummaryRow label="Advance used" value={`− ${money(advanceAmount)}`} tone="emerald" />
+              )}
               <SummaryRow label="Tender now" value={money(tenderAmount)} tone="emerald" />
             </div>
             {calculation ? (
               <>
                 <div className="space-y-2.5 border-t border-slate-200 px-5 py-4">
                   <SummaryRow label="Interest" value={money(calculation.interest_amount)} />
-                  <SummaryRow label="Document charge" value={money(calculation.document_charge)} />
+                  <SummaryRow label={docInCapital ? 'Document charge' : 'Document charge (paid now)'} value={docInCapital ? money(calculation.document_charge) : money(0)} />
                   <SummaryRow label="Transport" value={money(calculation.transport)} />
+                  {Number(calculation.rounding_adjustment || 0) > 0 && (
+                    <SummaryRow label="Installment round-up" value={`+ ${money(calculation.rounding_adjustment)}`} tone="rose" />
+                  )}
                   <SummaryRow label="Contract total" value={money(calculation.contract_amount)} />
                 </div>
                 <div className="flex items-center justify-between border-t border-indigo-200 bg-indigo-50 px-5 py-4">
@@ -1210,7 +1392,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                 Select a scheme and items to see the installment plan.
               </div>
             )}
-            {Number(form.down_payment || 0) > itemNetAmount && itemNetAmount > 0 && (
+            {downPayment > itemNetAmount && itemNetAmount > 0 && (
               <div className="flex items-start gap-2 border-t border-rose-200 bg-rose-50 px-5 py-3 text-xs font-medium text-rose-700">
                 <AlertTriangle className="mt-px h-4 w-4 shrink-0" />
                 Down payment exceeds the net item value.
@@ -1242,11 +1424,16 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         width="max-w-2xl"
       >
         <form onSubmit={savePersonQuickAdd} className="grid gap-4 p-6 sm:grid-cols-2">
+          {error && (
+            <div className="sm:col-span-2">
+              <OperationNotice type="error">{error}</OperationNotice>
+            </div>
+          )}
           <OperationField label="Name" required>
             <input value={quickAddForm.name} onChange={(event) => setQuickAddForm((current) => ({ ...current, name: event.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Full name" required />
           </OperationField>
           <OperationField label="NIC" required>
-            <input value={quickAddForm.NIC} onChange={(event) => setQuickAddForm((current) => ({ ...current, NIC: event.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" minLength={9} maxLength={15} placeholder="National identity number" required />
+            <input value={quickAddForm.NIC} onChange={(event) => setQuickAddForm((current) => ({ ...current, NIC: event.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" maxLength={15} placeholder="901234567V or 199012304567" required />
           </OperationField>
           <OperationField label={quickAddTarget === 'customer' ? 'Mobile number' : 'Phone'}>
             {quickAddTarget === 'customer' ? (
@@ -1274,7 +1461,7 @@ function AgreementDetail({ agreement, canUpdate, onClose, onAction }: { agreemen
       <div className="space-y-6 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3"><StatusPill status={agreement.status} />{agreement.is_opening && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">Opening HP</span>}<div className="flex flex-wrap gap-2"><Link href={`/dashboard/hire-purchase/${agreement.id}/print/agreement`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Agreement</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/downpayment`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Down payment</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/invoice`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Invoice</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/delivery-order`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Truck className="h-4 w-4" /> Delivery Order</Link>{canUpdate && agreement.status === 'active' && <><button onClick={() => onAction('convert')} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><ArrowRightLeft className="h-4 w-4" /> Pay at once</button><button onClick={() => onAction('return')} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700"><RotateCcw className="h-4 w-4" /> Return agreement</button></>}</div></div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><OperationMetric label="Contract" value={money(agreement.contract_amount)} /><OperationMetric label="Advance used" value={money(agreement.advance_applied)} tone="emerald" /><OperationMetric label="Down-payment due" value={money(agreement.down_payment_outstanding)} tone={Number(agreement.down_payment_outstanding) ? 'rose' : 'slate'} /><OperationMetric label="Installment outstanding" value={money(agreement.outstanding_amount)} tone="amber" /><OperationMetric label="Monthly target" value={money(agreement.instalment)} tone="indigo" /></div>
-        <section><h3 className="mb-3 font-bold text-slate-900">Items</h3><div className="overflow-hidden rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Value</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.details.map((detail) => <tr key={detail.id}><td className="px-4 py-3"><div className="font-medium">{detail.item_code}</div><div className="text-xs text-slate-500">{detail.item_description}</div></td><td className="px-4 py-3">{detail.batch_no || '—'}</td><td className="px-4 py-3">{detail.qty}</td><td className="px-4 py-3">{money(detail.net_value)}</td></tr>)}</tbody></table></div></section>
+        <section><h3 className="mb-3 font-bold text-slate-900">Items</h3><div className="overflow-hidden rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Value</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.details.map((detail) => <tr key={detail.id}><td className="px-4 py-3"><div className="font-medium">{detail.item_code}</div><div className="text-xs text-slate-500">{detail.item_description}</div>{(() => { const text = warrantySummary(lineWarranties(agreement.warranties, detail.item_code, detail.serial_numbers, detail.batch_no)); return text ? <div className={`mt-0.5 text-xs font-semibold ${text === 'Warranty cancelled' ? 'text-rose-600' : 'text-emerald-700'}`}>{text}</div> : null; })()}</td><td className="px-4 py-3">{detail.batch_no || '—'}</td><td className="px-4 py-3">{detail.qty}</td><td className="px-4 py-3">{money(detail.net_value)}</td></tr>)}</tbody></table></div></section>
         <section><h3 className="mb-3 font-bold text-slate-900">Repayment schedule</h3><div className="content-scrollbar max-h-80 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">No.</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Balance</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.instalments.map((installment) => <tr key={installment.id}><td className="px-4 py-3">#{installment.instalment_no}</td><td className="px-4 py-3">{shortDate(installment.instalment_date)}</td><td className="px-4 py-3">{money(installment.base_amount)}</td><td className="px-4 py-3 font-semibold">{money(installment.balance_amount)}</td><td className="px-4 py-3"><StatusPill status={installment.status} /></td></tr>)}</tbody></table></div></section>
         <section><h3 className="mb-3 font-bold text-slate-900">Agreement timeline</h3><div className="space-y-3">{agreement.histories.map((history) => <div key={history.id} className="flex gap-3 rounded-xl border border-slate-200 p-4"><span className="mt-1 h-2.5 w-2.5 rounded-full bg-indigo-500" /><div><div className="text-sm font-semibold capitalize text-slate-900">{history.event.replaceAll('_', ' ')}</div><div className="text-xs text-slate-500">{shortDate(history.event_date)} · {history.UID}</div>{history.description && <p className="mt-1 text-sm text-slate-600">{history.description}</p>}</div></div>)}</div></section>
       </div>
@@ -1286,6 +1473,18 @@ function AgreementActionModal({ agreement, action, options, onClose, onSaved }: 
   const [date, setDate] = useState(today());
   const [discount, setDiscount] = useState('0');
   const [amount, setAmount] = useState(String(agreement.outstanding_amount));
+  const outstanding = Number(agreement.outstanding_amount || 0);
+  const financedTotal = Number(agreement.due_amount || 0);
+  // Interest is spread evenly across the installments, so the unpaid share of the
+  // total interest matches the unpaid share of the financed amount.
+  const remainingInterest = financedTotal > 0
+    ? Math.min(outstanding, Math.round(outstanding * (Number(agreement.instalment_amount || 0) / financedTotal) * 100) / 100)
+    : 0;
+  const balanceWithoutInterest = Math.round((outstanding - remainingInterest) * 100) / 100;
+  const applyDiscount = (nextDiscount: string) => {
+    setDiscount(nextDiscount);
+    setAmount(String(Math.max(0, Math.round((outstanding - Number(nextDiscount || 0)) * 100) / 100)));
+  };
   const [method, setMethod] = useState('cash');
   const [bankId, setBankId] = useState('');
   const [storeId, setStoreId] = useState(String(agreement.store_id));
@@ -1346,12 +1545,34 @@ function AgreementActionModal({ agreement, action, options, onClose, onSaved }: 
         <OperationField label={action === 'convert' ? 'Payment date' : 'Return date'} required><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
         {action === 'convert' ? <>
           <OperationField label="Outstanding balance"><input disabled value={money(agreement.outstanding_amount)} className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5" /></OperationField>
-          <OperationField label="Settlement discount"><input type="number" min="0" value={discount} onChange={(event) => { const nextDiscount = event.target.value; setDiscount(nextDiscount); setAmount(String(Math.max(0, Number(agreement.outstanding_amount) - Number(nextDiscount || 0)))); }} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-          <OperationField label="Settlement amount" required><input type="number" min="0" value={amount} onChange={(event) => setAmount(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
+          <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="font-medium text-slate-700">Remaining interest</span>
+              <span className="font-bold tabular-nums text-indigo-900">{money(remainingInterest)}</span>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between gap-3 text-xs text-slate-500">
+              <span>Balance without interest</span>
+              <span className="tabular-nums">{money(balanceWithoutInterest)}</span>
+            </div>
+            {agreement.is_opening ? (
+              <p className="mt-2 text-xs text-slate-500">Opening agreements have no recorded interest.</p>
+            ) : remainingInterest > 0 && (
+              <button
+                type="button"
+                onClick={() => applyDiscount(String(remainingInterest))}
+                className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+              >
+                <Percent className="h-3.5 w-3.5" />
+                Give remaining interest as discount
+              </button>
+            )}
+          </div>
+          <OperationField label="Settlement discount"><input type="number" step="0.01" min="0" value={discount} onChange={(event) => applyDiscount(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
+          <OperationField label="Settlement amount" required><input type="number" step="0.01" min="0" value={amount} onChange={(event) => setAmount(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
         </> : <>
           <OperationField label="Return store" required><SearchSelect value={storeId} onChange={setStoreId} options={options.stores.map((store) => ({ value: String(store.id), label: store.name }))} placeholder="Select store" searchPlaceholder="Search stores..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
           <OperationField label="Return reason" required><textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-          <OperationField label="Customer refund"><input type="number" min="0" value={refund} onChange={(event) => setRefund(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
+          <OperationField label="Customer refund"><input type="number" step="0.01" min="0" value={refund} onChange={(event) => setRefund(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
         </>}
         <OperationField label="Payment method" required><select value={method} onChange={(event) => setMethod(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5"><option value="cash">Cash</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option>{action === 'convert' && <option value="cheque">Cheque</option>}</select></OperationField>
         {['card', 'bank_transfer'].includes(method) && <OperationField label="Bank account" required><SearchSelect value={bankId} onChange={setBankId} options={options.bank_accounts.map((bank) => ({ value: String(bank.id), label: bank.bank_name, description: bank.account_no }))} placeholder="Select account" searchPlaceholder="Search bank accounts..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>}

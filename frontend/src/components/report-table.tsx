@@ -2,8 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import { ArrowDownAZ, ArrowUpAZ, FileSpreadsheet, LoaderCircle, Printer } from 'lucide-react';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 
 type SortDirection = 'asc' | 'desc';
 export type ReportExportFormat = 'xlsx' | 'pdf';
@@ -126,7 +124,7 @@ export function ReportTable<T>({
     if (exporting) return;
     if (!onServerExport) {
       if (format === 'xlsx') await exportXlsx();
-      else exportPdf();
+      else await exportPdf();
       return;
     }
     setExporting(format);
@@ -203,7 +201,9 @@ export function ReportTable<T>({
     }
   }
 
-  function exportPdf() {
+  async function exportPdf() {
+    // jsPDF (~450 KB) is only needed when the user actually exports.
+    const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
     const fileName = buildExportFileName(exportName);
     const document = new jsPDF({
       orientation: columns.length > 6 ? 'landscape' : 'portrait',

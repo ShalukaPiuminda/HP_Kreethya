@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class TExpense extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 't_expenses';
     protected $fillable = ['Expense_no', 'Expense_date', 'ExpenseType', 'expense_account_code', 'Expense_note', 'Expense_Amount', 'payment_method', 'bank_detail_id', 'status', 'BC', 'UID'];
     public $timestamps = false;

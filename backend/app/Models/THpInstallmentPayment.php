@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class THpInstallmentPayment extends Model
 {
+    use \App\Models\Concerns\LogsActivity;
+
     protected $table = 't_hp_installment_payments';
     public $timestamps = false;
 

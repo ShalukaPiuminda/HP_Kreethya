@@ -7,6 +7,7 @@ use App\Models\SmsLog;
 use App\Models\THirePurchaseSum;
 use App\Services\Sms\InstallmentReminderService;
 use App\Services\Sms\SmsService;
+use App\Support\Features;
 use Illuminate\Http\Request;
 
 class SmsController extends BaseController
@@ -36,6 +37,52 @@ class SmsController extends BaseController
             ->paginate(min(max((int) $request->integer('per_page', 50), 1), 200));
 
         return $this->paginatedResponse($logs, 'SMS log retrieved.');
+    }
+
+    /**
+     * Client SMS setup. Only available once the developer turns on
+     * "Show SMS setup to users".
+     */
+    public function settings()
+    {
+        $this->ensureSetupVisible();
+
+        return $this->successResponse([
+            'settings' => $this->sms->settings(),
+            'placeholders' => SmsService::PLACEHOLDERS,
+            'gateway_configured' => $this->sms->isConfigured(),
+        ]);
+    }
+
+    public function updateSettings(Request $request)
+    {
+        $this->ensureSetupVisible();
+        $validated = SmsService::normaliseInput($request->validate(SmsService::validationRules()));
+
+        return $this->successResponse($this->sms->saveSettings($validated), 'SMS settings saved.');
+    }
+
+    public function test(Request $request)
+    {
+        $this->ensureSetupVisible();
+        $validated = $request->validate([
+            'phone' => ['required', 'string', 'max:20'],
+            'message' => ['required', 'string', 'max:480'],
+        ]);
+
+        $status = $this->sms->send('test', $validated['phone'], $validated['message'], [], $request->user());
+
+        return $status === 'sent'
+            ? $this->successResponse(['status' => $status], 'Test SMS sent.')
+            : $this->errorResponse(
+                $status === 'skipped' ? 'Invalid phone number.' : 'Test SMS failed. Check the SMS log for the gateway error.',
+                422
+            );
+    }
+
+    private function ensureSetupVisible(): void
+    {
+        abort_unless(Features::smsSetupVisible(), 403, 'SMS setup is not enabled for this system.');
     }
 
     public function sendArrears(Request $request, int $agreementId)

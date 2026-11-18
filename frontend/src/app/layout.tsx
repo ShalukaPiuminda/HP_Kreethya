@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
+import { themeInitScript } from "@/lib/theme-script";
+import { ConfirmProvider } from "@/components/confirm-dialog";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,8 +16,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Hire Purchase ERP",
-  description: "Hire Purchase Enterprise Resource Planning System",
+  title: "HP-Kreethya",
+  description: "HP-Kreethya Hire Purchase Enterprise Resource Planning System",
 };
 
 export default function RootLayout({
@@ -27,10 +29,15 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      // The theme script below sets the dark class before React hydrates.
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <AuthProvider>
-          {children}
+          <ConfirmProvider>{children}</ConfirmProvider>
         </AuthProvider>
       </body>
     </html>

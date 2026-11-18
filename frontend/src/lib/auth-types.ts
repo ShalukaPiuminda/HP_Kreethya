@@ -17,7 +17,10 @@ export interface Permission {
 /** Paid add-on features, enabled per installation by the developer account. */
 export type FeatureKey = 'sms';
 
-export type FeatureMap = Partial<Record<FeatureKey, boolean>>;
+export type FeatureMap = Partial<Record<FeatureKey, boolean>> & {
+  /** Developer has allowed client users to open the SMS setup page. */
+  sms_setup?: boolean;
+};
 
 export interface AuthUser {
   id: number;
