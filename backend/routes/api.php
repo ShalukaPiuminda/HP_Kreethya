@@ -30,6 +30,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/user', [App\Http\Controllers\Api\V1\Auth\AuthController::class, 'user']);
     Route::get('/v1/features', [App\Http\Controllers\Api\V1\DeveloperController::class, 'enabledFeatures']);
 
+    // Push notification device tokens
+    Route::post('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'store']);
+    Route::delete('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'destroy']);
+
     // Help desk: support requests forwarded to the vendor's Task Manager
     Route::get('/v1/help-desk/meta', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'meta'])
         ->middleware('role.permission:help-desk,can_read');
