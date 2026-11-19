@@ -74,6 +74,56 @@ export function tierHint(item: StockItem, type: PriceType, batch?: StockBatch): 
   return parts.length ? parts.join(' · ') : null;
 }
 
+/**
+ * Lowest unit price the item may be sold at, which caps the discount:
+ * the price tier's minimum for wholesale-priced items, else the item's
+ * sales-criteria minimum. Null when the item has no minimum.
+ */
+export function minimumUnitPrice(item: StockItem, type: PriceType, batch?: StockBatch): number | null {
+  if (item.wholesale_enabled) return tierRange(item, type, batch).minPrice;
+  if (item.sales_criteria_enabled && item.min_sales_price !== null && item.min_sales_price !== undefined) {
+    return num(item.min_sales_price);
+  }
+  return null;
+}
+
+export interface DiscountRange {
+  /** Lowest unit price allowed, or null when the item has none. */
+  minPrice: number | null;
+  /** Largest discount for the whole line in LKR (null = no limit set). */
+  maxAmount: number | null;
+  /** Same limit as a percentage of the line value. */
+  maxPercent: number | null;
+  /** The discount currently entered, in LKR. */
+  currentAmount: number;
+  /** True when the entered discount takes the price below the minimum. */
+  exceeded: boolean;
+}
+
+/** How much discount a line can be given before its price drops below the item's minimum. */
+export function discountRange(
+  item: StockItem,
+  type: PriceType,
+  unitPrice: number,
+  qty: number,
+  discount: number,
+  discountType: 'amount' | 'percent',
+  batch?: StockBatch
+): DiscountRange {
+  const minPrice = minimumUnitPrice(item, type, batch);
+  const gross = Math.max(0, unitPrice) * Math.max(0, qty);
+  const currentAmount = discountType === 'percent' ? (gross * Math.max(0, discount)) / 100 : Math.max(0, discount);
+
+  if (minPrice === null) {
+    return { minPrice: null, maxAmount: null, maxPercent: null, currentAmount, exceeded: false };
+  }
+
+  const maxAmount = Math.max(0, Math.round((unitPrice - minPrice) * Math.max(0, qty) * 100) / 100);
+  const maxPercent = gross > 0 ? Math.round((maxAmount / gross) * 10000) / 100 : 0;
+
+  return { minPrice, maxAmount, maxPercent, currentAmount, exceeded: currentAmount > maxAmount + 0.005 };
+}
+
 /** First rule the line breaks for its selected tier, or null. */
 export function tierIssue(item: StockItem, type: PriceType, qty: number, unitPrice: number, batch?: StockBatch): string | null {
   if (!item.wholesale_enabled) return null;

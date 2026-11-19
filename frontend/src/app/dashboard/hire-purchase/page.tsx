@@ -83,6 +83,7 @@ import { nicConfirmMessage, nicError, normalizeNic } from '@/lib/nic';
 import {
   Badge,
   DiscountInput,
+  DiscountRangeHint,
   Field,
   fieldClass,
   FormSection,
@@ -100,7 +101,7 @@ import {
 } from '@/components/invoice-form-ui';
 import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
 import { PriceTypeToggle } from '@/components/price-type-toggle';
-import { batchPrice, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
+import { batchPrice, discountRange, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
 
 type LineForm = {
   item_code: string;
@@ -883,7 +884,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         invoice_date: form.invoice_date,
         reference_no: form.reference_no || null,
         customer_code: form.customer_code,
-        guarantor_1_code: form.guarantor_1_code,
+        guarantor_1_code: form.guarantor_1_code || null,
         guarantor_2_code: form.guarantor_2_code || null,
         schema_type: form.schema_type,
         scheme: schemePayload,
@@ -928,9 +929,8 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const totalUnits = lines.reduce((sum, line) => sum + Number(line.qty || 0), 0);
   const blockReason = !form.customer_code
     ? 'Select a customer to continue.'
-    : !form.guarantor_1_code
-      ? 'Select the primary guarantor.'
-      : !form.store_id
+    // Guarantors are optional.
+    : !form.store_id
         ? 'Select the store the stock is issued from.'
         : !form.schema_type
           ? 'Select a hire purchase scheme.'
@@ -1014,17 +1014,17 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
 
         <FormSection icon={ShieldCheck} title="Guarantors & Scheme" subtitle="Who backs the contract and how it is repaid.">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-12">
-            <Field label="Primary Guarantor" required className="md:col-span-2 xl:col-span-4">
+            <Field label="Primary Guarantor" hint="Optional" className="md:col-span-2 xl:col-span-4">
               <div className="flex gap-2">
                 <IconSlot icon={UserCheck} className="flex-1">
-                  <SearchSelect value={form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_1_code: value, guarantor_2_code: form.guarantor_2_code === value ? '' : form.guarantor_2_code })} options={guarantors.map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} placeholder="Select guarantor" searchPlaceholder="Search by name or NIC..." className={iconInputClass} required />
+                  <SearchSelect value={form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_1_code: value, guarantor_2_code: !value || form.guarantor_2_code === value ? '' : form.guarantor_2_code })} options={guarantors.map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} placeholder="No guarantor" emptyOption="No guarantor" searchPlaceholder="Search by name or NIC..." className={iconInputClass} />
                 </IconSlot>
                 <NewPersonButton onClick={() => { setQuickAddTarget('guarantor'); setQuickAddForm(emptyPersonQuickAdd()); }} title="Add a new guarantor" />
               </div>
             </Field>
             <Field label="Second Guarantor" className="xl:col-span-3">
               <IconSlot icon={Users}>
-                <SearchSelect value={form.guarantor_2_code} onChange={(value) => setForm({ ...form, guarantor_2_code: value })} options={guarantors.filter((g) => g.Code !== form.guarantor_1_code).map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select second guarantor" emptyOption="Not required" searchPlaceholder="Search by name or NIC..." className={iconInputClass} />
+                <SearchSelect value={form.guarantor_2_code} disabled={!form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_2_code: value })} options={guarantors.filter((g) => g.Code !== form.guarantor_1_code).map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select second guarantor" emptyOption="Not required" searchPlaceholder="Search by name or NIC..." className={iconInputClass} />
               </IconSlot>
             </Field>
             <Field label="Scheme" required className="xl:col-span-3">
@@ -1137,6 +1137,10 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               const price = !item ? 0 : item.is_batch ? batchPrice(batch, line.price_type) : Number(line.unit_price || standardPrice(item, line.price_type));
               const lineGross = price * Number(line.qty || 0);
               const lineNet = Math.max(0, lineGross - discountAmount(lineGross, line.discount, line.discount_type));
+              // Discount allowed before the price drops below the item's minimum (shown as a tooltip).
+              const lineDiscountRange = item && price > 0
+                ? discountRange(item, line.price_type, price, Number(line.qty || 0), Number(line.discount || 0), line.discount_type, batch)
+                : null;
 
               return (
                 <div key={index} className="px-4 py-4 transition hover:bg-slate-50/50">
@@ -1187,6 +1191,8 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                         value={line.discount}
                         onTypeChange={(value) => updateLine(index, { discount_type: value })}
                         onValueChange={(value) => updateLine(index, { discount: value })}
+                        hint={lineDiscountRange ? <DiscountRangeHint range={lineDiscountRange} format={money} /> : undefined}
+                        warn={Boolean(lineDiscountRange?.exceeded)}
                       />
                     </LineField>
                     <LineField label="Line Net" className="md:col-span-5 xl:col-span-1">

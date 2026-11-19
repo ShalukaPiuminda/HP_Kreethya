@@ -136,6 +136,24 @@ class CustomHpSchemeTest extends TestCase
             ->assertJsonPath('data.installment_monthly', 1100);
     }
 
+    public function test_agreement_can_be_created_without_a_guarantor(): void
+    {
+        $custom = MSchema::ensureCustom('HQ');
+
+        $id = $this->postJson('/api/v1/hp', [
+            'invoice_date' => '2026-01-01',
+            'customer_code' => $this->customer->Code,
+            'guarantor_1_code' => null,
+            'schema_type' => $custom->SchemaType,
+            'store_id' => $this->store->id,
+            'down_payment_method' => 'cash',
+            'instalment_due_date' => 1,
+            'items' => [['item_code' => $this->item->item_code, 'qty' => 1]],
+        ])->assertCreated()->json('data.id');
+
+        $this->assertDatabaseHas('t_hire_purchase_sums', ['id' => $id, 'guarantor_1_code' => null, 'guarantor_2_code' => null]);
+    }
+
     public function test_agreement_keeps_its_own_custom_terms(): void
     {
         $custom = MSchema::ensureCustom('HQ');

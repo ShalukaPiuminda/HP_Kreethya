@@ -76,6 +76,7 @@ import { NO_NIC_CONFIRM, nicConfirmMessage, nicError, normalizeNic } from '@/lib
 import {
   Badge,
   DiscountInput,
+  DiscountRangeHint,
   type DiscountType,
   Field,
   fieldClass,
@@ -94,7 +95,7 @@ import {
 } from '@/components/invoice-form-ui';
 import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
 import { PriceTypeToggle } from '@/components/price-type-toggle';
-import { batchPrice, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
+import { batchPrice, discountRange, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
 
 type BatchPricingMode = 'batch' | 'average' | 'last';
 
@@ -1305,6 +1306,10 @@ export default function SalesPage() {
                   ) ?? [];
                   const lineGross = numeric(line.qty) * numeric(line.unit_price);
                   const lineNet = Math.max(0, lineGross - discountAmount(lineGross, line.discount, line.discount_type));
+                  // Discount allowed before the price drops below the item's minimum (shown as a tooltip).
+                  const lineDiscountRange = item && line.unit_price !== ''
+                    ? discountRange(item, line.price_type, numeric(line.unit_price), numeric(line.qty), numeric(line.discount), line.discount_type, batch)
+                    : null;
 
                   return (
                     <div key={line.key} className="px-4 py-4 transition hover:bg-slate-50/50">
@@ -1359,6 +1364,8 @@ export default function SalesPage() {
                             value={line.discount}
                             onTypeChange={(value) => updateLine(line.key, 'discount_type', value)}
                             onValueChange={(value) => updateLine(line.key, 'discount', value)}
+                            hint={lineDiscountRange ? <DiscountRangeHint range={lineDiscountRange} format={formatCurrency} /> : undefined}
+                            warn={Boolean(lineDiscountRange?.exceeded)}
                           />
                         </LineField>
                         <LineField label="Line Net" className="md:col-span-5 xl:col-span-1">
