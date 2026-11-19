@@ -18,6 +18,8 @@ interface CustomerRecord extends CrudRecord {
   advance_balance: string;
   /** True once the customer has a credit sale or HP agreement. */
   nic_locked?: boolean;
+  /** True when this customer is also listed as a guarantor. */
+  is_guarantor?: boolean;
 }
 
 /** True when this edit changes the NIC of a locked customer. */
@@ -39,13 +41,25 @@ export default function CustomersPage() {
       singular="Customer"
       plural="Customers"
       icon={UsersRound}
-      initialValues={{ name: '', NIC: '', nic_change_reason: '', phone: '', address: '', latitude: '', longitude: '', location_note: '' }}
+      initialValues={{ name: '', NIC: '', nic_change_reason: '', phone: '', address: '', latitude: '', longitude: '', location_note: '', is_guarantor: '1' }}
       renderFormExtra={(values, onChange) => <CustomerLocationInput values={values} onChange={onChange} />}
       searchKeys={['Code', 'name', 'NIC', 'phone']}
-      preparePayload={nicHooks.preparePayload}
+      preparePayload={(payload, editing) => {
+        const prepared: Record<string, unknown> = nicHooks.preparePayload(payload);
+        // The "Also a guarantor" toggle is hidden for now: every new customer
+        // with a NIC is added to Guarantors automatically (a guarantor needs a NIC).
+        if (!editing && normalizeNic(String(prepared.NIC ?? '')) !== '') {
+          prepared.is_guarantor = true;
+        }
+        return prepared;
+      }}
       validateSubmit={(payload, editing) => {
         const nicProblem = nicHooks.validateSubmit(payload, editing);
         if (nicProblem) return nicProblem;
+
+        if (payload.is_guarantor === true && normalizeNic(String(payload.NIC ?? '')) === '') {
+          return 'A guarantor needs a NIC. Enter the NIC, or turn off "Also a guarantor".';
+        }
 
         if (changingLockedNic(editing, payload.NIC)) {
           if (normalizeNic(String(payload.NIC ?? '')) === '') {
@@ -144,6 +158,17 @@ export default function CustomersPage() {
           placeholder: 'Postal address',
           span: 2,
         },
+        {
+          name: 'is_guarantor',
+          label: 'Also a guarantor',
+          type: 'toggle',
+          span: 2,
+          // Hidden for now (always on for new customers, see preparePayload). Remove this line to show it again.
+          hidden: () => true,
+          help: (editing) => editing?.is_guarantor
+            ? 'Listed in Guarantors with these details. Turn off to remove them from Guarantors (not allowed if they guarantee an HP agreement).'
+            : 'Turn on to add this customer to Guarantors with the same name, NIC, phone and address. Needs a NIC.',
+        },
       ]}
       columns={[
         {
@@ -169,6 +194,15 @@ export default function CustomersPage() {
                     className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700"
                   >
                     <Lock className="h-2.5 w-2.5" /> Locked
+                  </span>
+                )}
+                {/* Guarantor badge hidden for now: change `false` back to `record.is_guarantor` to show it. */}
+                {false && record.is_guarantor && (
+                  <span
+                    title="Also listed as a guarantor"
+                    className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
+                  >
+                    Guarantor
                   </span>
                 )}
               </div>

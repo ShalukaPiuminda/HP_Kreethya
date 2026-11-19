@@ -5,10 +5,13 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\Customer;
 use App\Models\RolePermission;
 use App\Models\User;
+use App\Services\CustomerGuarantorService;
 use App\Services\CustomerSnapshotService;
 use App\Support\Nic;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -52,6 +55,8 @@ class CustomerController extends GeneratedCodeCrudController
             'location_note' => ['nullable', 'string', 'max:500'],
             // Only used when changing a locked NIC; never stored on the customer.
             'nic_change_reason' => ['nullable', 'string', 'max:255'],
+            // Also list this customer as a guarantor (see CustomerGuarantorService).
+            'is_guarantor' => ['nullable', 'boolean'],
         ];
     }
 
@@ -63,7 +68,71 @@ class CustomerController extends GeneratedCodeCrudController
     {
         return parent::query()
             ->select('customers.*')
-            ->selectRaw(CustomerSnapshotService::nicLockedSql().' as nic_locked');
+            ->selectRaw(CustomerSnapshotService::nicLockedSql().' as nic_locked')
+            ->selectRaw(app(CustomerGuarantorService::class)->isGuarantorSql().' as is_guarantor');
+    }
+
+    /** The "is_guarantor" toggle from the request: null when it was not sent. */
+    private function guarantorToggle(): ?bool
+    {
+        return request()->input('is_guarantor') !== null
+            ? request()->boolean('is_guarantor')
+            : null;
+    }
+
+    /**
+     * Create the customer and, when the toggle is on, their guarantor record,
+     * together: if the guarantor cannot be created, the customer is not saved.
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $this->normaliseRequest($request);
+        $validated = $this->prepareValidatedData($request->validate($this->rules()));
+        $toggle = $this->guarantorToggle();
+
+        $record = DB::transaction(function () use ($validated, $toggle) {
+            $record = Customer::create($validated);
+
+            if ($toggle) {
+                app(CustomerGuarantorService::class)->sync($record, true, auth()->user()?->username);
+            }
+
+            return $record;
+        });
+
+        return $this->successResponse(
+            $this->findRecord($record->getKey()),
+            'Customer created successfully.',
+            201
+        );
+    }
+
+    public function update(Request $request, int|string $id): JsonResponse
+    {
+        $response = parent::update($request, $id);
+
+        // Re-read so the response carries the fresh is_guarantor / nic_locked flags.
+        if ($response->getStatusCode() === 200 && ($record = $this->findRecord($id))) {
+            return $this->successResponse($record, 'Customer updated successfully.');
+        }
+
+        return $response;
+    }
+
+    /**
+     * Deleting a customer also removes their guarantor record, unless an HP
+     * agreement names them as guarantor (then it is kept, just unlinked).
+     */
+    public function destroy(int|string $id): JsonResponse
+    {
+        $code = $this->findRecord($id)?->Code;
+        $response = parent::destroy($id);
+
+        if ($code && $response->getStatusCode() === 200) {
+            app(CustomerGuarantorService::class)->removeForDeletedCustomer($code);
+        }
+
+        return $response;
     }
 
     protected function prepareValidatedData(array $validated, ?Model $model = null): array
@@ -71,7 +140,7 @@ class CustomerController extends GeneratedCodeCrudController
         if ($model && (array_key_exists('latitude', $validated) xor array_key_exists('longitude', $validated))) {
             throw ValidationException::withMessages(['latitude' => 'Send both latitude and longitude together, or clear both.']);
         }
-        unset($validated['nic_change_reason']);
+        unset($validated['nic_change_reason'], $validated['is_guarantor']);
 
         return parent::prepareValidatedData($validated, $model);
     }
@@ -91,7 +160,9 @@ class CustomerController extends GeneratedCodeCrudController
         $user = auth()->user();
         $reason = trim((string) request()->input('nic_change_reason', '')) ?: null;
 
-        DB::transaction(function () use ($record, $validated, $snapshots, $user, &$reason) {
+        $toggle = $this->guarantorToggle();
+
+        DB::transaction(function () use ($record, $validated, $snapshots, $user, &$reason, $toggle) {
             $tracked = ['name', 'NIC', 'phone', 'address'];
             $before = $record->only($tracked);
             $nicChanging = array_key_exists('NIC', $validated)
@@ -121,6 +192,9 @@ class CustomerController extends GeneratedCodeCrudController
             }
 
             $record->update($validated);
+
+            // Add to / remove from guarantors, and keep a linked guarantor's details current.
+            app(CustomerGuarantorService::class)->sync($record, $toggle, $user?->username);
 
             $changed = array_intersect($tracked, array_keys($record->getChanges()));
             if ($changed === []) {

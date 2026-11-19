@@ -19,6 +19,8 @@ class Customer extends Model
         'advance_balance' => 'decimal:2',
         // Computed by CustomerController::query(): credit sale or HP agreement exists.
         'nic_locked' => 'boolean',
+        // Computed by CustomerController::query(): a linked guarantor record exists.
+        'is_guarantor' => 'boolean',
     ];
 
     /**

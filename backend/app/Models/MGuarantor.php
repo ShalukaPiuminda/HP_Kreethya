@@ -9,7 +9,7 @@ class MGuarantor extends Model
     use \App\Models\Concerns\LogsActivity;
 
     protected $table = 'm_guarantors';
-    protected $fillable = ['Code', 'name', 'NIC', 'phone', 'address', 'BC', 'UID'];
+    protected $fillable = ['Code', 'customer_code', 'name', 'NIC', 'phone', 'address', 'BC', 'UID'];
     public $timestamps = false;
     
 }
