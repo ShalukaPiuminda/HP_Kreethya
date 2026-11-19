@@ -1539,6 +1539,9 @@ function AgreementActionModal({ agreement, action, options, onClose, onSaved }: 
     ? Math.min(outstanding, Math.round(outstanding * (Number(agreement.instalment_amount || 0) / financedTotal) * 100) / 100)
     : 0;
   const balanceWithoutInterest = Math.round((outstanding - remainingInterest) * 100) / 100;
+  // Total interest on the agreement; what is not remaining has been paid with the installments so far.
+  const totalInterest = Number(agreement.instalment_amount || 0);
+  const paidInterest = Math.max(0, Math.round((totalInterest - remainingInterest) * 100) / 100);
   const applyDiscount = (nextDiscount: string) => {
     setDiscount(nextDiscount);
     setAmount(String(Math.max(0, Math.round((outstanding - Number(nextDiscount || 0)) * 100) / 100)));
@@ -1604,6 +1607,18 @@ function AgreementActionModal({ agreement, action, options, onClose, onSaved }: 
         {action === 'convert' ? <>
           <OperationField label="Outstanding balance"><input disabled value={money(agreement.outstanding_amount)} className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5" /></OperationField>
           <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
+            {!agreement.is_opening && (
+              <div className="mb-2 space-y-1 border-b border-indigo-100 pb-2 text-xs text-slate-600">
+                <div className="flex items-center justify-between gap-3">
+                  <span>Total interest</span>
+                  <span className="tabular-nums">{money(totalInterest)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-medium text-emerald-700">Interest paid</span>
+                  <span className="font-semibold tabular-nums text-emerald-700">{money(paidInterest)}</span>
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="font-medium text-slate-700">Remaining interest</span>
               <span className="font-bold tabular-nums text-indigo-900">{money(remainingInterest)}</span>
