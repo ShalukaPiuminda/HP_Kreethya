@@ -139,3 +139,6 @@ Artisan::command('sms:installment-reminders', function (InstallmentReminderServi
 // Needs the OS scheduler to run `php artisan schedule:run` every minute (cron / Windows Task Scheduler).
 Schedule::command('sms:installment-reminders')->dailyAt(config('services.notifylk.reminder_time', '09:00'))->withoutOverlapping();
 Schedule::command('activity-logs:prune')->dailyAt('02:30')->withoutOverlapping();
+
+// TEMP: set to 13:00 for manual testing — change back to 19:00 before going live.
+Schedule::command('notify:daily-summary')->dailyAt('13:00')->timezone(config('app.timezone'))->withoutOverlapping();
