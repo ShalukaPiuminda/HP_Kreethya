@@ -567,6 +567,7 @@ class HPController extends BaseController
             'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')->where('BC', $branchCode)],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.price_type' => ['nullable', Rule::in(['retail', 'wholesale'])],
             'items.*.discount' => ['nullable', 'numeric', 'min:0'],
             'items.*.discount_type' => ['nullable', Rule::in(['amount', 'percent'])],
             'items.*.batch_no' => ['nullable', 'string', 'max:50'],

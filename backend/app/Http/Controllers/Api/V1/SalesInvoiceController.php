@@ -149,6 +149,7 @@ class SalesInvoiceController extends BaseController
             ],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.price_type' => ['nullable', 'in:retail,wholesale'],
             'items.*.price_mode' => ['nullable', Rule::in(['batch', 'average', 'last'])],
             'items.*.discount' => ['nullable', 'numeric', 'min:0'],
             'items.*.discount_type' => ['nullable', Rule::in(['amount', 'percent'])],

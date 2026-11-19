@@ -235,6 +235,19 @@ class PurchaseService
                     ]);
                 }
 
+                $wholesalePrice = null;
+                if ($item->wholesale_enabled) {
+                    $wholesalePrice = $item->is_batch
+                        ? round((float) ($line['wholesale_price'] ?? 0), 2)
+                        : (float) $item->standard_wholesale_price;
+
+                    if ($item->is_batch && $wholesalePrice <= 0) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.wholesale_price" => "A wholesale price is required for {$item->item_description}.",
+                        ]);
+                    }
+                }
+
                 $preparedLines[] = [
                     'index' => $index,
                     'item' => $item,
@@ -243,6 +256,7 @@ class PurchaseService
                     'received_qty' => $receivedQty,
                     'unit_price' => $unitPrice,
                     'sales_price' => $salesPrice,
+                    'wholesale_price' => $wholesalePrice,
                     'discount' => $discount,
                     'discount_type' => $discountType,
                     'discount_value' => $discountValue,
@@ -346,7 +360,8 @@ class PurchaseService
                         $line['sales_price'],
                         $user->BC,
                         $user->username,
-                        $line['serial_numbers']
+                        $line['serial_numbers'],
+                        $line['wholesale_price']
                     );
                 } catch (\InvalidArgumentException|\RuntimeException $exception) {
                     throw ValidationException::withMessages([

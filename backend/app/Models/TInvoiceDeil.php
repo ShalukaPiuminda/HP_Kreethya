@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class TInvoiceDeil extends Model
 {
     protected $table = 't_invoice_deils';
-    protected $fillable = ['Invoice_no', 'Invoice_date', 'Item_code', 'Item_s_code', 'Item_description', 'batch_no', 'store_id', 'serial_numbers', 'QTY', 'Unit_price', 'Discount', 'discount_type', 'discount_value', 'Net_value', 'BC', 'UID'];
+    protected $fillable = ['Invoice_no', 'Invoice_date', 'Item_code', 'Item_s_code', 'Item_description', 'batch_no', 'store_id', 'serial_numbers', 'QTY', 'Unit_price', 'price_type', 'Discount', 'discount_type', 'discount_value', 'Net_value', 'BC', 'UID'];
     public $timestamps = false;
 
     protected $casts = [

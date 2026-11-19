@@ -28,7 +28,8 @@ class SalesService
         private readonly StockService $stockService,
         private readonly AccountingService $accountingService,
         private readonly ChequeEntryService $chequeEntryService,
-        private readonly WarrantyService $warrantyService
+        private readonly WarrantyService $warrantyService,
+        private readonly ItemPricingService $pricingService
     ) {}
 
     public function createAdvance(array $data, User $user): TAdvancCusPayment
@@ -110,8 +111,9 @@ class SalesService
                 $item = $items->get($line['item_code']);
                 $qty = (int) $line['qty'];
                 $batchNo = $item->is_batch ? ($line['batch_no'] ?? null) : null;
+                $priceType = $this->pricingService->normalizePriceType($item, $line['price_type'] ?? null);
 
-                if ($item->sales_criteria_enabled) {
+                if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
                     if ($item->min_sales_qty !== null && $qty < (int) $item->min_sales_qty) {
                         throw ValidationException::withMessages([
                             "items.{$index}.qty" => "Minimum sales quantity for {$item->item_description} is {$item->min_sales_qty}.",
@@ -154,10 +156,10 @@ class SalesService
                         $totalQty = (int) $availableBatches->sum('qty_in_hand');
                         $unitPrice = $totalQty > 0
                             ? round(
-                                $availableBatches->sum(fn (ItemBatch $candidate) => (float) $candidate->sales_price * (int) $candidate->qty_in_hand) / $totalQty,
+                                $availableBatches->sum(fn (ItemBatch $candidate) => $this->pricingService->batchPrice($candidate, $priceType) * (int) $candidate->qty_in_hand) / $totalQty,
                                 2
                             )
-                            : round((float) $batch->sales_price, 2);
+                            : round($this->pricingService->batchPrice($batch, $priceType), 2);
                     } elseif ($priceMode === 'last') {
                         $latestBatch = ItemBatch::query()
                             ->where('item_code', $item->item_code)
@@ -168,18 +170,20 @@ class SalesService
                             ->lockForUpdate()
                             ->first();
 
-                        $unitPrice = round((float) ($latestBatch?->sales_price ?? $batch->sales_price), 2);
+                        $unitPrice = round($this->pricingService->batchPrice($latestBatch ?? $batch, $priceType), 2);
                     } else {
-                        $unitPrice = round((float) $batch->sales_price, 2);
+                        $unitPrice = round($this->pricingService->batchPrice($batch, $priceType), 2);
                     }
                 } else {
                     $unitPrice = round(
-                        (float) ($line['unit_price'] ?? $item->standard_sales_price),
+                        (float) ($line['unit_price'] ?? $this->pricingService->standardPrice($item, $priceType)),
                         2
                     );
                 }
 
-                if ($item->sales_criteria_enabled) {
+                $this->pricingService->assertTierRules($item, $priceType, $qty, $unitPrice, $index);
+
+                if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
                     if ($item->min_sales_price !== null && $unitPrice < (float) $item->min_sales_price) {
                         throw ValidationException::withMessages([
                             "items.{$index}.unit_price" => "Minimum sales price for {$item->item_description} is {$item->min_sales_price}.",
@@ -215,6 +219,7 @@ class SalesService
                     'item' => $item,
                     'qty' => $qty,
                     'unit_price' => $unitPrice,
+                    'price_type' => $priceType,
                     'discount' => $lineDiscount,
                     'discount_type' => $lineDiscountType,
                     'discount_value' => $lineDiscountValue,
@@ -319,6 +324,7 @@ class SalesService
                     'serial_numbers' => $line['serial_numbers'],
                     'QTY' => $line['qty'],
                     'Unit_price' => $line['unit_price'],
+                    'price_type' => $line['price_type'],
                     'Discount' => $line['discount'],
                     'discount_type' => $line['discount_type'],
                     'discount_value' => $line['discount_value'],

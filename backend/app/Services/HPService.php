@@ -33,7 +33,8 @@ class HPService
         private readonly StockService $stockService,
         private readonly AccountingService $accountingService,
         private readonly ChequeEntryService $chequeEntryService,
-        private readonly WarrantyService $warrantyService
+        private readonly WarrantyService $warrantyService,
+        private readonly ItemPricingService $pricingService
     ) {}
 
     public function calculate(array $data, string $branchCode): array
@@ -283,6 +284,7 @@ class HPService
                     'qty' => $line['qty'],
                     'returned_qty' => 0,
                     'unit_price' => $line['unit_price'],
+                    'price_type' => $line['price_type'],
                     'discount_precentage' => 0,
                     'discount' => $line['discount'],
                     'discount_type' => $line['discount_type'],
@@ -1191,7 +1193,8 @@ class HPService
             $qty = (int) $line['qty'];
             $batchNo = $item->is_batch ? ($line['batch_no'] ?? null) : null;
             $serialNumbers = $line['serial_numbers'] ?? [];
-            if ($item->sales_criteria_enabled) {
+            $priceType = $this->pricingService->normalizePriceType($item, $line['price_type'] ?? null);
+            if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
                 if ($item->min_sales_qty !== null && $qty < (int) $item->min_sales_qty) {
                     throw ValidationException::withMessages([
                         "items.{$index}.qty" => "Minimum sales quantity for {$item->item_description} is {$item->min_sales_qty}.",
@@ -1214,12 +1217,14 @@ class HPService
                 if (! $batch) {
                     throw ValidationException::withMessages(["items.{$index}.batch_no" => 'Selected batch is not available in this store.']);
                 }
-                $unitPrice = (float) $batch->sales_price;
+                $unitPrice = round($this->pricingService->batchPrice($batch, $priceType), 2);
             } else {
-                $unitPrice = round((float) ($line['unit_price'] ?? $item->standard_sales_price), 2);
+                $unitPrice = round((float) ($line['unit_price'] ?? $this->pricingService->standardPrice($item, $priceType)), 2);
             }
 
-            if ($item->sales_criteria_enabled) {
+            $this->pricingService->assertTierRules($item, $priceType, $qty, $unitPrice, $index);
+
+            if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
                 if ($item->min_sales_price !== null && $unitPrice < (float) $item->min_sales_price) {
                     throw ValidationException::withMessages([
                         "items.{$index}.unit_price" => "Minimum sales price for {$item->item_description} is {$item->min_sales_price}.",
@@ -1250,6 +1255,7 @@ class HPService
                 'batch_no' => $batchNo,
                 'serial_numbers' => $serialNumbers,
                 'unit_price' => $unitPrice,
+                'price_type' => $priceType,
                 'gross_value' => $gross,
                 'discount' => $discount,
                 'discount_type' => $discountType,

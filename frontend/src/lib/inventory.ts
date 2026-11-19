@@ -18,6 +18,7 @@ export interface StockBatch {
   store_name: string;
   purchase_price: number;
   sales_price: number;
+  wholesale_price?: number | null;
   qty_in_hand: number;
   stock_value: number;
 }
@@ -46,6 +47,18 @@ export interface StockItem {
   sales_criteria_enabled?: boolean;
   min_sales_price?: number | null;
   max_sales_price?: number | null;
+  min_sales_qty?: number | null;
+  max_sales_qty?: number | null;
+  wholesale_enabled?: boolean;
+  standard_wholesale_price?: number | null;
+  retail_min_qty?: number | null;
+  retail_max_qty?: number | null;
+  retail_min_price?: number | null;
+  retail_max_price?: number | null;
+  wholesale_min_qty?: number | null;
+  wholesale_max_qty?: number | null;
+  wholesale_min_price?: number | null;
+  wholesale_max_price?: number | null;
   total_qty: number;
   stock_value: number;
   is_below_reorder: boolean;

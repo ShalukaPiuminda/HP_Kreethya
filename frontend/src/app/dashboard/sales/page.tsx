@@ -93,6 +93,8 @@ import {
   StickyFormFooter,
 } from '@/components/invoice-form-ui';
 import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
+import { PriceTypeToggle } from '@/components/price-type-toggle';
+import { batchPrice, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
 
 type BatchPricingMode = 'batch' | 'average' | 'last';
 
@@ -102,6 +104,7 @@ interface SaleLineForm {
   batch_no: string;
   qty: string;
   pricing_mode: BatchPricingMode;
+  price_type: PriceType;
   unit_price: string;
   discount: string;
   discount_type: DiscountType;
@@ -146,6 +149,7 @@ function blankLine(): SaleLineForm {
     batch_no: '',
     qty: '1',
     pricing_mode: 'batch',
+    price_type: 'retail',
     unit_price: '',
     discount: '0',
     discount_type: 'amount',
@@ -245,27 +249,30 @@ function resolveBatchUnitPrice(
   item: StockItem | undefined,
   storeId: string,
   batchNo: string,
-  pricingMode: BatchPricingMode
+  pricingMode: BatchPricingMode,
+  priceType: PriceType = 'retail'
 ): string {
   if (!item) return '';
 
+  const fallback = standardPrice(item, priceType);
+
   if (!item.is_batch) {
-    return toMoneyInput(numeric(item.standard_sales_price));
+    return toMoneyInput(fallback);
   }
 
   const batches = getAvailableBatches(item, storeId);
   if (batches.length === 0) {
-    return toMoneyInput(numeric(item.standard_sales_price));
+    return toMoneyInput(fallback);
   }
 
   if (pricingMode === 'average') {
     const totalQty = batches.reduce((sum, batch) => sum + batch.qty_in_hand, 0);
     if (totalQty <= 0) {
-      return toMoneyInput(numeric(batches[0]?.sales_price ?? item.standard_sales_price));
+      return toMoneyInput(batches[0] ? batchPrice(batches[0], priceType) : fallback);
     }
 
     const weightedAverage = batches.reduce(
-      (sum, batch) => sum + numeric(batch.sales_price) * batch.qty_in_hand,
+      (sum, batch) => sum + batchPrice(batch, priceType) * batch.qty_in_hand,
       0
     ) / totalQty;
 
@@ -274,11 +281,11 @@ function resolveBatchUnitPrice(
 
   if (pricingMode === 'last') {
     const latestBatch = [...batches].sort((left, right) => right.id - left.id)[0];
-    return toMoneyInput(numeric(latestBatch?.sales_price ?? item.standard_sales_price));
+    return toMoneyInput(latestBatch ? batchPrice(latestBatch, priceType) : fallback);
   }
 
   const selectedBatch = batches.find((candidate) => candidate.batch_no === batchNo) ?? batches[0];
-  return toMoneyInput(numeric(selectedBatch?.sales_price ?? item.standard_sales_price));
+  return toMoneyInput(selectedBatch ? batchPrice(selectedBatch, priceType) : fallback);
 }
 
 /** Puts an item on a line the same way for the item picker and the barcode scanner. */
@@ -296,6 +303,7 @@ function selectItemOnLine(
     item_code: itemCode,
     batch_no: item?.is_batch ? batchNo : '',
     pricing_mode: pricingMode,
+    price_type: 'retail',
     unit_price: resolveBatchUnitPrice(item, storeId, batchNo, pricingMode),
     serial_numbers: '',
   };
@@ -336,6 +344,7 @@ function applyScanToForm(form: SaleForm, item: StockItem): { form: SaleForm; out
   const mergeLine = form.items.find((line) =>
     line.item_code === item.item_code
     && line.pricing_mode === defaultMode
+    && line.price_type === 'retail'
     && numeric(line.discount) <= 0
     && numeric(line.unit_price) === numeric(resolveBatchUnitPrice(item, form.store_id, line.batch_no, defaultMode))
     && remaining(line.batch_no) > 0
@@ -815,7 +824,8 @@ export default function SalesPage() {
             item,
             storeId,
             nextBatch?.batch_no ?? '',
-            line.pricing_mode
+            line.pricing_mode,
+            line.price_type
           ),
           serial_numbers: '',
         };
@@ -845,7 +855,7 @@ export default function SalesPage() {
           return {
             ...line,
             batch_no: value,
-            unit_price: resolveBatchUnitPrice(item, current.store_id, value, line.pricing_mode),
+            unit_price: resolveBatchUnitPrice(item, current.store_id, value, line.pricing_mode, line.price_type),
             serial_numbers: '',
           };
         }
@@ -855,7 +865,16 @@ export default function SalesPage() {
           return {
             ...line,
             pricing_mode: pricingMode,
-            unit_price: resolveBatchUnitPrice(item, current.store_id, line.batch_no, pricingMode),
+            unit_price: resolveBatchUnitPrice(item, current.store_id, line.batch_no, pricingMode, line.price_type),
+          };
+        }
+
+        if (field === 'price_type') {
+          const priceType = value as PriceType;
+          return {
+            ...line,
+            price_type: priceType,
+            unit_price: resolveBatchUnitPrice(item, current.store_id, line.batch_no, line.pricing_mode, priceType),
           };
         }
 
@@ -914,6 +933,7 @@ export default function SalesPage() {
             batch_no: item?.is_batch ? line.batch_no : null,
             qty: Number(line.qty),
             unit_price: numeric(line.unit_price),
+            price_type: line.price_type,
             discount: numeric(line.discount),
             discount_type: line.discount_type,
             serial_numbers: item?.is_serialized
@@ -1365,6 +1385,14 @@ export default function SalesPage() {
                           <Badge icon={Tag}>
                             {item.is_batch ? `${pricingModeLabel(line.pricing_mode)} (set by item master)` : 'Fixed item price'}
                           </Badge>
+                          <PriceTypeToggle
+                            item={item}
+                            value={line.price_type}
+                            onChange={(value) => updateLine(line.key, 'price_type', value)}
+                            issue={line.unit_price !== ''
+                              ? tierIssue(item, line.price_type, numeric(line.qty), numeric(line.unit_price))
+                              : null}
+                          />
                           {stockKnown && (
                             <Badge icon={Boxes} tone={available > 0 ? 'emerald' : 'rose'}>
                               {available > 0 ? `${available} available` : 'Out of stock'}

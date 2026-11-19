@@ -53,6 +53,7 @@ interface ReceiptLineForm {
   free_qty: string;
   unit_price: string;
   sales_price: string;
+  wholesale_price: string;
   pricing_mode: BatchPricingMode;
   discount: string;
   discount_type: DiscountType;
@@ -99,6 +100,7 @@ function blankReceiptLine(): ReceiptLineForm {
     free_qty: '0',
     unit_price: '',
     sales_price: '',
+    wholesale_price: '',
     pricing_mode: 'batch',
     discount: '0',
     discount_type: 'amount',
@@ -169,6 +171,7 @@ function applyItemToLine(
     item_code: itemCode,
     unit_price: String(numeric(item?.standard_purchase_price)),
     sales_price: String(numeric(item?.standard_sales_price)),
+    wholesale_price: item?.wholesale_enabled ? String(numeric(item?.standard_wholesale_price)) : '',
     pricing_mode: (item?.default_batch_price_mode as BatchPricingMode | undefined) ?? 'batch',
     batch_no: '',
     serial_numbers: '',
@@ -355,6 +358,7 @@ export default function PurchasesPage() {
     free_qty: '0',
     unit_price: String(unitPrice ?? numeric(item?.standard_purchase_price)),
     sales_price: String(numeric(item?.standard_sales_price)),
+    wholesale_price: item?.wholesale_enabled ? String(numeric(item?.standard_wholesale_price)) : '',
     pricing_mode: (item?.default_batch_price_mode as BatchPricingMode | undefined) ?? 'batch',
   });
 
@@ -563,6 +567,7 @@ export default function PurchasesPage() {
             free_qty: Number(line.free_qty || 0),
             unit_price: numeric(line.unit_price),
             sales_price: item?.is_batch ? numeric(line.sales_price) : undefined,
+            wholesale_price: item?.is_batch && item.wholesale_enabled ? numeric(line.wholesale_price) : undefined,
             price_mode: item?.is_batch ? line.pricing_mode : null,
             discount: numeric(line.discount),
             discount_type: line.discount_type,
@@ -1142,7 +1147,7 @@ export default function PurchasesPage() {
                                   required
                                 />
                               </OperationField>
-                              <OperationField label="Batch Sales Price" required>
+                              <OperationField label={item.wholesale_enabled ? 'Batch Retail Price' : 'Batch Sales Price'} required>
                                 <input
                                   type="number"
                                   min="0.01"
@@ -1153,6 +1158,19 @@ export default function PurchasesPage() {
                                   required
                                 />
                               </OperationField>
+                              {item.wholesale_enabled && (
+                                <OperationField label="Batch Wholesale Price" required>
+                                  <input
+                                    type="number"
+                                    min="0.01"
+                                    step="0.01"
+                                    value={line.wholesale_price}
+                                    onChange={(event) => updateLine(line.key, 'wholesale_price', event.target.value)}
+                                    className={inputClass}
+                                    required
+                                  />
+                                </OperationField>
+                              )}
                               <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500 md:col-span-2 xl:col-span-3">
                                 This setting becomes the item’s default sales pricing mode for future sales invoices.
                               </div>

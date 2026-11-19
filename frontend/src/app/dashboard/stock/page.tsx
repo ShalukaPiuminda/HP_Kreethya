@@ -23,6 +23,7 @@ const emptyReceipt = {
   batch_no: '',
   purchase_price: '',
   sales_price: '',
+  wholesale_price: '',
   serial_numbers: '',
 };
 
@@ -159,6 +160,8 @@ export default function StockPage() {
       reorder_level: saved.reorder_level,
       standard_purchase_price: purchasePrice,
       standard_sales_price: salesPrice,
+      wholesale_enabled: Boolean(saved.wholesale_enabled),
+      standard_wholesale_price: saved.standard_wholesale_price != null ? Number(saved.standard_wholesale_price) : null,
       total_qty: 0,
       stock_value: 0,
       is_below_reorder: false,
@@ -191,6 +194,9 @@ export default function StockPage() {
         batch_no: selectedItem?.is_batch ? receipt.batch_no : null,
         purchase_price: Number(receipt.purchase_price),
         sales_price: Number(receipt.sales_price),
+        wholesale_price: selectedItem?.is_batch && selectedItem.wholesale_enabled && receipt.wholesale_price !== ''
+          ? Number(receipt.wholesale_price)
+          : null,
         serial_numbers: selectedItem?.is_serialized
           ? parseSerialNumbers(receipt.serial_numbers)
           : [],
@@ -456,7 +462,7 @@ export default function StockPage() {
                       required
                     />
                   </Field>
-                  <Field label="Sales Price">
+                  <Field label={selectedItem.wholesale_enabled ? 'Retail Price' : 'Sales Price'}>
                     <input
                       type="number"
                       min="0"
@@ -467,6 +473,19 @@ export default function StockPage() {
                       required
                     />
                   </Field>
+                  {selectedItem.wholesale_enabled && (
+                    <Field label="Wholesale Price">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={receipt.wholesale_price}
+                        onChange={(event) => setReceipt({ ...receipt, wholesale_price: event.target.value })}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                        required
+                      />
+                    </Field>
+                  )}
                 </div>
               </>
             )}

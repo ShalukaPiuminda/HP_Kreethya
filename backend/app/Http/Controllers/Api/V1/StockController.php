@@ -48,6 +48,7 @@ class StockController extends BaseController
             'qty' => 'required|integer|min:1',
             'purchase_price' => 'required|numeric|min:0',
             'sales_price' => 'required|numeric|min:0',
+            'wholesale_price' => 'nullable|numeric|min:0',
             'serial_numbers' => 'nullable|array',
             'serial_numbers.*' => 'string|max:100|distinct',
         ]);
@@ -60,6 +61,7 @@ class StockController extends BaseController
             $validated['batch_no'] = null;
             $validated['purchase_price'] = (float) $item->standard_purchase_price;
             $validated['sales_price'] = (float) $item->standard_sales_price;
+            $validated['wholesale_price'] = $item->standard_wholesale_price !== null ? (float) $item->standard_wholesale_price : null;
         }
 
         $transNo = $this->stockService->generateTransNo('OPS', auth()->user()->BC);
@@ -76,7 +78,8 @@ class StockController extends BaseController
                 $validated['sales_price'],
                 auth()->user()->BC,
                 auth()->user()->username,
-                $validated['serial_numbers'] ?? null
+                $validated['serial_numbers'] ?? null,
+                isset($validated['wholesale_price']) ? (float) $validated['wholesale_price'] : null
             );
         } catch (\InvalidArgumentException|\RuntimeException $e) {
             return $this->errorResponse($e->getMessage(), 422);

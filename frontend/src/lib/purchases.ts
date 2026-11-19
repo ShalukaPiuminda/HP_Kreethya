@@ -15,6 +15,8 @@ export interface PurchaseItemOption {
   is_serialized: boolean;
   standard_purchase_price: string | number;
   standard_sales_price: string | number;
+  wholesale_enabled?: boolean;
+  standard_wholesale_price?: string | number | null;
 }
 
 export interface PurchaseStore {

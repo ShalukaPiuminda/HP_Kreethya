@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Barcode, Boxes, Plus, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Barcode, Boxes, Plus, ShieldCheck, Tags, type LucideIcon } from 'lucide-react';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { normalizeBarcode } from '@/lib/barcode';
 import {
@@ -60,6 +60,16 @@ export interface Item {
   max_sales_price: string | number | null;
   standard_purchase_price: string;
   standard_sales_price: string;
+  wholesale_enabled?: boolean;
+  standard_wholesale_price?: string | number | null;
+  retail_min_qty?: number | null;
+  retail_max_qty?: number | null;
+  retail_min_price?: string | number | null;
+  retail_max_price?: string | number | null;
+  wholesale_min_qty?: number | null;
+  wholesale_max_qty?: number | null;
+  wholesale_min_price?: string | number | null;
+  wholesale_max_price?: string | number | null;
   category?: Category | null;
   brand?: Brand | null;
   make?: Make | null;
@@ -92,7 +102,30 @@ export interface ItemFormState {
   max_sales_price: string;
   standard_purchase_price: string;
   standard_sales_price: string;
+  wholesale_enabled: boolean;
+  standard_wholesale_price: string;
+  retail_min_qty: string;
+  retail_max_qty: string;
+  retail_min_price: string;
+  retail_max_price: string;
+  wholesale_min_qty: string;
+  wholesale_max_qty: string;
+  wholesale_min_price: string;
+  wholesale_max_price: string;
 }
+
+type PriceTier = 'retail' | 'wholesale';
+
+const TIER_FIELDS = [
+  'retail_min_qty',
+  'retail_max_qty',
+  'retail_min_price',
+  'retail_max_price',
+  'wholesale_min_qty',
+  'wholesale_max_qty',
+  'wholesale_min_price',
+  'wholesale_max_price',
+] as const;
 
 type QuickAddTarget = 'category' | 'brand' | 'make' | 'color';
 
@@ -120,7 +153,124 @@ const DEFAULT_FORM: ItemFormState = {
   max_sales_price: '',
   standard_purchase_price: '',
   standard_sales_price: '',
+  wholesale_enabled: false,
+  standard_wholesale_price: '',
+  retail_min_qty: '',
+  retail_max_qty: '',
+  retail_min_price: '',
+  retail_max_price: '',
+  wholesale_min_qty: '',
+  wholesale_max_qty: '',
+  wholesale_min_price: '',
+  wholesale_max_price: '',
 };
+
+const optionalString = (value: string | number | null | undefined) =>
+  value === null || value === undefined || value === '' ? '' : String(value);
+
+const optionalNumber = (value: string) => (value.trim() === '' ? null : Number(value));
+
+function tierIssues(form: ItemFormState, tier: PriceTier): string[] {
+  const label = tier === 'retail' ? 'Retail' : 'Wholesale';
+  const minQty = form[`${tier}_min_qty`];
+  const maxQty = form[`${tier}_max_qty`];
+  const minPrice = form[`${tier}_min_price`];
+  const maxPrice = form[`${tier}_max_price`];
+  const price = tier === 'retail' ? form.standard_sales_price : form.standard_wholesale_price;
+  const issues: string[] = [];
+
+  if (minQty.trim() !== '' && maxQty.trim() !== '' && Number(maxQty) < Number(minQty)) {
+    issues.push(`${label} maximum quantity cannot be less than its minimum quantity.`);
+  }
+  if (minPrice.trim() !== '' && maxPrice.trim() !== '' && Number(maxPrice) < Number(minPrice)) {
+    issues.push(`${label} maximum price cannot be less than its minimum price.`);
+  }
+  if (!form.is_batch && price.trim() !== '') {
+    const value = Number(price);
+    if (
+      (minPrice.trim() !== '' && value < Number(minPrice)) ||
+      (maxPrice.trim() !== '' && value > Number(maxPrice))
+    ) {
+      const min = minPrice.trim() !== '' ? Number(minPrice).toFixed(2) : null;
+      const max = maxPrice.trim() !== '' ? Number(maxPrice).toFixed(2) : null;
+      const range = min && max
+        ? `${min}-${max}`
+        : (min ? `at least ${min}` : max ? `at most ${max}` : 'the configured range');
+      issues.push(`${label} price must be within its allowed price range (${range}); entered ${value.toFixed(2)}.`);
+    }
+  }
+
+  return issues;
+}
+
+function TierPanel({
+  tier,
+  form,
+  onChange,
+}: {
+  tier: PriceTier;
+  form: ItemFormState;
+  onChange: (field: (typeof TIER_FIELDS)[number], value: string) => void;
+}) {
+  const label = tier === 'retail' ? 'Retail' : 'Wholesale';
+  const inputClass =
+    'w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+      <p className="text-sm font-semibold text-slate-950">{label}</p>
+      <p className="mt-0.5 text-xs text-slate-500">
+        Allowed quantity and selling price when a line is sold as {label.toLowerCase()}.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <OperationField label="Min quantity">
+          <input
+            type="number"
+            min="1"
+            step="1"
+            value={form[`${tier}_min_qty`]}
+            onChange={(event) => onChange(`${tier}_min_qty`, event.target.value)}
+            placeholder="No minimum"
+            className={inputClass}
+          />
+        </OperationField>
+        <OperationField label="Max quantity">
+          <input
+            type="number"
+            min="1"
+            step="1"
+            value={form[`${tier}_max_qty`]}
+            onChange={(event) => onChange(`${tier}_max_qty`, event.target.value)}
+            placeholder="No maximum"
+            className={inputClass}
+          />
+        </OperationField>
+        <OperationField label="Min price">
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={form[`${tier}_min_price`]}
+            onChange={(event) => onChange(`${tier}_min_price`, event.target.value)}
+            placeholder="No minimum"
+            className={inputClass}
+          />
+        </OperationField>
+        <OperationField label="Max price">
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={form[`${tier}_max_price`]}
+            onChange={(event) => onChange(`${tier}_max_price`, event.target.value)}
+            placeholder="No maximum"
+            className={inputClass}
+          />
+        </OperationField>
+      </div>
+    </div>
+  );
+}
 
 const QUICK_ADD_CONFIG: Record<
   QuickAddTarget,
@@ -300,6 +450,17 @@ function itemToForm(item: Item): ItemFormState {
       Number(item.standard_sales_price) > 0
         ? String(item.standard_sales_price)
         : '',
+    wholesale_enabled: Boolean(item.wholesale_enabled),
+    standard_wholesale_price:
+      Number(item.standard_wholesale_price) > 0 ? String(item.standard_wholesale_price) : '',
+    retail_min_qty: optionalString(item.retail_min_qty),
+    retail_max_qty: optionalString(item.retail_max_qty),
+    retail_min_price: optionalString(item.retail_min_price),
+    retail_max_price: optionalString(item.retail_max_price),
+    wholesale_min_qty: optionalString(item.wholesale_min_qty),
+    wholesale_max_qty: optionalString(item.wholesale_max_qty),
+    wholesale_min_price: optionalString(item.wholesale_min_price),
+    wholesale_max_price: optionalString(item.wholesale_max_price),
   };
 }
 
@@ -388,7 +549,12 @@ export function ItemFormModal({
       ...(form.has_warranty && !(Number(form.warranty_period) > 0)
         ? ['Enter the customer warranty period, or turn off warranty.']
         : []),
-      ...(form.sales_criteria_enabled &&
+      ...(form.wholesale_enabled && !form.is_batch && !(Number(form.standard_wholesale_price) > 0)
+        ? ['Enter a wholesale price, or turn off wholesale & retail pricing.']
+        : []),
+      ...(form.wholesale_enabled ? [...tierIssues(form, 'retail'), ...tierIssues(form, 'wholesale')] : []),
+      ...(!form.wholesale_enabled &&
+      form.sales_criteria_enabled &&
       form.min_sales_qty.trim() === '' &&
       form.max_sales_qty.trim() === '' &&
       form.min_sales_price.trim() === '' &&
@@ -540,6 +706,17 @@ export function ItemFormModal({
         standard_sales_price: form.is_batch
           ? 0
           : Number(form.standard_sales_price || 0),
+        wholesale_enabled: form.wholesale_enabled,
+        standard_wholesale_price:
+          form.wholesale_enabled && !form.is_batch
+            ? Number(form.standard_wholesale_price || 0)
+            : null,
+        ...Object.fromEntries(
+          TIER_FIELDS.map((field) => [
+            field,
+            form.wholesale_enabled ? optionalNumber(form[field]) : null,
+          ])
+        ),
       };
 
       const response = item
@@ -891,6 +1068,87 @@ export function ItemFormModal({
 
             <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <span
+                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      form.wholesale_enabled ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-500'
+                    }`}
+                  >
+                    <Tags className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-slate-950">Wholesale &amp; retail pricing</p>
+                    <p className="mt-1 text-xs leading-5 text-slate-500">
+                      Sell this item at a retail or wholesale price, picked per line on sales and hire purchase invoices.
+                    </p>
+                  </div>
+                </div>
+                <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((current) => ({
+                        ...current,
+                        wholesale_enabled: false,
+                        standard_wholesale_price: '',
+                        ...Object.fromEntries(TIER_FIELDS.map((field) => [field, ''])),
+                      }))
+                    }
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      !form.wholesale_enabled ? 'bg-slate-950 text-white' : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    Off
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((current) => ({
+                        ...current,
+                        wholesale_enabled: true,
+                        sales_criteria_enabled: false,
+                        min_sales_qty: '',
+                        max_sales_qty: '',
+                        min_sales_price: '',
+                        max_sales_price: '',
+                      }))
+                    }
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      form.wholesale_enabled ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    On
+                  </button>
+                </div>
+              </div>
+
+              {form.wholesale_enabled && (
+                <div className="mt-4 space-y-4">
+                  <p className="text-xs leading-5 text-slate-500">
+                    {form.is_batch
+                      ? 'Retail and wholesale prices are entered per batch at GRN. Leave any range blank for no limit.'
+                      : 'Set the retail and wholesale prices below. Leave any range blank for no limit.'}{' '}
+                    These ranges replace the general sales criteria for this item.
+                  </p>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {(['retail', 'wholesale'] as const).map((tier) => (
+                      <TierPanel
+                        key={tier}
+                        tier={tier}
+                        form={form}
+                        onChange={(field, value) =>
+                          setForm((current) => ({ ...current, [field]: value }))
+                        }
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {!form.wholesale_enabled && (
+            <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-sm font-semibold text-slate-950">
                     Sales quantity and price criteria
@@ -1008,8 +1266,13 @@ export function ItemFormModal({
                 </div>
               )}
             </section>
+            )}
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div
+              className={`grid gap-4 ${
+                form.wholesale_enabled ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
+              }`}
+            >
               <OperationField label="Reorder level">
                 <input
                   type="number"
@@ -1049,7 +1312,10 @@ export function ItemFormModal({
                 />
               </OperationField>
 
-              <OperationField label="Standard sales price" required={!form.is_batch}>
+              <OperationField
+                label={form.wholesale_enabled ? 'Retail price' : 'Standard sales price'}
+                required={!form.is_batch}
+              >
                 <input
                   type="number"
                   min="0"
@@ -1071,6 +1337,31 @@ export function ItemFormModal({
                   required={!form.is_batch}
                 />
               </OperationField>
+
+              {form.wholesale_enabled && (
+                <OperationField label="Wholesale price" required={!form.is_batch}>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    disabled={form.is_batch}
+                    value={form.is_batch ? '' : form.standard_wholesale_price}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        standard_wholesale_price: event.target.value,
+                      }))
+                    }
+                    placeholder={form.is_batch ? 'Batch-driven' : '0.00'}
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 ${
+                      form.is_batch
+                        ? 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400'
+                        : 'border-slate-300 bg-white'
+                    }`}
+                    required={!form.is_batch}
+                  />
+                </OperationField>
+              )}
             </div>
           </div>
 

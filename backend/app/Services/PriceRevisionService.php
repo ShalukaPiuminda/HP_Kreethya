@@ -316,6 +316,16 @@ class PriceRevisionService
             }
         }
 
+        if ($item->wholesale_enabled) {
+            if ($item->retail_min_price !== null && $newSales < (float) $item->retail_min_price) {
+                $errors[] = 'Retail price is below the retail minimum of '.$this->money((float) $item->retail_min_price).'.';
+            }
+
+            if ($item->retail_max_price !== null && $newSales > (float) $item->retail_max_price) {
+                $errors[] = 'Retail price is above the retail maximum of '.$this->money((float) $item->retail_max_price).'.';
+            }
+        }
+
         return [
             'target' => $target,
             'item_batch_id' => $batch?->id,

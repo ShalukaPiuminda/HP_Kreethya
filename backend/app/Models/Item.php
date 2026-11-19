@@ -9,7 +9,7 @@ class Item extends Model
     use \App\Models\Concerns\LogsActivity;
 
     protected $table = 'items';
-    protected $fillable = ['item_code', 'item_description', 'barcode', 'category_id', 'brand_id', 'make_id', 'color_id', 'is_batch', 'default_batch_price_mode', 'is_serialized', 'has_warranty', 'warranty_period', 'warranty_unit', 'supplier_warranty_period', 'supplier_warranty_unit', 'warranty_terms', 'reorder_level', 'sales_criteria_enabled', 'min_sales_qty', 'max_sales_qty', 'min_sales_price', 'max_sales_price', 'standard_purchase_price', 'standard_sales_price', 'BC', 'UID'];
+    protected $fillable = ['item_code', 'item_description', 'barcode', 'category_id', 'brand_id', 'make_id', 'color_id', 'is_batch', 'default_batch_price_mode', 'is_serialized', 'has_warranty', 'warranty_period', 'warranty_unit', 'supplier_warranty_period', 'supplier_warranty_unit', 'warranty_terms', 'reorder_level', 'sales_criteria_enabled', 'min_sales_qty', 'max_sales_qty', 'min_sales_price', 'max_sales_price', 'wholesale_enabled', 'standard_wholesale_price', 'retail_min_qty', 'retail_max_qty', 'retail_min_price', 'retail_max_price', 'wholesale_min_qty', 'wholesale_max_qty', 'wholesale_min_price', 'wholesale_max_price', 'standard_purchase_price', 'standard_sales_price', 'BC', 'UID'];
     public $timestamps = false;
 
     protected $casts = [
@@ -24,6 +24,16 @@ class Item extends Model
         'max_sales_qty' => 'integer',
         'min_sales_price' => 'decimal:2',
         'max_sales_price' => 'decimal:2',
+        'wholesale_enabled' => 'boolean',
+        'standard_wholesale_price' => 'decimal:2',
+        'retail_min_qty' => 'integer',
+        'retail_max_qty' => 'integer',
+        'retail_min_price' => 'decimal:2',
+        'retail_max_price' => 'decimal:2',
+        'wholesale_min_qty' => 'integer',
+        'wholesale_max_qty' => 'integer',
+        'wholesale_min_price' => 'decimal:2',
+        'wholesale_max_price' => 'decimal:2',
         'standard_purchase_price' => 'decimal:2',
         'standard_sales_price' => 'decimal:2',
     ];

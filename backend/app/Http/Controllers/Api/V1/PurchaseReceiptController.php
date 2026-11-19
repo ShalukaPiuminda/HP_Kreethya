@@ -143,6 +143,7 @@ class PurchaseReceiptController extends BaseController
             'items.*.free_qty' => ['nullable', 'integer', 'min:0'],
             'items.*.unit_price' => ['required', 'numeric', 'min:0'],
             'items.*.sales_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.wholesale_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.price_mode' => ['nullable', Rule::in(['batch', 'average', 'last'])],
             'items.*.discount' => ['nullable', 'numeric', 'min:0'],
             'items.*.discount_type' => ['nullable', Rule::in(['amount', 'percent'])],
