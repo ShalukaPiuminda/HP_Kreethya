@@ -52,7 +52,14 @@ class SchemaController extends BranchScopedCrudController
         $chargeType = request('DocumentChargeType', $model?->DocumentChargeType ?? 'percentage');
 
         return [
-            'SchemaType' => [
+            'SchemaType' => $model?->is_custom ? [
+                // The built-in Custom scheme keeps its name; only its default values change.
+                function (string $attribute, mixed $value, \Closure $fail) use ($model): void {
+                    if ($value !== $model->SchemaType) {
+                        $fail('The Custom scheme is built in and cannot be renamed.');
+                    }
+                },
+            ] : [
                 $model ? 'sometimes' : 'required',
                 'string',
                 'max:50',
@@ -215,6 +222,23 @@ class SchemaController extends BranchScopedCrudController
                 $record->documentChargeRanges()->delete();
             }
         });
+    }
+
+    /** Make sure the branch's built-in Custom scheme exists before listing. */
+    public function index(Request $request): JsonResponse
+    {
+        MSchema::ensureCustom($this->branchCode(), auth()->user()?->username);
+
+        return parent::index($request);
+    }
+
+    protected function beforeDelete(Model $model): ?JsonResponse
+    {
+        if ($model->is_custom) {
+            return $this->errorResponse('The Custom scheme is built in and cannot be deleted.', 422);
+        }
+
+        return null;
     }
 
     private function syncRanges(MSchema $schema, array $ranges): void

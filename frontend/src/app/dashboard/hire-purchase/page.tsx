@@ -58,12 +58,18 @@ import {
   type HpAgreement,
   type HpCalculation,
   type HpOptions,
+  type HpSchemeTerms,
   type HpSummary,
   money,
   schemeFlag,
+  schemeOptions,
+  schemeTermsError,
+  schemeTermsFrom,
+  schemeTermsPayload,
   shortDate,
   today,
 } from '@/lib/hp';
+import { CustomSchemeTerms } from '@/components/hp/custom-scheme-terms';
 import { useAuth } from '@/lib/auth-context';
 import { smsNote } from '@/lib/sms';
 import { ChequeEntryFields } from '@/components/cheque-entry-fields';
@@ -642,7 +648,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
           <OperationField label="Opening date" required><input type="date" value={form.invoice_date} onChange={(event) => setForm({ ...form, invoice_date: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
           <OperationField label="Old agreement no."><input value={form.opening_reference_no} onChange={(event) => setForm({ ...form, opening_reference_no: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Legacy/reference number" /></OperationField>
           <OperationField label="Customer" required><SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value })} options={options.customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customerDetail(customer), keywords: customerKeywords(customer) }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-          <OperationField label="Scheme" required><SearchSelect value={form.schema_type} onChange={(value) => setForm({ ...form, schema_type: value })} options={options.schemas.map((schema) => ({ value: schema.SchemaType, label: schema.SchemaType }))} placeholder="Select scheme" searchPlaceholder="Search schemes..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
+          <OperationField label="Scheme" required><SearchSelect value={form.schema_type} onChange={(value) => setForm({ ...form, schema_type: value })} options={schemeOptions(options.schemas, { editable: false, describe: () => undefined })} placeholder="Select scheme" searchPlaceholder="Search schemes..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
           <OperationField label="Primary guarantor"><SearchSelect value={form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_1_code: value })} options={options.guarantors.map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select primary guarantor" emptyOption="No guarantor" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
           <OperationField label="Second guarantor"><SearchSelect value={form.guarantor_2_code} onChange={(value) => setForm({ ...form, guarantor_2_code: value })} options={options.guarantors.filter((g) => g.Code !== form.guarantor_1_code).map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select second guarantor" emptyOption="No second guarantor" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
           <OperationField label="Store" required><SearchSelect value={form.store_id} onChange={(value) => setForm({ ...form, store_id: value })} options={options.stores.map((store) => ({ value: String(store.id), label: store.name }))} placeholder="Select store" searchPlaceholder="Search stores..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
@@ -710,6 +716,8 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const [quickAddForm, setQuickAddForm] = useState<PersonQuickAddForm>(emptyPersonQuickAdd);
   const [quickAddSaving, setQuickAddSaving] = useState(false);
   const [calculation, setCalculation] = useState<HpCalculation | null>(null);
+  // Custom scheme only: this agreement's own terms, loaded from the scheme's defaults.
+  const [schemeTerms, setSchemeTerms] = useState<HpSchemeTerms | null>(null);
   // Until the user edits it, the 1st installment field follows the monthly installment.
   const [firstInstallmentTouched, setFirstInstallmentTouched] = useState(false);
   // The upfront document charge amount the user confirmed as received. If the
@@ -752,9 +760,17 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const selectedSchema = options.schemas.find((schema) => schema.SchemaType === form.schema_type);
   // The live calculation carries the scheme's current settings from the server;
   // the scheme list is the fallback before a calculation is available.
-  const dpRequired = calculation?.down_payment_required ?? schemeFlag(selectedSchema?.DownpaymentRequired, true);
-  const docInCapital = calculation?.document_charge_in_capital ?? schemeFlag(selectedSchema?.IncludeDocumentCharge, true);
-  const collectFirst = calculation?.collect_first_installment ?? schemeFlag(selectedSchema?.CollectFirstInstallment, false);
+  const customTerms = selectedSchema?.is_custom ? schemeTerms : null;
+  const customTermsError = customTerms ? schemeTermsError(customTerms) : null;
+  // Sent with the calculation and the agreement; the server ignores it for other schemes.
+  const schemePayload = useMemo(
+    () => (customTerms && !customTermsError ? schemeTermsPayload(customTerms) : null),
+    [customTerms, customTermsError]
+  );
+  const schemePayloadKey = schemePayload ? JSON.stringify(schemePayload) : '';
+  const dpRequired = calculation?.down_payment_required ?? customTerms?.DownpaymentRequired ?? schemeFlag(selectedSchema?.DownpaymentRequired, true);
+  const docInCapital = calculation?.document_charge_in_capital ?? customTerms?.IncludeDocumentCharge ?? schemeFlag(selectedSchema?.IncludeDocumentCharge, true);
+  const collectFirst = calculation?.collect_first_installment ?? customTerms?.CollectFirstInstallment ?? schemeFlag(selectedSchema?.CollectFirstInstallment, false);
   const downPayment = dpRequired ? Number(form.down_payment || 0) : 0;
   const advanceAmount = dpRequired ? Number(form.advance_amount || 0) : 0;
   const upfrontDocumentCharge = calculation && !docInCapital ? Number(calculation.upfront_document_charge || 0) : 0;
@@ -783,7 +799,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const itemNetAmount = Math.max(0, netAmount - headerDiscountAmount);
 
   useEffect(() => {
-    if (!form.schema_type || itemNetAmount <= 0 || downPayment > itemNetAmount) {
+    if (!form.schema_type || itemNetAmount <= 0 || downPayment > itemNetAmount || customTermsError) {
       const clearTimer = window.setTimeout(() => setCalculation(null), 0);
       return () => window.clearTimeout(clearTimer);
     }
@@ -794,6 +810,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
           net_amount: itemNetAmount,
           down_payment: downPayment,
           transport: Number(form.transport || 0),
+          scheme: schemePayloadKey ? JSON.parse(schemePayloadKey) : null,
         });
         setCalculation(response.data || null);
       } catch {
@@ -801,7 +818,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
       }
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [downPayment, form.schema_type, form.transport, itemNetAmount]);
+  }, [downPayment, form.schema_type, form.transport, itemNetAmount, schemePayloadKey, customTermsError]);
 
   function updateLine(index: number, patch: Partial<LineForm>) {
     setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line));
@@ -869,6 +886,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         guarantor_1_code: form.guarantor_1_code,
         guarantor_2_code: form.guarantor_2_code || null,
         schema_type: form.schema_type,
+        scheme: schemePayload,
         store_id: Number(form.store_id),
         down_payment: downPayment,
         advance_amount: advanceAmount,
@@ -916,6 +934,8 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         ? 'Select the store the stock is issued from.'
         : !form.schema_type
           ? 'Select a hire purchase scheme.'
+          : customTermsError
+            ? customTermsError
           : lines.some((line) => !line.item_code || Number(line.qty || 0) <= 0)
             ? 'Choose an item and quantity on every line.'
             : dpRequired && downPayment <= 0
@@ -1012,6 +1032,9 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                 <SearchSelect value={form.schema_type} onChange={(value) => {
                   const next = options.schemas.find((schema) => schema.SchemaType === value);
                   const nextDpRequired = schemeFlag(next?.DownpaymentRequired, true);
+                  // Custom scheme: start from its saved defaults, editable below.
+                  setSchemeTerms(next?.is_custom ? schemeTermsFrom(next) : null);
+                  setCalculation(null);
                   setFirstInstallmentTouched(false);
                   setForm({
                     ...form,
@@ -1020,7 +1043,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                     down_payment: nextDpRequired ? form.down_payment : '0',
                     advance_amount: nextDpRequired ? form.advance_amount : '0',
                   });
-                }} options={options.schemas.map((schema) => ({ value: schema.SchemaType, label: schema.SchemaType, description: `${schema.NoOfInstallment} months` }))} placeholder="Select scheme" searchPlaceholder="Search schemes..." className={iconInputClass} required />
+                }} options={schemeOptions(options.schemas)} placeholder="Select scheme" searchPlaceholder="Search schemes..." className={iconInputClass} required />
               </IconSlot>
             </Field>
             <Field label="Installment Due Day" required hint="Same day as agreement date" className="xl:col-span-2">
@@ -1030,7 +1053,14 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
             </Field>
           </div>
 
-          {selectedSchema && (
+          {customTerms && (
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/40 px-4 py-3 text-xs text-slate-600">
+              <Layers className="h-4 w-4 shrink-0 text-indigo-600" />
+              Custom scheme: set this agreement&apos;s terms beside the Agreement Summary below, and watch the amounts update as you type.
+            </div>
+          )}
+
+          {selectedSchema && !customTerms && (
             <div className="mt-4 flex flex-wrap gap-2">
               <Badge icon={CalendarClock} tone="indigo">{selectedSchema.NoOfInstallment} installments</Badge>
               <Badge icon={Percent}>Rate {Number(selectedSchema.InstallmentRate)}%</Badge>
@@ -1244,6 +1274,20 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         </FormSection>
 
         <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="min-w-0 space-y-6">
+          {customTerms && (
+            // Beside the Agreement Summary so the effect of each change is visible.
+            <CustomSchemeTerms
+              className="shadow-sm"
+              terms={customTerms}
+              error={customTermsError}
+              onChange={(next) => {
+                setSchemeTerms(next);
+                setFirstInstallmentTouched(false);
+                if (!next.DownpaymentRequired) setForm((current) => ({ ...current, down_payment: '0', advance_amount: '0' }));
+              }}
+            />
+          )}
           <FormSection
             icon={CreditCard}
             title="Payment at Sale"
@@ -1358,6 +1402,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               </div>
             )}
           </FormSection>
+          </div>
 
           <SummaryCard
             icon={Calculator}

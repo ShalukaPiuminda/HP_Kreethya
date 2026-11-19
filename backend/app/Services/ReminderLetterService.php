@@ -366,8 +366,8 @@ class ReminderLetterService
                 $penalty += $this->hpService->calculatePenalty(
                     (float) $instalment->balance_amount,
                     $instalment->instalment_date->toDateString(),
-                    (float) ($schema->PanaltyCharage ?? 0),
-                    (int) ($schema->GracePeriodDays ?? 5)
+                    $agreement->penaltyRate($schema),
+                    $agreement->gracePeriodDays($schema)
                 )['penalty_amount'];
             }
 

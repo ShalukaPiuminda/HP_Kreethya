@@ -1,0 +1,127 @@
+'use client';
+
+import { AlertTriangle, Banknote, CalendarClock, FileText, Percent, SlidersHorizontal, Timer } from 'lucide-react';
+import { Field, IconSlot, iconInputClass } from '@/components/invoice-form-ui';
+import type { HpSchemeTerms } from '@/lib/hp';
+
+/**
+ * Editable terms for the built-in Custom scheme. Starts with the scheme's saved
+ * defaults; changes apply to this agreement only.
+ */
+export function CustomSchemeTerms({
+  terms,
+  onChange,
+  error,
+  className = '',
+}: {
+  terms: HpSchemeTerms;
+  onChange: (terms: HpSchemeTerms) => void;
+  error?: string | null;
+  className?: string;
+}) {
+  const set = <K extends keyof HpSchemeTerms>(key: K, value: HpSchemeTerms[K]) => onChange({ ...terms, [key]: value });
+  const numberInput = (key: keyof HpSchemeTerms, props: { min?: string; max?: string; step?: string } = {}) => (
+    <input
+      type="number"
+      inputMode="decimal"
+      min={props.min ?? '0'}
+      max={props.max}
+      step={props.step ?? '0.01'}
+      value={String(terms[key])}
+      onChange={(event) => set(key, event.target.value as never)}
+      className={`${iconInputClass} tabular-nums`}
+    />
+  );
+
+  return (
+    <div className={`rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 ${className}`}>
+      <div className="mb-3 flex items-start gap-2">
+        <SlidersHorizontal className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-slate-900">Custom terms for this agreement</p>
+          <p className="text-xs text-slate-500">Loaded from the Custom scheme defaults. Changes apply to this agreement only; the summary updates as you type.</p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Field label="Installments" required>
+          <IconSlot icon={CalendarClock}>{numberInput('NoOfInstallment', { min: '1', max: '120', step: '1' })}</IconSlot>
+        </Field>
+        <Field label="Interest rate %" required>
+          <IconSlot icon={Percent}>{numberInput('InstallmentRate', { max: '100' })}</IconSlot>
+        </Field>
+        <Field label="Penalty %">
+          <IconSlot icon={AlertTriangle}>{numberInput('PanaltyCharage', { max: '100' })}</IconSlot>
+        </Field>
+        <Field label="Grace period (days)">
+          <IconSlot icon={Timer}>{numberInput('GracePeriodDays', { step: '1' })}</IconSlot>
+        </Field>
+
+        <Field label="Down payment %">
+          <IconSlot icon={Banknote}>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              value={terms.DownpaymentPrecentage}
+              disabled={!terms.DownpaymentRequired}
+              onChange={(event) => set('DownpaymentPrecentage', event.target.value)}
+              className={`${iconInputClass} tabular-nums`}
+            />
+          </IconSlot>
+        </Field>
+        <Field label="Document charge type">
+          <div className="grid h-11 grid-cols-2 rounded-xl border border-slate-300 bg-white p-1 text-xs font-semibold">
+            {(['percentage', 'fixed'] as const).map((type) => (
+              <button
+                key={type}
+                type="button"
+                aria-pressed={terms.DocumentChargeType === type}
+                onClick={() => set('DocumentChargeType', type)}
+                className={`rounded-lg transition ${terms.DocumentChargeType === type ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+              >
+                {type === 'percentage' ? 'Percentage' : 'Fixed amount'}
+              </button>
+            ))}
+          </div>
+        </Field>
+        <Field label={terms.DocumentChargeType === 'fixed' ? 'Document charge (LKR)' : 'Document charge %'}>
+          <IconSlot icon={FileText}>
+            {terms.DocumentChargeType === 'fixed'
+              ? numberInput('DocumentChargeAmount')
+              : numberInput('DocumentCharagePrecentage', { max: '100' })}
+          </IconSlot>
+        </Field>
+      </div>
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-3">
+        <Switch label="Down payment required" checked={terms.DownpaymentRequired} onChange={(value) => set('DownpaymentRequired', value)} />
+        <Switch label="Document charge in installments" hint="Off: collected upfront" checked={terms.IncludeDocumentCharge} onChange={(value) => set('IncludeDocumentCharge', value)} />
+        <Switch label="Collect 1st installment at sale" checked={terms.CollectFirstInstallment} onChange={(value) => set('CollectFirstInstallment', value)} />
+      </div>
+
+      {error && <p className="mt-3 text-xs font-semibold text-rose-600">{error}</p>}
+    </div>
+  );
+}
+
+function Switch({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left"
+    >
+      <span className="min-w-0">
+        <span className="block text-xs font-semibold text-slate-800">{label}</span>
+        {hint && <span className="block text-[11px] text-slate-500">{hint}</span>}
+      </span>
+      <span className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${checked ? 'bg-indigo-600' : 'bg-slate-300'}`}>
+        <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
+      </span>
+    </button>
+  );
+}

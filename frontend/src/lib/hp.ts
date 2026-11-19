@@ -47,11 +47,105 @@ export interface HpSchema {
   DownpaymentRequired?: boolean | number;
   /** ON: the 1st installment is collected when the HP sale is posted. */
   CollectFirstInstallment?: boolean | number;
+  /** The built-in Custom scheme: its values are defaults the HP form can change per agreement. */
+  is_custom?: boolean | number;
 }
 
 /** Scheme flags arrive as booleans (or 0/1); a missing flag keeps the default. */
 export function schemeFlag(value: boolean | number | undefined, fallback: boolean) {
   return value === undefined || value === null ? fallback : Boolean(Number(value));
+}
+
+/** Name shown for a scheme: the built-in Custom scheme is always "Custom". */
+export function schemeLabel(schema: Pick<HpSchema, 'SchemaType' | 'is_custom'>) {
+  return schema.is_custom ? 'Custom' : schema.SchemaType;
+}
+
+/** Scheme dropdown options: the built-in Custom scheme first and highlighted. */
+export function schemeOptions(
+  schemas: HpSchema[],
+  { editable = true, describe = (schema: HpSchema) => `${schema.NoOfInstallment} months` }: { editable?: boolean; describe?: (schema: HpSchema) => string | undefined } = {}
+) {
+  return [...schemas]
+    .sort((a, b) => Number(Boolean(b.is_custom)) - Number(Boolean(a.is_custom)))
+    .map((schema) => ({
+      value: schema.SchemaType,
+      label: schemeLabel(schema),
+      description: schema.is_custom
+        ? (editable ? 'Enter your own terms for this agreement' : 'Uses the Custom scheme defaults')
+        : describe(schema),
+      highlight: Boolean(schema.is_custom),
+      tag: schema.is_custom ? (editable ? 'Editable' : 'Built-in') : undefined,
+    }));
+}
+
+/** The agreement's own terms when the Custom scheme is used (sent as `scheme`). */
+export interface HpSchemeTerms {
+  NoOfInstallment: string;
+  InstallmentRate: string;
+  DownpaymentRequired: boolean;
+  DownpaymentPrecentage: string;
+  DocumentChargeType: 'percentage' | 'fixed';
+  DocumentCharagePrecentage: string;
+  DocumentChargeAmount: string;
+  IncludeDocumentCharge: boolean;
+  CollectFirstInstallment: boolean;
+  PanaltyCharage: string;
+  GracePeriodDays: string;
+}
+
+/** Load a scheme's saved values as the starting terms (ranges start as 0%). */
+export function schemeTermsFrom(schema: HpSchema): HpSchemeTerms {
+  const isRange = schema.DocumentChargeType === 'range';
+  return {
+    NoOfInstallment: String(schema.NoOfInstallment ?? 1),
+    InstallmentRate: String(Number(schema.InstallmentRate ?? 0)),
+    DownpaymentRequired: schemeFlag(schema.DownpaymentRequired, true),
+    DownpaymentPrecentage: String(Number(schema.DownpaymentPrecentage ?? 0)),
+    DocumentChargeType: schema.DocumentChargeType === 'fixed' ? 'fixed' : 'percentage',
+    DocumentCharagePrecentage: isRange ? '0' : String(Number(schema.DocumentCharagePrecentage ?? 0)),
+    DocumentChargeAmount: String(Number(schema.DocumentChargeAmount ?? 0)),
+    IncludeDocumentCharge: schemeFlag(schema.IncludeDocumentCharge, true),
+    CollectFirstInstallment: schemeFlag(schema.CollectFirstInstallment, false),
+    PanaltyCharage: String(Number(schema.PanaltyCharage ?? 0)),
+    GracePeriodDays: String(schema.GracePeriodDays ?? 5),
+  };
+}
+
+/** Terms as the API expects them (numbers, not input strings). */
+export function schemeTermsPayload(terms: HpSchemeTerms) {
+  return {
+    NoOfInstallment: Math.max(1, Math.floor(Number(terms.NoOfInstallment || 1))),
+    InstallmentRate: Number(terms.InstallmentRate || 0),
+    DownpaymentRequired: terms.DownpaymentRequired,
+    DownpaymentPrecentage: Number(terms.DownpaymentPrecentage || 0),
+    DocumentChargeType: terms.DocumentChargeType,
+    DocumentCharagePrecentage: Number(terms.DocumentCharagePrecentage || 0),
+    DocumentChargeAmount: Number(terms.DocumentChargeAmount || 0),
+    IncludeDocumentCharge: terms.IncludeDocumentCharge,
+    CollectFirstInstallment: terms.CollectFirstInstallment,
+    PanaltyCharage: Number(terms.PanaltyCharage || 0),
+    GracePeriodDays: Math.max(0, Math.floor(Number(terms.GracePeriodDays || 0))),
+  };
+}
+
+/** A problem with the entered terms, or null when they can be sent. */
+export function schemeTermsError(terms: HpSchemeTerms): string | null {
+  const installments = Number(terms.NoOfInstallment);
+  if (!Number.isInteger(installments) || installments < 1 || installments > 120) return 'Number of installments must be a whole number from 1 to 120.';
+  for (const [label, value] of [
+    ['Interest rate', terms.InstallmentRate],
+    ['Down payment %', terms.DownpaymentPrecentage],
+    ['Document charge %', terms.DocumentCharagePrecentage],
+    ['Penalty %', terms.PanaltyCharage],
+  ] as const) {
+    const number = Number(value || 0);
+    if (!Number.isFinite(number) || number < 0 || number > 100) return `${label} must be between 0 and 100.`;
+  }
+  if (Number(terms.DocumentChargeAmount || 0) < 0) return 'Document charge cannot be negative.';
+  const grace = Number(terms.GracePeriodDays || 0);
+  if (!Number.isInteger(grace) || grace < 0) return 'Grace period must be 0 or more whole days.';
+  return null;
 }
 
 export interface HpBankAccount {

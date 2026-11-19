@@ -34,6 +34,8 @@ interface SchemeRecord extends CrudRecord {
   IncludeDocumentCharge: boolean | number;
   DownpaymentRequired: boolean | number;
   CollectFirstInstallment: boolean | number;
+  /** Built-in Custom scheme: cannot be deleted or renamed; its values load into the HP form. */
+  is_custom?: boolean | number;
 }
 
 const isOn = (value: unknown) =>
@@ -66,6 +68,7 @@ export default function SchemasPage() {
         CollectFirstInstallment: '0',
       }}
       searchKeys={['SchemaType']}
+      canDeleteRecord={(record) => !isOn(record.is_custom)}
       transformRecords={(records) =>
         records.map((record) => ({
           ...record,
@@ -204,10 +207,15 @@ export default function SchemasPage() {
           render: (record) => (
             <div>
               <span className="font-semibold text-slate-900">
-                {record.SchemaType}
+                {isOn(record.is_custom) ? 'Custom' : record.SchemaType}
               </span>
+              {isOn(record.is_custom) && (
+                <span className="ml-2 inline-flex items-center rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-100">
+                  Built-in · editable in HP form
+                </span>
+              )}
               <div className="text-xs text-slate-500">
-                {record.NoOfInstallment} months @ {record.InstallmentRate}% interest
+                {isOn(record.is_custom) ? 'Defaults: ' : ''}{record.NoOfInstallment} months @ {record.InstallmentRate}% interest
               </div>
             </div>
           ),
@@ -326,6 +334,7 @@ function SchemeCustomForm({
   const toggle = (key: string) =>
     setValues((prev) => ({ ...prev, [key]: isOn(prev[key]) ? '0' : '1' }));
 
+  const isCustom = isOn(editingRecord?.is_custom);
   const dpRequired = isOn(values.DownpaymentRequired);
   const docInCapital = isOn(values.IncludeDocumentCharge);
   const collectFirst = isOn(values.CollectFirstInstallment);
@@ -372,10 +381,16 @@ function SchemeCustomForm({
                   type="text"
                   required
                   placeholder="e.g. 12 Month Standard Scheme"
-                  value={values.SchemaType}
+                  value={isCustom ? 'Custom' : values.SchemaType}
+                  disabled={isCustom}
                   onChange={(e) => update('SchemaType', e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                 />
+                {isCustom && (
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    Built-in scheme. These values are the defaults loaded into the HP form when Custom is selected, and can be changed there for each agreement.
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3.5">

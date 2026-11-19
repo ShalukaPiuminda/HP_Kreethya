@@ -27,6 +27,7 @@ class HPController extends BaseController
             'net_amount' => ['required', 'numeric', 'min:0.01'],
             'down_payment' => ['nullable', 'numeric', 'min:0'],
             'transport' => ['nullable', 'numeric', 'min:0'],
+            ...$this->schemeOverrideRules(),
         ]);
 
         return $this->successResponse(
@@ -99,8 +100,8 @@ class HPController extends BaseController
         $penalty = $this->hpService->calculatePenalty(
             (float) $instalment->balance_amount,
             $instalment->instalment_date->format('Y-m-d'),
-            (float) $instalment->sum->schema->PanaltyCharage,
-            (int) $instalment->sum->schema->GracePeriodDays,
+            $instalment->sum->penaltyRate(),
+            $instalment->sum->gracePeriodDays(),
             $request->query('as_of')
         );
 
@@ -170,7 +171,7 @@ class HPController extends BaseController
         $direction = $filters['direction'] ?? 'asc';
         $installments = $query
             ->with([
-                'sum:id,invoice_no,agreement_no,customer_name,customer_nic,customer_phone,schema_type,status',
+                'sum:id,invoice_no,agreement_no,customer_name,customer_nic,customer_phone,schema_type,status,penalty_rate,grace_period_days',
                 'sum.schema:id,SchemaType,PanaltyCharage,GracePeriodDays',
             ])
             ->orderBy($sort, $direction)
@@ -179,14 +180,15 @@ class HPController extends BaseController
 
         $installments->getCollection()->each(function (TInstalment $instalment) use ($today, $unpaid) {
             $isOverdue = in_array($instalment->status, $unpaid, true) && $instalment->instalment_date->lt($today);
-            $schema = $instalment->sum?->schema;
+            $agreement = $instalment->sum;
+            $schema = $agreement?->schema;
             $instalment->setAttribute('days_overdue', $isOverdue ? (int) $instalment->instalment_date->diffInDays($today) : 0);
             $instalment->setAttribute('estimated_penalty', $isOverdue && $schema
                 ? $this->hpService->calculatePenalty(
                     (float) $instalment->balance_amount,
                     $instalment->instalment_date->format('Y-m-d'),
-                    (float) $schema->PanaltyCharage,
-                    (int) $schema->GracePeriodDays,
+                    $agreement->penaltyRate($schema),
+                    $agreement->gracePeriodDays($schema),
                     $today->format('Y-m-d')
                 )['penalty_amount']
                 : 0.0);
@@ -271,7 +273,7 @@ class HPController extends BaseController
         $agreements = $base
             ->select([
                 'hp.id', 'hp.invoice_no', 'hp.agreement_no', 'hp.customer_name', 'hp.customer_nic',
-                'hp.customer_phone', 'hp.schema_type', 'hp.status',
+                'hp.customer_phone', 'hp.schema_type', 'hp.status', 'hp.penalty_rate', 'hp.grace_period_days',
                 'st.instalment_count', 'st.paid_count', 'st.outstanding_total',
                 'st.arrears_amount', 'st.arrears_count', 'st.next_due_date',
             ])
@@ -290,7 +292,7 @@ class HPController extends BaseController
         $rows = $agreements->getCollection()->map(function (THirePurchaseSum $agreement) use ($unpaidByAgreement, $today) {
             $unpaid = $unpaidByAgreement->get($agreement->invoice_no, collect());
             $next = $unpaid->sortBy(fn (TInstalment $row) => $row->instalment_date->format('Y-m-d').sprintf('%05d', $row->instalment_no))->first();
-            $penalty = $unpaid->sum(fn (TInstalment $row) => $this->estimatePenalty($row, $agreement->schema, $today));
+            $penalty = $unpaid->sum(fn (TInstalment $row) => $this->estimatePenalty($row, $agreement, $today));
             $arrears = round((float) $agreement->arrears_amount, 2);
 
             return [
@@ -350,7 +352,7 @@ class HPController extends BaseController
         $agreement->instalments->each(function (TInstalment $row) use ($agreement, $today, $unpaid) {
             $isOverdue = in_array($row->status, $unpaid, true) && $row->instalment_date->lt($today);
             $row->setAttribute('days_overdue', $isOverdue ? (int) $row->instalment_date->diffInDays($today) : 0);
-            $row->setAttribute('estimated_penalty', $this->estimatePenalty($row, $agreement->schema, $today));
+            $row->setAttribute('estimated_penalty', $this->estimatePenalty($row, $agreement, $today));
         });
 
         $schedule = $agreement->instalments;
@@ -413,17 +415,18 @@ class HPController extends BaseController
         };
     }
 
-    private function estimatePenalty(TInstalment $row, $schema, $today): float
+    private function estimatePenalty(TInstalment $row, THirePurchaseSum $agreement, $today): float
     {
-        if (! $schema || ! in_array($row->status, self::UNPAID_STATUSES, true) || ! $row->instalment_date->lt($today)) {
+        $schema = $agreement->schema;
+        if ((! $schema && $agreement->penalty_rate === null) || ! in_array($row->status, self::UNPAID_STATUSES, true) || ! $row->instalment_date->lt($today)) {
             return 0.0;
         }
 
         return (float) $this->hpService->calculatePenalty(
             (float) $row->balance_amount,
             $row->instalment_date->format('Y-m-d'),
-            (float) $schema->PanaltyCharage,
-            (int) $schema->GracePeriodDays,
+            $agreement->penaltyRate($schema),
+            $agreement->gracePeriodDays($schema),
             $today->format('Y-m-d')
         )['penalty_amount'];
     }
@@ -579,7 +582,30 @@ class HPController extends BaseController
             'cheque.cheque_no' => ['nullable', 'string', 'max:50'],
             'cheque.account_no' => ['nullable', 'string', 'max:50'],
             'cheque.due_date' => ['nullable', 'date'],
+            ...$this->schemeOverrideRules(),
         ]);
+    }
+
+    /**
+     * The agreement's own terms, sent by the HP form when the Custom scheme is
+     * selected. Ignored for any other scheme (see MSchema::withOverrides).
+     */
+    private function schemeOverrideRules(): array
+    {
+        return [
+            'scheme' => ['nullable', 'array'],
+            'scheme.DownpaymentPrecentage' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'scheme.InstallmentRate' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'scheme.NoOfInstallment' => ['sometimes', 'integer', 'min:1', 'max:120'],
+            'scheme.DocumentChargeType' => ['sometimes', Rule::in(['percentage', 'fixed'])],
+            'scheme.DocumentCharagePrecentage' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'scheme.DocumentChargeAmount' => ['sometimes', 'numeric', 'min:0'],
+            'scheme.PanaltyCharage' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'scheme.GracePeriodDays' => ['sometimes', 'integer', 'min:0'],
+            'scheme.IncludeDocumentCharge' => ['sometimes', 'boolean'],
+            'scheme.DownpaymentRequired' => ['sometimes', 'boolean'],
+            'scheme.CollectFirstInstallment' => ['sometimes', 'boolean'],
+        ];
     }
 
     private function validateOpeningAgreement(Request $request): array

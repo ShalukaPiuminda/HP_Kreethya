@@ -44,7 +44,84 @@ class MSchema extends Model
         'IncludeDocumentCharge' => 'boolean',
         'DownpaymentRequired' => 'boolean',
         'CollectFirstInstallment' => 'boolean',
+        'is_custom' => 'boolean',
     ];
+
+    /** Fields the HP form may change for one agreement when the Custom scheme is used. */
+    public const CUSTOM_OVERRIDABLE = [
+        'DownpaymentPrecentage',
+        'InstallmentRate',
+        'NoOfInstallment',
+        'DocumentChargeType',
+        'DocumentCharagePrecentage',
+        'DocumentChargeAmount',
+        'PanaltyCharage',
+        'GracePeriodDays',
+        'IncludeDocumentCharge',
+        'DownpaymentRequired',
+        'CollectFirstInstallment',
+    ];
+
+    /**
+     * The built-in Custom scheme of a branch, created on first use. Scheme
+     * names are unique across branches, so branches other than HQ get a suffix;
+     * the UI always shows it as "Custom".
+     */
+    public static function ensureCustom(string $branchCode, ?string $uid = null): self
+    {
+        $existing = static::query()->where('BC', $branchCode)->where('is_custom', true)->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        $name = $branchCode === 'HQ' ? 'CUSTOM' : 'CUSTOM-'.$branchCode;
+        if (static::query()->where('SchemaType', $name)->exists()) {
+            $name = mb_substr('CUSTOM-'.$branchCode.'-'.substr(md5($branchCode), 0, 4), 0, 50);
+        }
+
+        $schema = new static([
+            'SchemaType' => $name,
+            'DownpaymentPrecentage' => 0,
+            'InstallmentRate' => 0,
+            'NoOfInstallment' => 12,
+            'DocumentChargeType' => 'percentage',
+            'DocumentCharagePrecentage' => 0,
+            'DocumentChargeAmount' => 0,
+            'PanaltyCharage' => 0,
+            'GracePeriodDays' => 5,
+            'IncludeDocumentCharge' => true,
+            'DownpaymentRequired' => false,
+            'CollectFirstInstallment' => false,
+            'BC' => $branchCode,
+            'UID' => $uid ?? 'system',
+        ]);
+        $schema->is_custom = true;
+        $schema->save();
+
+        return $schema;
+    }
+
+    /**
+     * For the Custom scheme: an unsaved copy with the agreement's own terms
+     * applied. Any other scheme is returned unchanged (overrides ignored).
+     */
+    public function withOverrides(?array $overrides): self
+    {
+        if (! $this->is_custom || ! $overrides) {
+            return $this;
+        }
+
+        $copy = $this->replicate();
+        $copy->id = $this->id;
+        $copy->fill(array_intersect_key($overrides, array_flip(self::CUSTOM_OVERRIDABLE)));
+        // Ranges are not offered per agreement.
+        if ($copy->DocumentChargeType === 'range') {
+            $copy->DocumentChargeType = 'percentage';
+        }
+        $copy->setRelation('documentChargeRanges', $this->documentChargeRanges()->get());
+
+        return $copy;
+    }
 
     public function documentChargeRanges(): HasMany
     {

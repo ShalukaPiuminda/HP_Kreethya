@@ -128,6 +128,8 @@ interface CrudWorkspaceProps<TRecord extends CrudRecord> {
   renderConfirmation?: (payload: Record<string, unknown>, message: string) => React.ReactNode;
   renderFormExtra?: (values: Record<string, string>, onChange: (values: Record<string, string>) => void) => React.ReactNode;
   formWidth?: string;
+  /** Per-row check for the Delete button (e.g. built-in records). Defaults to allowed. */
+  canDeleteRecord?: (record: TRecord) => boolean;
   renderCustomForm?: (props: {
     values: Record<string, string>;
     setValues: React.Dispatch<React.SetStateAction<Record<string, string>>>;
@@ -161,6 +163,7 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
   renderConfirmation,
   renderFormExtra,
   formWidth = 'max-w-2xl',
+  canDeleteRecord,
   renderCustomForm,
 }: CrudWorkspaceProps<TRecord>) {
   const { hasPermission } = useAuth();
@@ -495,7 +498,7 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
                               <Pencil className="h-4 w-4" />
                             </button>
                           )}
-                          {canDelete && (
+                          {canDelete && (canDeleteRecord?.(record) ?? true) && (
                             <button
                               type="button"
                               onClick={() => handleDelete(record)}

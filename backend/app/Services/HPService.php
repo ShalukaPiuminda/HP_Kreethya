@@ -43,7 +43,9 @@ class HPService
             ->with('documentChargeRanges')
             ->where('SchemaType', $data['schema_type'])
             ->where('BC', $branchCode)
-            ->firstOrFail();
+            ->firstOrFail()
+            // Custom scheme: the agreement's own terms from the HP form.
+            ->withOverrides($data['scheme'] ?? null);
 
         $netAmount = round((float) $data['net_amount'], 2);
         $downPaymentRequired = (bool) ($schema->DownpaymentRequired ?? true);
@@ -171,6 +173,7 @@ class HPService
                 'net_amount' => $netAmount,
                 'down_payment' => $data['down_payment'] ?? 0,
                 'transport' => $data['transport'] ?? 0,
+                'scheme' => $data['scheme'] ?? null,
             ], $user->BC);
             $downPayment = (float) $calc['down_payment'];
             if ($calc['down_payment_required'] && $downPayment <= 0) {
@@ -266,6 +269,9 @@ class HPService
                 'is_cash_converted' => false,
                 'document_charge_in_capital' => $calc['document_charge_in_capital'],
                 'first_installment_collected' => $firstInstallment,
+                // Kept on the agreement so later scheme edits do not change its penalties.
+                'penalty_rate' => $calc['penalty_rate'],
+                'grace_period_days' => $calc['grace_period_days'],
                 'status' => 'active',
                 'BC' => $user->BC,
                 'UID' => $user->username,
@@ -721,8 +727,8 @@ class HPService
                 : $this->calculatePenalty(
                     (float) $target->balance_amount,
                     $target->instalment_date->format('Y-m-d'),
-                    (float) $agreement->schema->PanaltyCharage,
-                    (int) $agreement->schema->GracePeriodDays,
+                    $agreement->penaltyRate(),
+                    $agreement->gracePeriodDays(),
                     $data['payment_date']
                 );
 
@@ -1150,6 +1156,8 @@ class HPService
 
     public function options(User $user): array
     {
+        MSchema::ensureCustom($user->BC, $user->username);
+
         return [
             'customers' => Customer::query()->where('BC', $user->BC)->orderBy('name')->get(),
             'guarantors' => MGuarantor::query()->where('BC', $user->BC)->orderBy('name')->get(),
