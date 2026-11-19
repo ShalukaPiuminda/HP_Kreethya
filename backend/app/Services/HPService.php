@@ -1222,7 +1222,14 @@ class HPService
                 $unitPrice = round((float) ($line['unit_price'] ?? $this->pricingService->standardPrice($item, $priceType)), 2);
             }
 
-            $this->pricingService->assertTierRules($item, $priceType, $qty, $unitPrice, $index);
+            $this->pricingService->assertTierRules(
+                $item,
+                $priceType,
+                $qty,
+                $unitPrice,
+                $index,
+                $item->is_batch ? $batch ?? null : null
+            );
 
             if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
                 if ($item->min_sales_price !== null && $unitPrice < (float) $item->min_sales_price) {

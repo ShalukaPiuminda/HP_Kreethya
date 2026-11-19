@@ -248,6 +248,54 @@ class PurchaseService
                     }
                 }
 
+                if ($item->is_batch && $item->wholesale_enabled) {
+                    $tierFields = [
+                        'retail_min_qty', 'retail_max_qty', 'retail_min_price', 'retail_max_price',
+                        'wholesale_min_qty', 'wholesale_max_qty', 'wholesale_min_price', 'wholesale_max_price',
+                    ];
+                    $batchRanges = [];
+                    foreach ($tierFields as $field) {
+                        $batchRanges[$field] = array_key_exists($field, $line) ? $line[$field] : null;
+                    }
+                    if ($batchRanges['retail_min_price'] === null || $batchRanges['retail_min_price'] === '') {
+                        $batchRanges['retail_min_price'] = $salesPrice;
+                    }
+                    if ($batchRanges['wholesale_min_price'] === null || $batchRanges['wholesale_min_price'] === '') {
+                        $batchRanges['wholesale_min_price'] = $wholesalePrice;
+                    }
+                    $rangeValues = [
+                        'retail' => ['min_qty' => $batchRanges['retail_min_qty'], 'max_qty' => $batchRanges['retail_max_qty'], 'min_price' => $batchRanges['retail_min_price'], 'max_price' => $batchRanges['retail_max_price'], 'price' => $salesPrice, 'field' => 'sales_price'],
+                        'wholesale' => ['min_qty' => $batchRanges['wholesale_min_qty'], 'max_qty' => $batchRanges['wholesale_max_qty'], 'min_price' => $batchRanges['wholesale_min_price'], 'max_price' => $batchRanges['wholesale_max_price'], 'price' => $wholesalePrice, 'field' => 'wholesale_price'],
+                    ];
+
+                    foreach ($rangeValues as $tier => $range) {
+                        if ($range['min_qty'] !== null && $range['max_qty'] !== null && (int) $range['max_qty'] < (int) $range['min_qty']) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.{$range['field']}" => ucfirst($tier).' maximum quantity cannot be less than its minimum quantity.',
+                            ]);
+                        }
+                        if ($range['min_price'] !== null && $range['max_price'] !== null && (float) $range['max_price'] < (float) $range['min_price']) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.{$range['field']}" => ucfirst($tier).' maximum price cannot be less than its minimum price.',
+                            ]);
+                        }
+                        if ($range['min_price'] !== null && (float) $range['price'] < (float) $range['min_price']) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.{$range['field']}" => ucfirst($tier).' price is below the allowed minimum.',
+                            ]);
+                        }
+                        if ($range['max_price'] !== null && (float) $range['price'] > (float) $range['max_price']) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.{$range['field']}" => ucfirst($tier).' price is above the allowed maximum.',
+                            ]);
+                        }
+                    }
+
+                    $preparedBatchRanges = $batchRanges;
+                } else {
+                    $preparedBatchRanges = null;
+                }
+
                 $preparedLines[] = [
                     'index' => $index,
                     'item' => $item,
@@ -266,6 +314,7 @@ class PurchaseService
                     'serial_numbers' => $item->is_serialized && ! empty($line['auto_serial'])
                         ? $this->serialNumberService->generate($item->item_code, $user->BC, $receivedQty)
                         : ($line['serial_numbers'] ?? []),
+                    'batch_ranges' => $preparedBatchRanges,
                 ];
                 $grossAmount += $lineGross;
             }
@@ -361,7 +410,8 @@ class PurchaseService
                         $user->BC,
                         $user->username,
                         $line['serial_numbers'],
-                        $line['wholesale_price']
+                        $line['wholesale_price'],
+                        $line['batch_ranges']
                     );
                 } catch (\InvalidArgumentException|\RuntimeException $exception) {
                     throw ValidationException::withMessages([

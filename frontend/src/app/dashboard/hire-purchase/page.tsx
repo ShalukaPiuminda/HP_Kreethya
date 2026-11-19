@@ -1187,7 +1187,8 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                         item={item}
                         value={line.price_type}
                         onChange={(value) => updateLine(index, { price_type: value, unit_price: '' })}
-                        issue={tierIssue(item, line.price_type, Number(line.qty || 0), price)}
+                        issue={tierIssue(item, line.price_type, Number(line.qty || 0), price, batch)}
+                        batch={batch}
                       />
                       {stockKnown && (
                         <Badge icon={Boxes} tone={available > 0 ? 'emerald' : 'rose'}>

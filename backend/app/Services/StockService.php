@@ -38,9 +38,10 @@ class StockService
         string $BC,
         string $UID,
         ?array $serialNumbers = null,
-        ?float $wholesalePrice = null
+        ?float $wholesalePrice = null,
+        ?array $batchRanges = null
     ): void {
-        DB::transaction(function () use ($transNo, $transCode, $itemCode, $batchNo, $storeId, $qty, $purchasePrice, $salesPrice, $BC, $UID, $serialNumbers, $wholesalePrice) {
+        DB::transaction(function () use ($transNo, $transCode, $itemCode, $batchNo, $storeId, $qty, $purchasePrice, $salesPrice, $BC, $UID, $serialNumbers, $wholesalePrice, $batchRanges) {
             $item = $this->findBranchItem($itemCode, $BC);
             $this->findBranchStore($storeId, $BC);
             $this->validateTrackingRequirements($item, $batchNo, $qty, $serialNumbers);
@@ -81,6 +82,9 @@ class StockService
                     $batch->sales_price = $salesPrice;
                     if ($wholesalePrice !== null || $isNewBatch) {
                         $batch->wholesale_price = $wholesalePrice;
+                    }
+                    foreach (($batchRanges ?? []) as $field => $value) {
+                        $batch->setAttribute($field, $value);
                     }
                 }
                 $batch->qty_in_hand = (int) $batch->qty_in_hand + $qty;
@@ -286,6 +290,14 @@ class StockService
                         'purchase_price' => (float) $batch->purchase_price,
                         'sales_price' => (float) $batch->sales_price,
                         'wholesale_price' => $batch->wholesale_price !== null ? (float) $batch->wholesale_price : null,
+                        'retail_min_qty' => $batch->retail_min_qty,
+                        'retail_max_qty' => $batch->retail_max_qty,
+                        'retail_min_price' => $batch->retail_min_price !== null ? (float) $batch->retail_min_price : null,
+                        'retail_max_price' => $batch->retail_max_price !== null ? (float) $batch->retail_max_price : null,
+                        'wholesale_min_qty' => $batch->wholesale_min_qty,
+                        'wholesale_max_qty' => $batch->wholesale_max_qty,
+                        'wholesale_min_price' => $batch->wholesale_min_price !== null ? (float) $batch->wholesale_min_price : null,
+                        'wholesale_max_price' => $batch->wholesale_max_price !== null ? (float) $batch->wholesale_max_price : null,
                         'qty_in_hand' => (int) $batch->qty_in_hand,
                         'stock_value' => round((float) $batch->purchase_price * (int) $batch->qty_in_hand, 2),
                     ];

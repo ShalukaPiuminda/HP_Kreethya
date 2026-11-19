@@ -143,6 +143,7 @@ class SalesService
                     }
 
                     $priceMode = $item->default_batch_price_mode ?: 'batch';
+                    $rangeBatch = $batch;
 
                     if ($priceMode === 'average') {
                         $availableBatches = ItemBatch::query()
@@ -160,6 +161,7 @@ class SalesService
                                 2
                             )
                             : round($this->pricingService->batchPrice($batch, $priceType), 2);
+                        $rangeBatch = $availableBatches->sortByDesc('id')->first() ?? $batch;
                     } elseif ($priceMode === 'last') {
                         $latestBatch = ItemBatch::query()
                             ->where('item_code', $item->item_code)
@@ -171,6 +173,7 @@ class SalesService
                             ->first();
 
                         $unitPrice = round($this->pricingService->batchPrice($latestBatch ?? $batch, $priceType), 2);
+                        $rangeBatch = $latestBatch ?? $batch;
                     } else {
                         $unitPrice = round($this->pricingService->batchPrice($batch, $priceType), 2);
                     }
@@ -181,7 +184,14 @@ class SalesService
                     );
                 }
 
-                $this->pricingService->assertTierRules($item, $priceType, $qty, $unitPrice, $index);
+                $this->pricingService->assertTierRules(
+                    $item,
+                    $priceType,
+                    $qty,
+                    $unitPrice,
+                    $index,
+                    $item->is_batch ? $rangeBatch ?? $batch ?? null : null
+                );
 
                 if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
                     if ($item->min_sales_price !== null && $unitPrice < (float) $item->min_sales_price) {

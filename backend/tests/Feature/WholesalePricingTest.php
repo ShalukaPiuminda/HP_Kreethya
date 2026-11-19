@@ -71,6 +71,10 @@ class WholesalePricingTest extends TestCase
             'purchase_price' => 70,
             'sales_price' => 100,
             'wholesale_price' => 85,
+            'retail_max_qty' => 9,
+            'wholesale_min_qty' => 10,
+            'wholesale_min_price' => 80,
+            'wholesale_max_price' => 90,
             'qty_in_hand' => 50,
             'BC' => 'HQ',
             'UID' => 'admin',
@@ -220,7 +224,17 @@ class WholesalePricingTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors('items.0.wholesale_price');
 
-        $this->postJson('/api/v1/purchase-receipts', $payload(['wholesale_price' => 82]))
+        $this->postJson('/api/v1/purchase-receipts', $payload([
+            'wholesale_price' => 82,
+            'retail_min_qty' => 1,
+            'retail_max_qty' => 9,
+            'retail_min_price' => 90,
+            'retail_max_price' => 110,
+            'wholesale_min_qty' => 10,
+            'wholesale_max_qty' => 20,
+            'wholesale_min_price' => 80,
+            'wholesale_max_price' => 90,
+        ]))
             ->assertCreated();
 
         $this->assertDatabaseHas('item_batches', [
@@ -228,6 +242,54 @@ class WholesalePricingTest extends TestCase
             'item_code' => $this->item->item_code,
             'sales_price' => 100,
             'wholesale_price' => 82,
+        ]);
+
+        $this->assertDatabaseHas('item_batches', [
+            'batch_no' => 'B2',
+            'retail_min_qty' => 1,
+            'retail_max_qty' => 9,
+            'retail_min_price' => 90,
+            'retail_max_price' => 110,
+            'wholesale_min_qty' => 10,
+            'wholesale_max_qty' => 20,
+            'wholesale_min_price' => 80,
+            'wholesale_max_price' => 90,
+        ]);
+    }
+
+    public function test_grn_defaults_batch_minimum_prices_to_entered_batch_prices(): void
+    {
+        $supplier = \App\Models\Supplier::create([
+            'Code' => 'SUP0002',
+            'name' => 'Default Supplier',
+            'phone' => '0112000000',
+            'address' => 'Colombo',
+            'type' => 'normal',
+            'BC' => 'HQ',
+            'UID' => 'admin',
+        ]);
+
+        $this->postJson('/api/v1/purchase-receipts', [
+            'invoice_date' => '2026-11-19',
+            'supplier_code' => $supplier->Code,
+            'store_id' => $this->store->id,
+            'cash_payment' => 0,
+            'items' => [[
+                'item_code' => $this->item->item_code,
+                'qty' => 20,
+                'unit_price' => 70,
+                'sales_price' => 105,
+                'wholesale_price' => 88,
+                'batch_no' => 'B3',
+            ]],
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('item_batches', [
+            'batch_no' => 'B3',
+            'sales_price' => 105,
+            'wholesale_price' => 88,
+            'retail_min_price' => 105,
+            'wholesale_min_price' => 88,
         ]);
     }
 

@@ -1390,8 +1390,9 @@ export default function SalesPage() {
                             value={line.price_type}
                             onChange={(value) => updateLine(line.key, 'price_type', value)}
                             issue={line.unit_price !== ''
-                              ? tierIssue(item, line.price_type, numeric(line.qty), numeric(line.unit_price))
+                              ? tierIssue(item, line.price_type, numeric(line.qty), numeric(line.unit_price), batch)
                               : null}
+                            batch={batch}
                           />
                           {stockKnown && (
                             <Badge icon={Boxes} tone={available > 0 ? 'emerald' : 'rose'}>

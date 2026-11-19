@@ -1122,7 +1122,7 @@ export function ItemFormModal({
                 </div>
               </div>
 
-              {form.wholesale_enabled && (
+              {form.wholesale_enabled && !form.is_batch && (
                 <div className="mt-4 space-y-4">
                   <p className="text-xs leading-5 text-slate-500">
                     {form.is_batch

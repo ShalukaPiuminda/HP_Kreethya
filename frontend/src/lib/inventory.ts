@@ -19,6 +19,14 @@ export interface StockBatch {
   purchase_price: number;
   sales_price: number;
   wholesale_price?: number | null;
+  retail_min_qty?: number | null;
+  retail_max_qty?: number | null;
+  retail_min_price?: number | null;
+  retail_max_price?: number | null;
+  wholesale_min_qty?: number | null;
+  wholesale_max_qty?: number | null;
+  wholesale_min_price?: number | null;
+  wholesale_max_price?: number | null;
   qty_in_hand: number;
   stock_value: number;
 }

@@ -17,6 +17,14 @@ export interface PurchaseItemOption {
   standard_sales_price: string | number;
   wholesale_enabled?: boolean;
   standard_wholesale_price?: string | number | null;
+  retail_min_qty?: number | null;
+  retail_max_qty?: number | null;
+  retail_min_price?: string | number | null;
+  retail_max_price?: string | number | null;
+  wholesale_min_qty?: number | null;
+  wholesale_max_qty?: number | null;
+  wholesale_min_price?: string | number | null;
+  wholesale_max_price?: string | number | null;
 }
 
 export interface PurchaseStore {
@@ -101,11 +109,31 @@ export interface PurchaseReceipt {
   discount_value?: string | number;
   Net_Amount: string | number;
   paid_amount: string | number;
+  cash_payment?: string | number;
+  credit_payment?: string | number;
+  cheque_payment?: string | number;
   payment_status: 'unpaid' | 'partial' | 'paid';
   supplier?: SupplierOption;
   store?: PurchaseStore;
   order?: PurchaseOrder;
   details: PurchaseReceiptDetail[];
+  allocations?: {
+    id: number;
+    payment_no: string;
+    purchase_invoice_no: string;
+    amount_allocated: string | number;
+    payment?: {
+      id: number;
+      Payment_no: string;
+      Payment_date: string;
+      Payment_Amount: string | number;
+      Payment_note?: string | null;
+      cash_payment?: string | number;
+      cheque_payment?: string | number;
+      card_payment?: string | number;
+      bank_transfer?: string | number;
+    };
+  }[];
 }
 
 export interface OutstandingInvoice {

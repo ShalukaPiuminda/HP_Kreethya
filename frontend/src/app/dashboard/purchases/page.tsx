@@ -3,12 +3,20 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   CheckCircle2,
+  CreditCard,
+  Eye,
+  FileText,
+  Layers,
   PackageCheck,
   Plus,
   Printer,
+  Receipt,
   RefreshCcw,
   Search,
+  Store,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import {
@@ -42,6 +50,8 @@ import { ItemFormModal, type Item, type ItemFormState } from '@/components/item-
 import { ScanInput } from '@/components/scan-input';
 import { findItemByScan } from '@/lib/barcode';
 import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
+import { GrnDetailModal } from '@/components/grn-detail-modal';
+import { FormSection } from '@/components/invoice-form-ui';
 
 type BatchPricingMode = 'batch' | 'average' | 'last';
 type DiscountType = 'amount' | 'percent';
@@ -58,6 +68,14 @@ interface ReceiptLineForm {
   discount: string;
   discount_type: DiscountType;
   batch_no: string;
+  retail_min_qty: string;
+  retail_max_qty: string;
+  retail_min_price: string;
+  retail_max_price: string;
+  wholesale_min_qty: string;
+  wholesale_max_qty: string;
+  wholesale_min_price: string;
+  wholesale_max_price: string;
   serial_numbers: string;
   auto_serial: boolean;
 }
@@ -83,13 +101,9 @@ interface ReceiptForm {
 let receiptLineKey = 1;
 
 interface GrnSerialEditState {
-  receiptId: number;
-  receiptNo: string;
-  detailId: number;
-  itemCode: string;
-  itemDescription: string;
-  qty: number;
-  serialNumbers: string;
+  receipt: PurchaseReceipt;
+  selectedDetailId: number;
+  serialsByDetail: Record<number, string>;
 }
 
 function blankReceiptLine(): ReceiptLineForm {
@@ -105,6 +119,14 @@ function blankReceiptLine(): ReceiptLineForm {
     discount: '0',
     discount_type: 'amount',
     batch_no: '',
+    retail_min_qty: '',
+    retail_max_qty: '',
+    retail_min_price: '',
+    retail_max_price: '',
+    wholesale_min_qty: '',
+    wholesale_max_qty: '',
+    wholesale_min_price: '',
+    wholesale_max_price: '',
     serial_numbers: '',
     auto_serial: true,
   };
@@ -172,6 +194,14 @@ function applyItemToLine(
     unit_price: String(numeric(item?.standard_purchase_price)),
     sales_price: String(numeric(item?.standard_sales_price)),
     wholesale_price: item?.wholesale_enabled ? String(numeric(item?.standard_wholesale_price)) : '',
+    retail_min_qty: item?.retail_min_qty === null || item?.retail_min_qty === undefined ? '' : String(item.retail_min_qty),
+    retail_max_qty: item?.retail_max_qty === null || item?.retail_max_qty === undefined ? '' : String(item.retail_max_qty),
+    retail_min_price: item?.retail_min_price === null || item?.retail_min_price === undefined ? '' : String(item.retail_min_price),
+    retail_max_price: item?.retail_max_price === null || item?.retail_max_price === undefined ? '' : String(item.retail_max_price),
+    wholesale_min_qty: item?.wholesale_min_qty === null || item?.wholesale_min_qty === undefined ? '' : String(item.wholesale_min_qty),
+    wholesale_max_qty: item?.wholesale_max_qty === null || item?.wholesale_max_qty === undefined ? '' : String(item.wholesale_max_qty),
+    wholesale_min_price: item?.wholesale_min_price === null || item?.wholesale_min_price === undefined ? '' : String(item.wholesale_min_price),
+    wholesale_max_price: item?.wholesale_max_price === null || item?.wholesale_max_price === undefined ? '' : String(item.wholesale_max_price),
     pricing_mode: (item?.default_batch_price_mode as BatchPricingMode | undefined) ?? 'batch',
     batch_no: '',
     serial_numbers: '',
@@ -206,6 +236,8 @@ export default function PurchasesPage() {
   const [chequeBanks, setChequeBanks] = useState<ChequeBank[]>([]);
   const [form, setForm] = useState<ReceiptForm>(blankReceiptForm);
   const [showForm, setShowForm] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<PurchaseReceipt | null>(null);
+  const [loadingViewingReceipt, setLoadingViewingReceipt] = useState(false);
   const [serialEdit, setSerialEdit] = useState<GrnSerialEditState | null>(null);
   const [quickSupplierOpen, setQuickSupplierOpen] = useState(false);
   const [quickStoreOpen, setQuickStoreOpen] = useState(false);
@@ -321,6 +353,10 @@ export default function PurchasesPage() {
     );
     const net = Math.max(0, gross - lineDiscount - headerDiscount);
     const paid = numeric(form.cash_payment) + numeric(form.cheque_payment);
+    const totalUnits = form.items.reduce(
+      (sum, line) => sum + (Number(line.qty) || 0) + (Number(line.free_qty) || 0),
+      0
+    );
     return {
       gross,
       lineDiscount,
@@ -329,6 +365,7 @@ export default function PurchasesPage() {
       paid,
       balance: Math.max(0, net - paid),
       overpaid: paid > net,
+      totalUnits,
     };
   }, [form]);
 
@@ -359,6 +396,14 @@ export default function PurchasesPage() {
     unit_price: String(unitPrice ?? numeric(item?.standard_purchase_price)),
     sales_price: String(numeric(item?.standard_sales_price)),
     wholesale_price: item?.wholesale_enabled ? String(numeric(item?.standard_wholesale_price)) : '',
+    retail_min_qty: item?.retail_min_qty === null || item?.retail_min_qty === undefined ? '' : String(item.retail_min_qty),
+    retail_max_qty: item?.retail_max_qty === null || item?.retail_max_qty === undefined ? '' : String(item.retail_max_qty),
+    retail_min_price: item?.retail_min_price === null || item?.retail_min_price === undefined ? '' : String(item.retail_min_price),
+    retail_max_price: item?.retail_max_price === null || item?.retail_max_price === undefined ? '' : String(item.retail_max_price),
+    wholesale_min_qty: item?.wholesale_min_qty === null || item?.wholesale_min_qty === undefined ? '' : String(item.wholesale_min_qty),
+    wholesale_max_qty: item?.wholesale_max_qty === null || item?.wholesale_max_qty === undefined ? '' : String(item.wholesale_max_qty),
+    wholesale_min_price: item?.wholesale_min_price === null || item?.wholesale_min_price === undefined ? '' : String(item.wholesale_min_price),
+    wholesale_max_price: item?.wholesale_max_price === null || item?.wholesale_max_price === undefined ? '' : String(item.wholesale_max_price),
     pricing_mode: (item?.default_batch_price_mode as BatchPricingMode | undefined) ?? 'batch',
   });
 
@@ -568,6 +613,14 @@ export default function PurchasesPage() {
             unit_price: numeric(line.unit_price),
             sales_price: item?.is_batch ? numeric(line.sales_price) : undefined,
             wholesale_price: item?.is_batch && item.wholesale_enabled ? numeric(line.wholesale_price) : undefined,
+            retail_min_qty: item?.is_batch && item.wholesale_enabled ? (line.retail_min_qty ? Number(line.retail_min_qty) : null) : undefined,
+            retail_max_qty: item?.is_batch && item.wholesale_enabled ? (line.retail_max_qty ? Number(line.retail_max_qty) : null) : undefined,
+            retail_min_price: item?.is_batch && item.wholesale_enabled ? (line.retail_min_price ? Number(line.retail_min_price) : null) : undefined,
+            retail_max_price: item?.is_batch && item.wholesale_enabled ? (line.retail_max_price ? Number(line.retail_max_price) : null) : undefined,
+            wholesale_min_qty: item?.is_batch && item.wholesale_enabled ? (line.wholesale_min_qty ? Number(line.wholesale_min_qty) : null) : undefined,
+            wholesale_max_qty: item?.is_batch && item.wholesale_enabled ? (line.wholesale_max_qty ? Number(line.wholesale_max_qty) : null) : undefined,
+            wholesale_min_price: item?.is_batch && item.wholesale_enabled ? (line.wholesale_min_price ? Number(line.wholesale_min_price) : null) : undefined,
+            wholesale_max_price: item?.is_batch && item.wholesale_enabled ? (line.wholesale_max_price ? Number(line.wholesale_max_price) : null) : undefined,
             price_mode: item?.is_batch ? line.pricing_mode : null,
             discount: numeric(line.discount),
             discount_type: line.discount_type,
@@ -609,18 +662,41 @@ export default function PurchasesPage() {
     }
   };
 
-  const openSerialEdit = (receipt: PurchaseReceipt, detailId: number) => {
-    const detail = receipt.details.find((line) => line.id === detailId);
-    if (!detail) return;
+  const openViewReceipt = async (receipt: PurchaseReceipt) => {
+    setViewingReceipt(receipt);
+    setLoadingViewingReceipt(true);
+    try {
+      const response = await api.get<PurchaseReceipt>(`/v1/purchase-receipts/${receipt.id}`);
+      if (response.data) {
+        setViewingReceipt(response.data);
+      }
+    } catch {
+      // Keep existing receipt if network fetch fails
+    } finally {
+      setLoadingViewingReceipt(false);
+    }
+  };
+
+  const openSerialEditModal = (receipt: PurchaseReceipt, preferredDetailId?: number) => {
+    const serialized = receipt.details.filter(
+      (line) => line.item?.is_serialized || (line.serial_numbers?.length ?? 0) > 0
+    );
+    if (serialized.length === 0) return;
+
+    const targetDetailId =
+      preferredDetailId && serialized.some((d) => d.id === preferredDetailId)
+        ? preferredDetailId
+        : serialized[0].id;
+
+    const serialsMap: Record<number, string> = {};
+    for (const detail of serialized) {
+      serialsMap[detail.id] = (detail.serial_numbers ?? []).join('\n');
+    }
 
     setSerialEdit({
-      receiptId: receipt.id,
-      receiptNo: receipt.Invoice_no,
-      detailId: detail.id,
-      itemCode: detail.Item_code,
-      itemDescription: detail.Item_description ?? detail.item?.item_description ?? detail.Item_code,
-      qty: detail.QTY + numeric(detail.free_qty),
-      serialNumbers: (detail.serial_numbers ?? []).join('\n'),
+      receipt,
+      selectedDetailId: targetDetailId,
+      serialsByDetail: serialsMap,
     });
     setNotice(null);
   };
@@ -628,21 +704,63 @@ export default function PurchasesPage() {
   const submitSerialEdit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!serialEdit) return;
-    if (!(await confirm(saveChangesConfirm(`serial numbers for ${serialEdit.itemCode}`, 'The serial numbers recorded on this GRN line will be replaced with the list you entered.')))) return;
+
+    const serializedList = serialEdit.receipt.details.filter(
+      (line) => line.item?.is_serialized || (line.serial_numbers?.length ?? 0) > 0
+    );
+    const currentDetail =
+      serializedList.find((d) => d.id === serialEdit.selectedDetailId) ?? serializedList[0];
+    if (!currentDetail) return;
+
+    const currentSerials = serialEdit.serialsByDetail[currentDetail.id] ?? '';
+
+    if (
+      !(await confirm(
+        saveChangesConfirm(
+          `serial numbers for ${currentDetail.Item_code}`,
+          'The serial numbers recorded on this GRN line will be replaced with the list you entered.'
+        )
+      ))
+    )
+      return;
 
     setSaving(true);
     setNotice(null);
     try {
-      await api.patch(`/v1/purchase-receipts/${serialEdit.receiptId}/serials`, {
-        detail_id: serialEdit.detailId,
-        serial_numbers: parseSerialNumbers(serialEdit.serialNumbers),
+      const serialsArray = parseSerialNumbers(currentSerials);
+      await api.patch(`/v1/purchase-receipts/${serialEdit.receipt.id}/serials`, {
+        detail_id: currentDetail.id,
+        serial_numbers: serialsArray,
       });
-      setSerialEdit(null);
+
+      const updatedDetails = serialEdit.receipt.details.map((d) =>
+        d.id === currentDetail.id ? { ...d, serial_numbers: serialsArray } : d
+      );
+      const updatedReceipt = { ...serialEdit.receipt, details: updatedDetails };
+
+      setSerialEdit((curr) =>
+        curr ? { ...curr, receipt: updatedReceipt } : null
+      );
+
       await loadData();
+      if (viewingReceipt && viewingReceipt.id === serialEdit.receipt.id) {
+        try {
+          const refreshed = await api.get<PurchaseReceipt>(`/v1/purchase-receipts/${serialEdit.receipt.id}`);
+          if (refreshed.data) {
+            setViewingReceipt(refreshed.data);
+          }
+        } catch {
+          // Keep current
+        }
+      }
       setNotice({
         type: 'success',
-        message: 'GRN serial numbers updated successfully.',
+        message: `Serial numbers for ${currentDetail.Item_code} updated successfully.`,
       });
+
+      if (serializedList.length <= 1) {
+        setSerialEdit(null);
+      }
     } catch (error) {
       setNotice({
         type: 'error',
@@ -806,7 +924,7 @@ export default function PurchasesPage() {
                 <th className="px-5 py-3.5 text-right">Net Amount</th>
                 <th className="px-5 py-3.5 text-right">Outstanding</th>
                 <th className="px-5 py-3.5">Status</th>
-                <th className="px-5 py-3.5 text-right">Serials</th>
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -826,9 +944,16 @@ export default function PurchasesPage() {
                 );
                 const serializedDetails = receipt.details.filter((line) => line.item?.is_serialized || (line.serial_numbers?.length ?? 0) > 0);
                 return (
-                  <tr key={receipt.id} className="transition hover:bg-slate-50/80">
+                  <tr
+                    key={receipt.id}
+                    onClick={() => openViewReceipt(receipt)}
+                    className="group cursor-pointer transition hover:bg-slate-50/90"
+                    title="Click to view GRN details"
+                  >
                     <td className="px-5 py-4">
-                      <div className="font-mono text-xs font-bold text-indigo-700">{receipt.Invoice_no}</div>
+                      <div className="font-mono text-xs font-bold text-indigo-700 group-hover:text-indigo-900 group-hover:underline">
+                        {receipt.Invoice_no}
+                      </div>
                       <div className="mt-1 text-xs text-slate-500">{displayDate(receipt.Invoice_date)}</div>
                       {receipt.Ref_no && <div className="mt-1 text-xs text-slate-400">Ref: {receipt.Ref_no}</div>}
                     </td>
@@ -854,28 +979,36 @@ export default function PurchasesPage() {
                     </td>
                     <td className="px-5 py-4"><StatusPill status={receipt.payment_status} /></td>
                     <td className="px-5 py-4 text-right">
-                      <div className="flex flex-col items-end gap-1.5">
-                        {serializedDetails.length === 0 ? (
-                          <span className="text-xs text-slate-400">No serials</span>
-                        ) : (
-                          serializedDetails.map((detail) => (
-                            <button
-                              key={detail.id}
-                              type="button"
-                              onClick={() => openSerialEdit(receipt, detail.id)}
-                              className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50"
-                            >
-                              Edit {detail.Item_code}
-                            </button>
-                          ))
+                      <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => openViewReceipt(receipt)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                          title="View GRN Details"
+                        >
+                          <Eye className="h-3.5 w-3.5 text-slate-500" />
+                          View
+                        </button>
+                        {serializedDetails.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openSerialEditModal(receipt)}
+                            className="relative inline-flex items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50/70 p-1.5 text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100 hover:text-indigo-900"
+                            title={`Edit serial numbers (${serializedDetails.length} serialized item${serializedDetails.length > 1 ? 's' : ''})`}
+                          >
+                            <Tag className="h-4 w-4" />
+                            {serializedDetails.some((d) => (d.serial_numbers?.length ?? 0) < d.QTY + numeric(d.free_qty)) && (
+                              <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white" />
+                            )}
+                          </button>
                         )}
                         <button
                           type="button"
                           onClick={() => openBarcodeLabels(receipt.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50"
+                          className="inline-flex items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50/70 p-1.5 text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-100 hover:text-emerald-900"
+                          title="Print Barcode Labels"
                         >
-                          <Printer className="h-3.5 w-3.5" />
-                          Barcode Labels
+                          <Printer className="h-4 w-4" />
                         </button>
                       </div>
                     </td>
@@ -892,140 +1025,233 @@ export default function PurchasesPage() {
           title="New Purchase Receipt"
           description="Posting a GRN immediately updates store stock and supplier outstanding."
           onClose={() => !saving && setShowForm(false)}
-          width="max-w-6xl"
+          width="max-w-[1440px]"
         >
           <form onSubmit={submitReceipt} className="space-y-6 p-6">
             {notice?.type === 'error' && (
               <OperationNotice type="error">{notice.message}</OperationNotice>
             )}
 
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              <OperationField label="Receipt Date" required>
-                <input
-                  type="date"
-                  value={form.invoice_date}
-                  onChange={(event) => setForm({ ...form, invoice_date: event.target.value })}
-                  className={inputClass}
-                  required
-                />
-              </OperationField>
-              <OperationField label="Supplier Invoice Ref">
-                <input
-                  value={form.reference_no}
-                  onChange={(event) => setForm({ ...form, reference_no: event.target.value })}
-                  className={inputClass}
-                  placeholder="Optional reference"
-                />
-              </OperationField>
-              <OperationField label="Supplier" required>
-                <div className="flex gap-2">
-                  <SearchSelect
-                    value={form.supplier_code}
-                    onChange={changeSupplier}
-                    options={suppliers.map((supplier) => ({ value: supplier.Code, label: `${supplier.Code} - ${supplier.name}` }))}
-                    placeholder="Select supplier"
-                    searchPlaceholder="Search suppliers..."
-                    className={inputClass}
-                    wrapperClassName="flex-1"
-                    required
-                  />
-                  {canCreateSupplier && (
-                    <button type="button" onClick={() => setQuickSupplierOpen(true)} className="shrink-0 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50">
-                      Add
-                    </button>
-                  )}
-                </div>
-              </OperationField>
-              <OperationField label="Receiving Store" required>
-                <div className="flex gap-2">
-                  <SearchSelect
-                    value={form.store_id}
-                    onChange={(value) => setForm({ ...form, store_id: value })}
-                    options={stores.map((store) => ({ value: String(store.id), label: store.name, description: store.location || undefined }))}
-                    placeholder="Select store"
-                    searchPlaceholder="Search stores..."
-                    className={inputClass}
-                    wrapperClassName="flex-1"
-                    required
-                  />
-                  {canCreateStore && (
-                    <button type="button" onClick={() => setQuickStoreOpen(true)} className="shrink-0 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50">
-                      Add
-                    </button>
-                  )}
-                </div>
-              </OperationField>
-            </div>
-
-            <OperationField
-              label="Purchase Order"
-              help="Optional for direct receipts. Selecting an order loads its remaining quantities."
+            {/* Header Details Section */}
+            <FormSection
+              icon={FileText}
+              title="Receipt Details"
+              subtitle="Receipt date, invoice reference, purchase order, supplier, and receiving store"
             >
-              <SearchSelect
-                value={form.purchase_order_no}
-                onChange={changeOrder}
-                options={availableOrders.map((order) => ({ value: order.po_no, label: order.po_no, description: order.supplier?.name ?? order.supplier_code }))}
-                title="Select purchase order"
-                emptyOption="Direct receipt without purchase order"
-                searchPlaceholder="Search purchase orders..."
-                className={inputClass}
-              />
-            </OperationField>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
+                <OperationField label="Receipt Date" required className="lg:col-span-2">
+                  <input
+                    type="date"
+                    value={form.invoice_date}
+                    onChange={(event) => setForm({ ...form, invoice_date: event.target.value })}
+                    className={inputClass}
+                    required
+                  />
+                </OperationField>
 
-            <section className="overflow-hidden rounded-2xl border border-slate-200">
-              <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Received Items</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {selectedOrder
-                      ? `Receiving against ${selectedOrder.po_no}. Quantities cannot exceed the remaining order.`
-                      : 'Add supplier delivery lines and tracking information.'}
-                  </p>
+                <OperationField label="Supplier Invoice Ref" className="lg:col-span-2">
+                  <input
+                    value={form.reference_no}
+                    onChange={(event) => setForm({ ...form, reference_no: event.target.value })}
+                    className={inputClass}
+                    placeholder="Optional ref / bill #"
+                  />
+                </OperationField>
+
+                <OperationField label="Purchase Order" className="lg:col-span-3">
+                  <SearchSelect
+                    value={form.purchase_order_no}
+                    onChange={changeOrder}
+                    options={availableOrders.map((order) => ({
+                      value: order.po_no,
+                      label: order.po_no,
+                      description: order.supplier?.name ?? order.supplier_code,
+                    }))}
+                    title="Select purchase order"
+                    emptyOption="Direct receipt (No PO)"
+                    searchPlaceholder="Search purchase orders..."
+                    className={inputClass}
+                  />
+                </OperationField>
+
+                <OperationField label="Supplier" required className="lg:col-span-3">
+                  <div className="flex gap-2">
+                    <SearchSelect
+                      value={form.supplier_code}
+                      onChange={changeSupplier}
+                      options={suppliers.map((supplier) => ({
+                        value: supplier.Code,
+                        label: `${supplier.Code} - ${supplier.name}`,
+                      }))}
+                      placeholder="Select supplier"
+                      searchPlaceholder="Search suppliers..."
+                      className={inputClass}
+                      wrapperClassName="flex-1"
+                      required
+                    />
+                    {canCreateSupplier && (
+                      <button
+                        type="button"
+                        onClick={() => setQuickSupplierOpen(true)}
+                        className="shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                      >
+                        + Add
+                      </button>
+                    )}
+                  </div>
+                </OperationField>
+
+                <OperationField label="Receiving Store" required className="lg:col-span-2">
+                  <div className="flex gap-2">
+                    <SearchSelect
+                      value={form.store_id}
+                      onChange={(value) => setForm({ ...form, store_id: value })}
+                      options={stores.map((store) => ({
+                        value: String(store.id),
+                        label: store.name,
+                        description: store.location || undefined,
+                      }))}
+                      placeholder="Select store"
+                      searchPlaceholder="Search stores..."
+                      className={inputClass}
+                      wrapperClassName="flex-1"
+                      required
+                    />
+                    {canCreateStore && (
+                      <button
+                        type="button"
+                        onClick={() => setQuickStoreOpen(true)}
+                        className="shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                      >
+                        + Add
+                      </button>
+                    )}
+                  </div>
+                </OperationField>
+              </div>
+
+              {(form.supplier_code || selectedOrder || form.store_id) && (
+                <div className="mt-4 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+                  {form.supplier_code && (
+                    <span className="flex items-center gap-1.5 font-medium text-slate-800">
+                      <Building2 className="h-4 w-4 text-indigo-600" />
+                      <span>Supplier: <strong>{suppliers.find((s) => s.Code === form.supplier_code)?.name ?? form.supplier_code}</strong></span>
+                    </span>
+                  )}
+                  {selectedOrder && (
+                    <span className="flex items-center gap-1.5 font-medium text-slate-800">
+                      <FileText className="h-4 w-4 text-emerald-600" />
+                      <span>PO: <strong>{selectedOrder.po_no}</strong> ({selectedOrder.details.length} order lines loaded)</span>
+                    </span>
+                  )}
+                  {form.store_id && (
+                    <span className="flex items-center gap-1.5 text-slate-500">
+                      <Store className="h-4 w-4 text-slate-400" />
+                      <span>Store: <strong>{stores.find((st) => String(st.id) === form.store_id)?.name ?? `Store ${form.store_id}`}</strong></span>
+                    </span>
+                  )}
                 </div>
+              )}
+            </FormSection>
+
+            {/* Received Items Section */}
+            <FormSection
+              icon={Layers}
+              title={`Received Items (${form.items.length})`}
+              subtitle={
+                selectedOrder
+                  ? `Receiving against order ${selectedOrder.po_no}. Quantities cannot exceed remaining order balance.`
+                  : 'Add delivery lines, quantities, unit costs, pricing modes, and serial tracking.'
+              }
+              action={
                 <div className="flex shrink-0 items-center gap-2">
-                  <ScanInput onScan={handleScan} placeholder="Scan barcode + Enter" className="w-44 sm:w-64" />
+                  <ScanInput onScan={handleScan} placeholder="Scan barcode + Enter" className="w-48 sm:w-64" />
                   {!selectedOrder && (
                     <button
                       type="button"
                       onClick={addLine}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-slate-200 transition hover:bg-indigo-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Add Line
                     </button>
                   )}
                 </div>
-              </div>
+              }
+            >
               {scanNotice && (
                 <div
                   role="status"
                   aria-live="polite"
-                  className={`flex items-center gap-2 border-b px-4 py-2.5 text-xs font-semibold ${
+                  className={`mb-4 flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold ${
                     scanNotice.type === 'error'
-                      ? 'border-rose-100 bg-rose-50 text-rose-700'
-                      : 'border-emerald-100 bg-emerald-50 text-emerald-700'
+                      ? 'border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700'
                   }`}
                 >
-                  {scanNotice.type === 'error'
-                    ? <AlertTriangle className="h-4 w-4 shrink-0" />
-                    : <CheckCircle2 className="h-4 w-4 shrink-0" />}
+                  {scanNotice.type === 'error' ? (
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  )}
                   {scanNotice.message}
                 </div>
               )}
-              <div className="space-y-3 p-4">
-                {form.items.map((line) => {
+
+              <div className="space-y-4">
+                {form.items.map((line, lineIndex) => {
                   const item = items.find((candidate) => candidate.item_code === line.item_code);
                   const orderDetail = selectedOrder?.details.find(
                     (detail) => detail.item_code === line.item_code
                   );
                   const maxQuantity =
-                    orderDetail?.remaining_qty
-                    ?? (orderDetail ? orderDetail.qty - orderDetail.received_qty : undefined);
+                    orderDetail?.remaining_qty ??
+                    (orderDetail ? orderDetail.qty - orderDetail.received_qty : undefined);
+                  const lineUnits = (Number(line.qty) || 0) + (Number(line.free_qty) || 0);
+                  const baseTotal = numeric(line.qty) * numeric(line.unit_price);
+                  const lineDiscountVal = discountAmount(baseTotal, line.discount, line.discount_type);
+                  const lineNet = Math.max(0, baseTotal - lineDiscountVal);
 
                   return (
-                    <div key={line.key} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-8">
-                        <OperationField label="Item" required className="xl:col-span-2">
+                    <div
+                      key={line.key}
+                      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300"
+                    >
+                      {/* Line Header */}
+                      <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-50 font-mono text-xs font-bold text-indigo-700 ring-1 ring-inset ring-indigo-200">
+                            {lineIndex + 1}
+                          </span>
+                          <span className="text-xs font-bold text-slate-800">
+                            {item ? `${item.item_code} · ${item.item_description}` : `Line #${lineIndex + 1}`}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                          <div className="text-right">
+                            <span className="mr-2 text-xs text-slate-400">Line Net:</span>
+                            <span className="font-mono text-sm font-bold text-indigo-900">
+                              {formatCurrency(lineNet)}
+                            </span>
+                          </div>
+                          {!selectedOrder && (
+                            <button
+                              type="button"
+                              onClick={() => removeLine(line.key)}
+                              disabled={form.items.length === 1}
+                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
+                              title="Remove line"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Main Line Fields Grid */}
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
+                        <OperationField label="Item" required className="lg:col-span-4">
                           <SearchSelect
                             value={line.item_code}
                             onChange={(value) => updateLine(line.key, 'item_code', value)}
@@ -1033,22 +1259,30 @@ export default function PurchasesPage() {
                               value: candidate.item_code,
                               label: `${candidate.item_code} - ${candidate.item_description}`,
                               keywords: candidate.barcode,
-                              disabled: form.items.some((existing) => existing.key !== line.key && existing.item_code === candidate.item_code),
+                              disabled: form.items.some(
+                                (existing) => existing.key !== line.key && existing.item_code === candidate.item_code
+                              ),
                             }))}
                             placeholder="Select item"
                             searchPlaceholder="Search by code, description or barcode..."
-                            createAction={canCreateItem ? {
-                              label: 'Add new item',
-                              onCreate: (query) => openNewItem(line.key, query),
-                            } : undefined}
+                            createAction={
+                              canCreateItem
+                                ? {
+                                    label: 'Add new item',
+                                    onCreate: (query) => openNewItem(line.key, query),
+                                  }
+                                : undefined
+                            }
                             className={inputClass}
                             disabled={Boolean(selectedOrder)}
                             required
                           />
                         </OperationField>
+
                         <OperationField
-                          label={`Quantity${maxQuantity ? ` (max ${maxQuantity})` : ''}`}
+                          label={`Billed Qty${maxQuantity ? ` (max ${maxQuantity})` : ''}`}
                           required
+                          className="lg:col-span-2"
                         >
                           <input
                             type="number"
@@ -1060,16 +1294,19 @@ export default function PurchasesPage() {
                             required
                           />
                         </OperationField>
-                        <OperationField label="Free Qty">
+
+                        <OperationField label="Free Qty" className="lg:col-span-2">
                           <input
                             type="number"
                             min="0"
                             value={line.free_qty}
                             onChange={(event) => updateLine(line.key, 'free_qty', event.target.value)}
                             className={inputClass}
+                            placeholder="0"
                           />
                         </OperationField>
-                        <OperationField label="Unit Cost" required>
+
+                        <OperationField label="Unit Cost" required className="lg:col-span-2">
                           <input
                             type="number"
                             min="0"
@@ -1077,12 +1314,18 @@ export default function PurchasesPage() {
                             value={line.unit_price}
                             onChange={(event) => updateLine(line.key, 'unit_price', event.target.value)}
                             className={inputClass}
+                            placeholder="0.00"
                             required
                           />
                         </OperationField>
-                        <OperationField label="Line Discount" className="xl:col-span-2">
-                          <div className="flex min-w-0 gap-2">
-                            <select value={line.discount_type} onChange={(event) => updateLine(line.key, 'discount_type', event.target.value)} className={discountTypeClass}>
+
+                        <OperationField label="Line Discount" className="lg:col-span-2">
+                          <div className="flex min-w-0 overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100">
+                            <select
+                              value={line.discount_type}
+                              onChange={(event) => updateLine(line.key, 'discount_type', event.target.value)}
+                              className="w-16 shrink-0 border-r border-slate-200 bg-slate-50 px-2 text-xs font-semibold text-slate-600 outline-none"
+                            >
                               <option value="amount">LKR</option>
                               <option value="percent">%</option>
                             </select>
@@ -1093,160 +1336,224 @@ export default function PurchasesPage() {
                               step="0.01"
                               value={line.discount}
                               onChange={(event) => updateLine(line.key, 'discount', event.target.value)}
-                              className={discountAmountClass}
+                              className="min-w-0 flex-1 px-3 py-2 text-right text-sm tabular-nums outline-none"
+                              placeholder="0"
                             />
                           </div>
                         </OperationField>
-                        <div className="flex items-end justify-between gap-3">
-                          <div className="pb-2.5 text-right">
-                            <div className="text-xs text-slate-400">Line Net</div>
-                            <div className="font-bold text-slate-900">
-                              {formatCurrency(
-                                Math.max(
-                                  0,
-                                  numeric(line.qty) * numeric(line.unit_price) - discountAmount(numeric(line.qty) * numeric(line.unit_price), line.discount, line.discount_type)
-                                )
-                              )}
-                            </div>
-                          </div>
-                          {!selectedOrder && (
-                            <button
-                              type="button"
-                              onClick={() => removeLine(line.key)}
-                              disabled={form.items.length === 1}
-                              className="mb-1 rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
-                              title="Remove line"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
                       </div>
 
+                      {/* Batch Tracking & Serial Tracking Sub-Panels */}
                       {(item?.is_batch || item?.is_serialized) && (
-                        <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-2 xl:grid-cols-3">
+                        <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
                           {item.is_batch && (
-                            <>
-                              <OperationField label="Default Sales Price Mode">
-                                <select
-                                  value={line.pricing_mode}
-                                  onChange={(event) => updateLine(line.key, 'pricing_mode', event.target.value)}
-                                  className={inputClass}
-                                >
-                                  <option value="batch">Batch price</option>
-                                  <option value="average">Average of all batches</option>
-                                  <option value="last">Last batch price</option>
-                                </select>
-                              </OperationField>
-                              <OperationField label="Batch Number" required>
-                                <input
-                                  value={line.batch_no}
-                                  onChange={(event) => updateLine(line.key, 'batch_no', event.target.value)}
-                                  className={inputClass}
-                                  placeholder="Supplier batch or lot"
-                                  required
-                                />
-                              </OperationField>
-                              <OperationField label={item.wholesale_enabled ? 'Batch Retail Price' : 'Batch Sales Price'} required>
-                                <input
-                                  type="number"
-                                  min="0.01"
-                                  step="0.01"
-                                  value={line.sales_price}
-                                  onChange={(event) => updateLine(line.key, 'sales_price', event.target.value)}
-                                  className={inputClass}
-                                  required
-                                />
-                              </OperationField>
-                              {item.wholesale_enabled && (
-                                <OperationField label="Batch Wholesale Price" required>
+                            <div className="rounded-xl border border-amber-200/80 bg-amber-50/30 p-4">
+                              <div className="mb-3 flex items-center gap-2">
+                                <Tag className="h-4 w-4 text-amber-700" />
+                                <span className="text-xs font-bold uppercase tracking-wider text-amber-900">
+                                  Batch Tracking & Sales Pricing
+                                </span>
+                              </div>
+                              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                                <OperationField label="Default Sales Price Mode">
+                                  <select
+                                    value={line.pricing_mode}
+                                    onChange={(event) => updateLine(line.key, 'pricing_mode', event.target.value)}
+                                    className={inputClass}
+                                  >
+                                    <option value="batch">Batch price</option>
+                                    <option value="average">Average of all batches</option>
+                                    <option value="last">Last batch price</option>
+                                  </select>
+                                </OperationField>
+                                <OperationField label="Batch Number" required>
+                                  <input
+                                    value={line.batch_no}
+                                    onChange={(event) => updateLine(line.key, 'batch_no', event.target.value)}
+                                    className={inputClass}
+                                    placeholder="Supplier batch / lot"
+                                    required
+                                  />
+                                </OperationField>
+                                <OperationField label={item.wholesale_enabled ? 'Batch Retail Price' : 'Batch Sales Price'} required>
                                   <input
                                     type="number"
                                     min="0.01"
                                     step="0.01"
-                                    value={line.wholesale_price}
-                                    onChange={(event) => updateLine(line.key, 'wholesale_price', event.target.value)}
+                                    value={line.sales_price}
+                                    onChange={(event) =>
+                                      setForm((current) => ({
+                                        ...current,
+                                        items: current.items.map((candidate) =>
+                                          candidate.key === line.key
+                                            ? {
+                                                ...candidate,
+                                                sales_price: event.target.value,
+                                                retail_min_price: event.target.value,
+                                              }
+                                            : candidate
+                                        ),
+                                      }))
+                                    }
                                     className={inputClass}
+                                    placeholder="0.00"
                                     required
                                   />
                                 </OperationField>
-                              )}
-                              <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500 md:col-span-2 xl:col-span-3">
-                                This setting becomes the item’s default sales pricing mode for future sales invoices.
+                                {item.wholesale_enabled && (
+                                  <OperationField label="Batch Wholesale Price" required>
+                                    <input
+                                      type="number"
+                                      min="0.01"
+                                      step="0.01"
+                                      value={line.wholesale_price}
+                                      onChange={(event) =>
+                                        setForm((current) => ({
+                                          ...current,
+                                          items: current.items.map((candidate) =>
+                                            candidate.key === line.key
+                                              ? {
+                                                  ...candidate,
+                                                  wholesale_price: event.target.value,
+                                                  wholesale_min_price: event.target.value,
+                                                }
+                                              : candidate
+                                          ),
+                                        }))
+                                      }
+                                      className={inputClass}
+                                      placeholder="0.00"
+                                      required
+                                    />
+                                  </OperationField>
+                                )}
                               </div>
-                            </>
+
+                              {item.wholesale_enabled && (
+                                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                                  {(['retail', 'wholesale'] as const).map((tier) => (
+                                    <div key={tier} className="rounded-xl border border-amber-200/60 bg-white/70 p-3">
+                                      <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                                        {tier === 'retail' ? 'Retail' : 'Wholesale'} Allowed Ranges
+                                      </p>
+                                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                        {([
+                                          ['min_qty', 'Min Qty'],
+                                          ['max_qty', 'Max Qty'],
+                                          ['min_price', 'Min Price'],
+                                          ['max_price', 'Max Price'],
+                                        ] as const).map(([suffix, fieldLabel]) => {
+                                          const field = `${tier}_${suffix}` as keyof ReceiptLineForm;
+                                          return (
+                                            <OperationField key={field} label={fieldLabel}>
+                                              <input
+                                                type="number"
+                                                min={suffix.includes('qty') ? 1 : 0}
+                                                step={suffix.includes('qty') ? 1 : 0.01}
+                                                value={String(line[field] ?? '')}
+                                                onChange={(event) =>
+                                                  updateLine(line.key, field as keyof Omit<ReceiptLineForm, 'key'>, event.target.value)
+                                                }
+                                                placeholder="No limit"
+                                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-400"
+                                              />
+                                            </OperationField>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           )}
+
                           {item.is_serialized && (
-                            <OperationField
-                              label={line.auto_serial ? 'Serial Numbers' : `Serial Numbers (${(Number(line.qty) || 0) + (Number(line.free_qty) || 0)} required)`}
-                              className={item.is_batch ? '' : 'md:col-span-2 xl:col-span-3'}
-                            >
-                              <label className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700">
-                                <input
-                                  type="checkbox"
-                                  checked={line.auto_serial}
-                                  onChange={(event) => toggleAutoSerial(line.key, event.target.checked)}
-                                  className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                                />
-                                Auto-generate serial numbers
-                              </label>
+                            <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/30 p-4">
+                              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex items-center gap-2">
+                                  <Tag className="h-4 w-4 text-indigo-700" />
+                                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                                    Serial Numbers ({lineUnits} required)
+                                  </span>
+                                </div>
+                                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                                  <input
+                                    type="checkbox"
+                                    checked={line.auto_serial}
+                                    onChange={(event) => toggleAutoSerial(line.key, event.target.checked)}
+                                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                  />
+                                  Auto-generate serial numbers on posting
+                                </label>
+                              </div>
+
                               {line.auto_serial ? (
-                                <p className="rounded-xl border border-dashed border-indigo-200 bg-indigo-50/60 px-4 py-3 text-xs text-indigo-700">
-                                  {(Number(line.qty) || 0) + (Number(line.free_qty) || 0)} serial numbers ({line.item_code}-000001 format) will be generated when the GRN is posted, ready for barcode label printing.
+                                <p className="rounded-xl border border-dashed border-indigo-200 bg-white px-4 py-3 text-xs text-indigo-700">
+                                  {lineUnits} serial numbers ({line.item_code}-000001 format) will be generated automatically when this GRN is posted.
                                 </p>
                               ) : (
-                              <div data-serial-group className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                {serialInputRows(line.serial_numbers, line.qty, line.free_qty).map((serialNo, serialIndex) => (
-                                  <input
-                                    key={serialIndex}
-                                    value={serialNo}
-                                    onKeyDown={focusNextSerialInput}
-                                    autoComplete="off"
-                                    onChange={(event) =>
-                                      updateLine(
-                                        line.key,
-                                        'serial_numbers',
-                                        updateSerialInput(line.serial_numbers, line.qty, line.free_qty, serialIndex, event.target.value)
-                                      )
-                                    }
-                                    className={inputClass}
-                                    placeholder={`Serial #${serialIndex + 1}`}
-                                    required
-                                  />
-                                ))}
-                              </div>
+                                <div data-serial-group className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                                  {serialInputRows(line.serial_numbers, line.qty, line.free_qty).map((serialNo, serialIndex) => (
+                                    <input
+                                      key={serialIndex}
+                                      value={serialNo}
+                                      onKeyDown={focusNextSerialInput}
+                                      autoComplete="off"
+                                      onChange={(event) =>
+                                        updateLine(
+                                          line.key,
+                                          'serial_numbers',
+                                          updateSerialInput(line.serial_numbers, line.qty, line.free_qty, serialIndex, event.target.value)
+                                        )
+                                      }
+                                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-200"
+                                      placeholder={`Serial #${serialIndex + 1}`}
+                                      required
+                                    />
+                                  ))}
+                                </div>
                               )}
-                            </OperationField>
+                            </div>
                           )}
                         </div>
                       )}
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-slate-500">
-                        <span>
-                          Billed quantity: {line.qty || 0}
-                        </span>
-                        <span>
-                          Free quantity: {line.free_qty || 0}
-                        </span>
-                        <span>
-                          Total stock received: {(Number(line.qty) || 0) + (Number(line.free_qty) || 0)}
-                        </span>
+
+                      {/* Line Summary Footer */}
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-500">
+                        <div className="flex items-center gap-4">
+                          <span>Billed: <strong className="text-slate-800">{line.qty || 0}</strong></span>
+                          <span>·</span>
+                          <span>Free: <strong className="text-emerald-700">{line.free_qty || 0}</strong></span>
+                          <span>·</span>
+                          <span>Total Stock: <strong className="text-indigo-700">{lineUnits}</strong></span>
+                        </div>
+                        <div className="font-semibold text-slate-700">
+                          Net: {formatCurrency(lineNet)}
+                        </div>
                       </div>
                     </div>
                   );
                 })}
               </div>
-            </section>
+            </FormSection>
 
-            <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
-              <section className="rounded-2xl border border-slate-200 bg-white p-5">
-                <h3 className="text-sm font-bold text-slate-900">Immediate Payment</h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  Leave payment values at zero to create a fully outstanding supplier invoice.
-                </p>
-                <div className="mt-4 grid gap-4 md:grid-cols-3">
-                  <OperationField label="Header Discount">
-                    <div className="flex min-w-0 gap-2">
-                      <select value={form.discount_type} onChange={(event) => setForm({ ...form, discount_type: event.target.value as DiscountType })} className={discountTypeClass}>
+            {/* Payment & Summary Section */}
+            <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
+              {/* Immediate Payment Section */}
+              <FormSection
+                icon={CreditCard}
+                title="Immediate Payment"
+                subtitle="Leave payment values at zero to create a fully outstanding supplier invoice."
+              >
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <OperationField label="Receipt Discount">
+                    <div className="flex min-w-0 overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100">
+                      <select
+                        value={form.discount_type}
+                        onChange={(event) => setForm({ ...form, discount_type: event.target.value as DiscountType })}
+                        className="w-16 shrink-0 border-r border-slate-200 bg-slate-50 px-2 text-xs font-semibold text-slate-600 outline-none"
+                      >
                         <option value="amount">LKR</option>
                         <option value="percent">%</option>
                       </select>
@@ -1257,10 +1564,12 @@ export default function PurchasesPage() {
                         step="0.01"
                         value={form.discount}
                         onChange={(event) => setForm({ ...form, discount: event.target.value })}
-                        className={discountAmountClass}
+                        className="min-w-0 flex-1 px-3 py-2 text-right text-sm tabular-nums outline-none"
+                        placeholder="0"
                       />
                     </div>
                   </OperationField>
+
                   <OperationField label="Cash Payment">
                     <input
                       type="number"
@@ -1269,8 +1578,10 @@ export default function PurchasesPage() {
                       value={form.cash_payment}
                       onChange={(event) => setForm({ ...form, cash_payment: event.target.value })}
                       className={inputClass}
+                      placeholder="0.00"
                     />
                   </OperationField>
+
                   <OperationField label="Cheque Payment">
                     <input
                       type="number"
@@ -1279,42 +1590,95 @@ export default function PurchasesPage() {
                       value={form.cheque_payment}
                       onChange={(event) => setForm({ ...form, cheque_payment: event.target.value })}
                       className={inputClass}
+                      placeholder="0.00"
                     />
                   </OperationField>
                 </div>
 
                 {numeric(form.cheque_payment) > 0 && (
-                  <div className="mt-5 border-t border-slate-100 pt-5">
+                  <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Cheque Information
+                    </h4>
                     <ChequeEntryFields
                       banks={chequeBanks}
                       dateLabel="Release Date"
-                      value={{ bank_id: form.cheque_bank_id, bank_branch_id: form.cheque_bank_branch_id, cheque_no: form.cheque_no, account_no: form.cheque_account_no, date: form.cheque_release_date }}
-                      onChange={(cheque) => setForm({ ...form, cheque_bank_id: cheque.bank_id, cheque_bank_branch_id: cheque.bank_branch_id, cheque_no: cheque.cheque_no, cheque_account_no: cheque.account_no, cheque_release_date: cheque.date })}
+                      value={{
+                        bank_id: form.cheque_bank_id,
+                        bank_branch_id: form.cheque_bank_branch_id,
+                        cheque_no: form.cheque_no,
+                        account_no: form.cheque_account_no,
+                        date: form.cheque_release_date,
+                      }}
+                      onChange={(cheque) =>
+                        setForm({
+                          ...form,
+                          cheque_bank_id: cheque.bank_id,
+                          cheque_bank_branch_id: cheque.bank_branch_id,
+                          cheque_no: cheque.cheque_no,
+                          cheque_account_no: cheque.account_no,
+                          cheque_release_date: cheque.date,
+                        })
+                      }
                     />
                   </div>
                 )}
-              </section>
+              </FormSection>
 
-              <aside className="rounded-2xl bg-slate-950 p-5 text-white shadow-sm">
-                <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                  Receipt Summary
-                </div>
-                <SummaryRow label="Gross" value={formatCurrency(totals.gross)} />
-                <SummaryRow
-                  label="Discounts"
-                  value={formatCurrency(totals.lineDiscount + totals.headerDiscount)}
-                />
-                <SummaryRow label="Net Amount" value={formatCurrency(totals.net)} emphasis />
-                <SummaryRow label="Paid Now" value={formatCurrency(totals.paid)} />
-                <div className="mt-4 border-t border-white/10 pt-4">
-                  <SummaryRow label="Supplier Balance" value={formatCurrency(totals.balance)} emphasis />
-                </div>
-                {totals.overpaid && (
-                  <div className="mt-4 rounded-xl bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200">
-                    Immediate payment cannot exceed the receipt net amount.
+              {/* Receipt Summary Card */}
+              <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3.5">
+                  <div className="flex items-center gap-2">
+                    <Receipt className="h-4 w-4 text-indigo-600" />
+                    <h3 className="text-sm font-bold text-slate-900">Receipt Summary</h3>
                   </div>
-                )}
-              </aside>
+                  <span className="text-xs font-semibold text-slate-500">
+                    {totals.totalUnits} Units
+                  </span>
+                </div>
+
+                <div className="flex-1 space-y-3 p-5">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-slate-500">Gross Amount:</span>
+                    <span className="font-mono font-semibold text-slate-800">{formatCurrency(totals.gross)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-slate-500">Line Discounts:</span>
+                    <span className="font-mono text-slate-700">-{formatCurrency(totals.lineDiscount)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-slate-500">Header Discount:</span>
+                    <span className="font-mono text-slate-700">-{formatCurrency(totals.headerDiscount)}</span>
+                  </div>
+
+                  <div className="my-2 border-t border-slate-100 pt-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-slate-900">Net Payable:</span>
+                      <span className="font-mono text-lg font-bold text-indigo-700">{formatCurrency(totals.net)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-slate-500">Immediate Paid:</span>
+                    <span className="font-mono font-semibold text-emerald-700">{formatCurrency(totals.paid)}</span>
+                  </div>
+
+                  <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-700">Supplier Balance:</span>
+                      <span className={`font-mono text-base font-bold ${totals.balance > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                        {formatCurrency(totals.balance)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {totals.overpaid && (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
+                      Immediate payment cannot exceed the receipt net amount.
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
             <OperationActions
@@ -1332,60 +1696,137 @@ export default function PurchasesPage() {
         </OperationModal>
       )}
 
-      {serialEdit && (
-        <OperationModal
-          title="Edit GRN Serial Numbers"
-          description="Serials can be changed only while the original received serials are still available in the receiving store."
-          onClose={() => !saving && setSerialEdit(null)}
-          width="max-w-2xl"
-        >
-          <form onSubmit={submitSerialEdit} className="space-y-5 p-6">
-            {notice?.type === 'error' && (
-              <OperationNotice type="error">{notice.message}</OperationNotice>
-            )}
-            <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm">
-              <div className="font-bold text-slate-900">{serialEdit.itemDescription}</div>
-              <div className="mt-1 font-mono text-xs text-slate-500">
-                {serialEdit.receiptNo} / {serialEdit.itemCode}
-              </div>
-            </div>
-            <OperationField label={`Serial Numbers (${serialEdit.qty} required)`} required>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {serialInputRows(serialEdit.serialNumbers, String(serialEdit.qty), '0').map((serialNo, serialIndex) => (
-                  <input
-                    key={serialIndex}
-                    value={serialNo}
-                    onChange={(event) =>
-                      setSerialEdit((current) =>
-                        current
-                          ? {
-                              ...current,
-                              serialNumbers: updateSerialInput(
-                                current.serialNumbers,
-                                String(current.qty),
-                                '0',
-                                serialIndex,
-                                event.target.value
-                              ),
-                            }
-                          : current
-                      )
-                    }
-                    className={inputClass}
-                    placeholder={`Serial #${serialIndex + 1}`}
-                    required
-                  />
-                ))}
-              </div>
-            </OperationField>
-            <OperationActions
-              onCancel={() => setSerialEdit(null)}
-              saving={saving}
-              submitLabel="Update Serials"
-            />
-          </form>
-        </OperationModal>
+      {viewingReceipt && (
+        <GrnDetailModal
+          receipt={viewingReceipt}
+          loading={loadingViewingReceipt}
+          onClose={() => setViewingReceipt(null)}
+          canEditSerials={canCreate}
+          onEditSerial={(detailId) => openSerialEditModal(viewingReceipt, detailId)}
+          onPrintLabels={(receiptId) => openBarcodeLabels(receiptId)}
+        />
       )}
+
+      {serialEdit && (() => {
+        const serializedList = serialEdit.receipt.details.filter(
+          (line) => line.item?.is_serialized || (line.serial_numbers?.length ?? 0) > 0
+        );
+        const currentDetail =
+          serializedList.find((d) => d.id === serialEdit.selectedDetailId) ?? serializedList[0];
+        const currentUnits = currentDetail ? currentDetail.QTY + numeric(currentDetail.free_qty) : 0;
+        const currentItemDesc = currentDetail
+          ? currentDetail.Item_description ?? currentDetail.item?.item_description ?? currentDetail.Item_code
+          : '';
+        const currentSerials = currentDetail ? serialEdit.serialsByDetail[currentDetail.id] ?? '' : '';
+
+        return (
+          <OperationModal
+            title="Edit GRN Serial Numbers"
+            description={`GRN: ${serialEdit.receipt.Invoice_no} · ${serialEdit.receipt.supplier?.name ?? serialEdit.receipt.supplier_code}`}
+            onClose={() => !saving && setSerialEdit(null)}
+            width="max-w-2xl"
+          >
+            <form onSubmit={submitSerialEdit} className="space-y-5 p-6">
+              {notice?.type === 'error' && (
+                <OperationNotice type="error">{notice.message}</OperationNotice>
+              )}
+
+              {serializedList.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+                  <span className="text-xs font-semibold text-slate-500">Items:</span>
+                  {serializedList.map((det) => {
+                    const isSelected = det.id === currentDetail.id;
+                    const detUnits = det.QTY + numeric(det.free_qty);
+                    const count = parseSerialNumbers(serialEdit.serialsByDetail[det.id] ?? '').length;
+                    const isComplete = count === detUnits;
+
+                    return (
+                      <button
+                        key={det.id}
+                        type="button"
+                        onClick={() =>
+                          setSerialEdit((curr) =>
+                            curr ? { ...curr, selectedDetailId: det.id } : null
+                          )
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                          isSelected
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        <span>{det.Item_code}</span>
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                            isSelected
+                              ? 'bg-white/20 text-white'
+                              : isComplete
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {count}/{detUnits}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm">
+                <div className="font-bold text-slate-900">{currentItemDesc}</div>
+                <div className="mt-1 font-mono text-xs text-slate-500">
+                  {serialEdit.receipt.Invoice_no} / {currentDetail.Item_code}
+                </div>
+              </div>
+
+              <OperationField label={`Serial Numbers (${currentUnits} required)`} required>
+                <div className="grid gap-3 sm:grid-cols-2" data-serial-group>
+                  {serialInputRows(currentSerials, String(currentUnits), '0').map((serialNo, serialIndex) => (
+                    <input
+                      key={serialIndex}
+                      value={serialNo}
+                      onKeyDown={focusNextSerialInput}
+                      onChange={(event) => {
+                        const updated = updateSerialInput(
+                          currentSerials,
+                          String(currentUnits),
+                          '0',
+                          serialIndex,
+                          event.target.value
+                        );
+                        setSerialEdit((current) =>
+                          current
+                            ? {
+                                ...current,
+                                serialsByDetail: {
+                                  ...current.serialsByDetail,
+                                  [currentDetail.id]: updated,
+                                },
+                              }
+                            : current
+                        );
+                      }}
+                      className={inputClass}
+                      placeholder={`Serial #${serialIndex + 1}`}
+                      required
+                    />
+                  ))}
+                </div>
+              </OperationField>
+              <OperationActions
+                onCancel={() => setSerialEdit(null)}
+                saving={saving}
+                submitLabel={
+                  serializedList.length > 1
+                    ? `Update ${currentDetail.Item_code} Serials`
+                    : 'Update Serials'
+                }
+              />
+            </form>
+          </OperationModal>
+        );
+      })()}
 
       {quickSupplierOpen && (
         <OperationModal title="Add Supplier" description="Create a supplier without leaving the GRN." onClose={() => !saving && setQuickSupplierOpen(false)} width="max-w-xl">
@@ -1437,24 +1878,3 @@ export default function PurchasesPage() {
 
 const inputClass =
   'w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500';
-const discountTypeClass = `${inputClass} !w-24 shrink-0`;
-const discountAmountClass = `${inputClass} !w-auto min-w-0 flex-1`;
-
-function SummaryRow({
-  label,
-  value,
-  emphasis = false,
-}: {
-  label: string;
-  value: string;
-  emphasis?: boolean;
-}) {
-  return (
-    <div className="mt-3 flex items-center justify-between gap-4">
-      <span className={emphasis ? 'font-semibold text-white' : 'text-sm text-slate-400'}>{label}</span>
-      <span className={emphasis ? 'text-lg font-bold text-white' : 'text-sm font-semibold text-slate-200'}>
-        {value}
-      </span>
-    </div>
-  );
-}

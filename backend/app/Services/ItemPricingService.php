@@ -44,17 +44,22 @@ class ItemPricingService
      * Enforces the selected tier's quantity and price range. No-op for items
      * without wholesale pricing (those use the generic sales criteria instead).
      */
-    public function assertTierRules(Item $item, string $type, int $qty, float $unitPrice, int|string $index): void
+    public function assertTierRules(Item $item, string $type, int $qty, float $unitPrice, int|string $index, ?ItemBatch $batch = null): void
     {
         if (! $item->wholesale_enabled) {
             return;
         }
 
         $label = $type === self::WHOLESALE ? 'wholesale' : 'retail';
-        $minQty = $item->getAttribute("{$type}_min_qty");
-        $maxQty = $item->getAttribute("{$type}_max_qty");
-        $minPrice = $item->getAttribute("{$type}_min_price");
-        $maxPrice = $item->getAttribute("{$type}_max_price");
+        $rangeOwner = $item->is_batch ? $batch : $item;
+        if (! $rangeOwner) {
+            return;
+        }
+
+        $minQty = $rangeOwner->getAttribute("{$type}_min_qty");
+        $maxQty = $rangeOwner->getAttribute("{$type}_max_qty");
+        $minPrice = $rangeOwner->getAttribute("{$type}_min_price");
+        $maxPrice = $rangeOwner->getAttribute("{$type}_max_price");
 
         if ($minQty !== null && $qty < (int) $minQty) {
             throw ValidationException::withMessages([

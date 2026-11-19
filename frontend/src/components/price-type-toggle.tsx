@@ -1,6 +1,6 @@
 'use client';
 
-import type { StockItem } from '@/lib/inventory';
+import type { StockBatch, StockItem } from '@/lib/inventory';
 import { PRICE_TYPE_LABELS, tierHint, type PriceType } from '@/lib/wholesale';
 
 /**
@@ -12,16 +12,18 @@ export function PriceTypeToggle({
   value,
   onChange,
   issue,
+  batch,
 }: {
   item: StockItem | undefined;
   value: PriceType;
   onChange: (value: PriceType) => void;
   /** Rule the line currently breaks, shown in red. */
   issue?: string | null;
+  batch?: StockBatch;
 }) {
   if (!item?.wholesale_enabled) return null;
 
-  const hint = tierHint(item, value);
+  const hint = tierHint(item, value, batch);
 
   return (
     <span className="inline-flex flex-wrap items-center gap-2">

@@ -373,6 +373,9 @@ class ItemController extends GeneratedCodeCrudController
 
         if ($isBatch) {
             $validated['standard_wholesale_price'] = null;
+            foreach (self::WHOLESALE_TIER_FIELDS as $field) {
+                $validated[$field] = null;
+            }
         } elseif ((float) $value('standard_wholesale_price') <= 0) {
             throw ValidationException::withMessages([
                 'standard_wholesale_price' => 'Wholesale price must be greater than zero when wholesale pricing is enabled.',
