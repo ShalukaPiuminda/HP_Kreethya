@@ -46,7 +46,7 @@ export default function HpDeliveryOrderPage() {
         <button onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white"><Printer className="h-4 w-4" /> Print / Save PDF</button>
       </div>
 
-      <article className="min-h-[1050px] bg-white p-10 text-slate-950 shadow-sm ring-1 ring-slate-200 print:min-h-0 print:p-0 print:shadow-none print:ring-0">
+      <article className="paper min-h-[1050px] bg-white p-10 text-slate-950 shadow-sm ring-1 ring-slate-200 print:min-h-0 print:p-0 print:shadow-none print:ring-0">
         <header className="flex items-start justify-between border-b-2 border-slate-900 pb-6">
           <div>
             <div className="text-2xl font-black tracking-tight">HP-KREETHYA</div>

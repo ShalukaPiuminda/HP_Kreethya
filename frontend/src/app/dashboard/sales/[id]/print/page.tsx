@@ -142,7 +142,7 @@ export default function SalesInvoicePrintPage() {
       </div>
 
       {/* Invoice sheet (140 x 245 mm), with 8mm padding in preview and 8mm page margins in print. */}
-      <article className="invoice-sheet flex w-[140mm] flex-col bg-white p-[8mm] text-[11px] leading-snug text-slate-950 shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
+      <article className="paper invoice-sheet flex w-[140mm] flex-col bg-white p-[8mm] text-[11px] leading-snug text-slate-950 shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
         <header className="grid grid-cols-[1fr_auto] items-start gap-3 border-b border-slate-300 pb-2">
           <div className="flex min-w-0 items-center gap-2.5">
             {company?.logo && (

@@ -116,7 +116,7 @@ export function AfterSalesReceipt({
 
       <article
         style={{ fontFamily: PRINT_FONT, letterSpacing: '0.02em' }}
-        className="receipt-sheet flex min-h-[140mm] w-[245mm] flex-col bg-white p-[8mm] text-[12px] leading-snug text-black shadow-sm ring-1 ring-slate-200 print:min-h-0 print:w-full print:p-0 print:shadow-none print:ring-0"
+        className="paper receipt-sheet flex min-h-[140mm] w-[245mm] flex-col bg-white p-[8mm] text-[12px] leading-snug text-black shadow-sm ring-1 ring-slate-200 print:min-h-0 print:w-full print:p-0 print:shadow-none print:ring-0"
       >
         <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 border-b-2 border-black pb-1.5">
           <div className="flex min-w-0 items-center gap-3">

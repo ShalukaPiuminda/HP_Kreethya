@@ -617,6 +617,71 @@ class ReportingService
             ->all();
     }
 
+    /**
+     * Monthly target vs achievement for the user's branch. Achievement uses the
+     * same sources as overview(): invoice sales, HP agreement value, and
+     * customer + HP installment + service collections.
+     */
+    public function targetAchievement(User $user, int $year): array
+    {
+        $from = sprintf('%04d-01-01', $year);
+        $to = sprintf('%04d-12-31', $year);
+        $branch = $user->BC;
+
+        $targets = SalesTarget::query()
+            ->where('BC', $branch)
+            ->where('target_year', $year)
+            ->get()
+            ->keyBy('target_month');
+
+        $sales = $this->monthlyTotals('t_invoice_sums', 'Invoice_date', 'Net_Amount', $branch, $from, $to);
+        $hp = $this->monthlyTotals('t_hire_purchase_sums', 'invoice_date', 'net_amount', $branch, $from, $to);
+        $collections = [];
+        foreach ([
+            ['t_customer_payments', 'Payment_date', 'Payment_Amount'],
+            ['t_hp_installment_payments', 'payment_date', 'total_amount'],
+            ['t_service_customer_payments', 'payment_date', 'amount'],
+        ] as [$table, $dateColumn, $amountColumn]) {
+            foreach ($this->monthlyTotals($table, $dateColumn, $amountColumn, $branch, $from, $to) as $month => $total) {
+                $collections[$month] = ($collections[$month] ?? 0) + $total;
+            }
+        }
+
+        $metric = fn (float $target, float $achieved) => [
+            'target' => round($target, 2),
+            'achieved' => round($achieved, 2),
+        ];
+
+        $months = [];
+        foreach (range(1, 12) as $month) {
+            $row = $targets->get($month);
+            $months[] = [
+                'month' => $month,
+                'label' => Carbon::create($year, $month, 1)->format('M'),
+                'sales' => $metric((float) ($row?->sales_target ?? 0), $sales[$month] ?? 0),
+                'hp' => $metric((float) ($row?->hp_target ?? 0), $hp[$month] ?? 0),
+                'collection' => $metric((float) ($row?->collection_target ?? 0), $collections[$month] ?? 0),
+            ];
+        }
+
+        $yearlyRow = $targets->get(SalesTarget::YEARLY);
+        $yearly = [];
+        foreach (['sales' => 'sales_target', 'hp' => 'hp_target', 'collection' => 'collection_target'] as $key => $column) {
+            $target = (float) ($yearlyRow?->{$column} ?? 0);
+            $achieved = (float) collect($months)->sum(fn ($row) => $row[$key]['achieved']);
+            $yearly[$key] = $metric($target, $achieved) + [
+                'percent' => $target > 0 ? round($achieved / $target * 100, 1) : null,
+            ];
+        }
+
+        return [
+            'year' => $year,
+            'bc' => $branch,
+            'months' => $months,
+            'yearly' => $yearly,
+        ];
+    }
+
     public function trialBalance(User $user, string $to): array
     {
         $accounts = MChartofAccount::query()
