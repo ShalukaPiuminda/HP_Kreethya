@@ -141,14 +141,15 @@ export default function SalesInvoicePrintPage() {
         </div>
       </div>
 
-      {/* Invoice sheet: 245 mm wide x 140 mm tall continuous form (landscape). Long invoices flow onto the
-          next 140 mm form; the totals + signatures block (.invoice-closing) always stays together on one page. */}
+      {/* Invoice sheet: 245 mm wide x 140 mm tall continuous form (landscape). Signatures are the last thing
+          printed (no footer) so a normal invoice fits on one form. Long item lists flow onto the next 140 mm
+          form; the totals + signatures block (.invoice-closing) always stays together on one page. */}
       <article className="invoice-sheet flex w-[245mm] flex-col bg-white p-[8mm] text-[11px] leading-snug text-slate-950 shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
         <header className="grid grid-cols-[1fr_auto] items-start gap-3 border-b border-slate-300 pb-2">
           <div className="flex min-w-0 items-center gap-2.5">
             {company?.logo && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={company.logo} alt="" className="h-[20mm] w-[24mm] shrink-0 object-contain" />
+              <img src={company.logo} alt="" className="h-[16mm] w-[22mm] shrink-0 object-contain" />
             )}
             <div className="min-w-0">
               <div className="text-[17px] font-black uppercase leading-tight tracking-tight">
@@ -268,10 +269,6 @@ export default function SalesInvoicePrintPage() {
             </div>
           ))}
         </section>
-
-        <footer className="mt-1 text-center text-[9px] text-slate-400">
-          System generated on {new Date().toLocaleString('en-LK')} · {invoice.Invoice_no}
-        </footer>
         </div>
       </article>
     </div>
