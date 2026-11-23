@@ -11,6 +11,8 @@ interface CustomerRecord extends CrudRecord {
   name: string;
   NIC: string | null;
   phone: string | null;
+  /** Optional extra contact number (landline or another mobile). */
+  phone2: string | null;
   address: string | null;
   latitude: string | null;
   longitude: string | null;
@@ -41,9 +43,9 @@ export default function CustomersPage() {
       singular="Customer"
       plural="Customers"
       icon={UsersRound}
-      initialValues={{ name: '', NIC: '', nic_change_reason: '', phone: '', address: '', latitude: '', longitude: '', location_note: '', is_guarantor: '1' }}
+      initialValues={{ name: '', NIC: '', nic_change_reason: '', phone: '', phone2: '', address: '', latitude: '', longitude: '', location_note: '', is_guarantor: '1' }}
       renderFormExtra={(values, onChange) => <CustomerLocationInput values={values} onChange={onChange} />}
-      searchKeys={['Code', 'name', 'NIC', 'phone']}
+      searchKeys={['Code', 'name', 'NIC', 'phone', 'phone2']}
       preparePayload={(payload, editing) => {
         const prepared: Record<string, unknown> = nicHooks.preparePayload(payload);
         // The "Also a guarantor" toggle is hidden for now: every new customer
@@ -151,6 +153,15 @@ export default function CustomersPage() {
           help: 'Used for payment and arrears SMS.',
         },
         {
+          name: 'phone2',
+          label: 'Other phone (optional)',
+          type: 'tel',
+          nullable: true,
+          maxLength: 15,
+          placeholder: 'Landline or another mobile',
+          help: 'Extra contact number. Not used for SMS.',
+        },
+        {
           name: 'address',
           label: 'Address',
           type: 'textarea',
@@ -209,7 +220,16 @@ export default function CustomersPage() {
             </div>
           ),
         },
-        { key: 'phone', label: 'Phone' },
+        {
+          key: 'phone',
+          label: 'Phone',
+          render: (record) => (
+            <div>
+              <div>{record.phone || <span className="text-xs text-slate-400">—</span>}</div>
+              {record.phone2 && <div className="mt-0.5 text-xs text-slate-500">{record.phone2}</div>}
+            </div>
+          ),
+        },
         {
           key: 'location', label: 'Location',
           render: (record) => record.latitude != null && record.longitude != null ? (

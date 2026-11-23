@@ -10,7 +10,7 @@ class Customer extends Model
     use \App\Models\Concerns\LogsActivity;
 
     protected $table = 'customers';
-    protected $fillable = ['Code', 'name', 'NIC', 'phone', 'address', 'latitude', 'longitude', 'location_note', 'advance_balance', 'BC', 'UID'];
+    protected $fillable = ['Code', 'name', 'NIC', 'phone', 'phone2', 'address', 'latitude', 'longitude', 'location_note', 'advance_balance', 'BC', 'UID'];
     public $timestamps = false;
 
     protected $casts = [

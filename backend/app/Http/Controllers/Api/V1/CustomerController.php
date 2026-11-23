@@ -49,6 +49,8 @@ class CustomerController extends GeneratedCodeCrudController
                 Rule::unique('customers', 'NIC')->ignore($model?->getKey()),
             ],
             'phone' => $this->mobilePhoneRules(),
+            // Optional extra contact number: landline or another mobile. Not used for SMS.
+            'phone2' => ['nullable', 'string', 'max:15', 'regex:/^\+?[0-9][0-9\s\-]{5,14}$/'],
             'address' => ['nullable', 'string'],
             'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
@@ -163,7 +165,7 @@ class CustomerController extends GeneratedCodeCrudController
         $toggle = $this->guarantorToggle();
 
         DB::transaction(function () use ($record, $validated, $snapshots, $user, &$reason, $toggle) {
-            $tracked = ['name', 'NIC', 'phone', 'address'];
+            $tracked = ['name', 'NIC', 'phone', 'phone2', 'address'];
             $before = $record->only($tracked);
             $nicChanging = array_key_exists('NIC', $validated)
                 && Nic::normalise((string) $validated['NIC']) !== Nic::normalise((string) $record->NIC);
@@ -237,7 +239,7 @@ class CustomerController extends GeneratedCodeCrudController
 
     protected function searchableColumns(): array
     {
-        return ['Code', 'name', 'NIC', 'phone'];
+        return ['Code', 'name', 'NIC', 'phone', 'phone2'];
     }
 
     protected function defaultOrderColumn(): string
