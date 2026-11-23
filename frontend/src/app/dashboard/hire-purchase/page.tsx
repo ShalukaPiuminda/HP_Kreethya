@@ -743,6 +743,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const [quickAddForm, setQuickAddForm] = useState<PersonQuickAddForm>(emptyPersonQuickAdd);
   const [quickAddSaving, setQuickAddSaving] = useState(false);
   const [calculation, setCalculation] = useState<HpCalculation | null>(null);
+  const [calculationError, setCalculationError] = useState<string | null>(null);
   // Custom scheme only: this agreement's own terms, loaded from the scheme's defaults.
   const [schemeTerms, setSchemeTerms] = useState<HpSchemeTerms | null>(null);
   // Until the user edits it, the 1st installment field follows the monthly installment.
@@ -800,13 +801,17 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const dpRequired = calculation?.down_payment_required ?? customTerms?.DownpaymentRequired ?? schemeFlag(selectedSchema?.DownpaymentRequired, true);
   const docInCapital = calculation?.document_charge_in_capital ?? customTerms?.IncludeDocumentCharge ?? schemeFlag(selectedSchema?.IncludeDocumentCharge, true);
   const collectFirst = calculation?.collect_first_installment ?? customTerms?.CollectFirstInstallment ?? schemeFlag(selectedSchema?.CollectFirstInstallment, false);
-  const netAmount = useMemo(() => lines.reduce((total, line) => {
+  const { grossItemsAmount, lineDiscountTotal } = useMemo(() => lines.reduce((totals, line) => {
     const item = options.items.find((candidate) => candidate.item_code === line.item_code);
     const batch = item?.batches.find((candidate) => candidate.batch_no === line.batch_no && candidate.store_id === selectedStore);
     const price = !item ? 0 : item.is_batch ? batchPrice(batch, line.price_type) : Number(line.unit_price || standardPrice(item, line.price_type));
     const gross = price * Number(line.qty || 0);
-    return total + gross - discountAmount(gross, line.discount, line.discount_type);
-  }, 0), [lines, options.items, selectedStore]);
+    return {
+      grossItemsAmount: totals.grossItemsAmount + gross,
+      lineDiscountTotal: totals.lineDiscountTotal + discountAmount(gross, line.discount, line.discount_type),
+    };
+  }, { grossItemsAmount: 0, lineDiscountTotal: 0 }), [lines, options.items, selectedStore]);
+  const netAmount = grossItemsAmount - lineDiscountTotal;
   const headerDiscountAmount = discountAmount(netAmount, form.discount, form.discount_type);
   const itemNetAmount = Math.max(0, netAmount - headerDiscountAmount);
   // Scheme down payment % of the net item value (same formula as the server).
@@ -843,7 +848,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
 
   useEffect(() => {
     if (!form.schema_type || itemNetAmount <= 0 || downPayment > itemNetAmount || customTermsError) {
-      const clearTimer = window.setTimeout(() => setCalculation(null), 0);
+      const clearTimer = window.setTimeout(() => { setCalculation(null); setCalculationError(null); }, 0);
       return () => window.clearTimeout(clearTimer);
     }
     const timer = window.setTimeout(async () => {
@@ -856,8 +861,11 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
           scheme: schemePayloadKey ? JSON.parse(schemePayloadKey) : null,
         });
         setCalculation(response.data || null);
-      } catch {
+        setCalculationError(null);
+      } catch (error) {
+        // Show why the scheme could not be calculated (e.g. no document charge range for this amount).
         setCalculation(null);
+        setCalculationError(getApiErrorMessage(error, 'Could not calculate the installment plan.'));
       }
     }, 250);
     return () => window.clearTimeout(timer);
@@ -988,7 +996,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               : dpRequired && form.down_payment_mode === 'partial' && (Number(form.down_payment_received || 0) <= 0 || Number(form.down_payment_received) >= downPayment)
                 ? 'Enter the part of the down payment received now (less than the agreed amount).'
                 : !calculation
-                  ? 'Calculating the installment plan...'
+                  ? calculationError || 'Calculating the installment plan...'
                   : !docChargeConfirmed
                     ? 'Confirm the document charge has been received from the customer.'
                   : collectFirst && firstInstallment <= 0
@@ -1112,7 +1120,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
           {selectedSchema && !customTerms && (
             <div className="mt-4 flex flex-wrap gap-2">
               <Badge icon={CalendarClock} tone="indigo">{selectedSchema.NoOfInstallment} installments</Badge>
-              <Badge icon={Percent}>Rate {Number(selectedSchema.InstallmentRate)}%</Badge>
+              <Badge icon={Percent}>Rate {Number(selectedSchema.InstallmentRate)}% / month</Badge>
               <Badge icon={Banknote}>{dpRequired ? `Down payment ${Number(selectedSchema.DownpaymentPrecentage)}%` : 'No down payment'}</Badge>
               <Badge icon={FileText}>
                 Document charge{' '}
@@ -1533,10 +1541,19 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
             meta={`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} · ${totalUnits} ${totalUnits === 1 ? 'unit' : 'units'}`}
           >
             <div className="space-y-2.5 px-5 py-4">
+              {lineDiscountTotal > 0 && (
+                <>
+                  <SummaryRow label="Items total" value={money(grossItemsAmount)} />
+                  <SummaryRow label="Line discounts" value={`− ${money(lineDiscountTotal)}`} tone="rose" />
+                </>
+              )}
               <SummaryRow label="Items after line discounts" value={money(netAmount)} />
               <SummaryRow label="Header discount" value={headerDiscountAmount > 0 ? `− ${money(headerDiscountAmount)}` : money(0)} tone={headerDiscountAmount > 0 ? 'rose' : undefined} />
               <SummaryHighlight label="Net Items" value={money(itemNetAmount)} />
-              <SummaryRow label="Down payment" value={dpRequired ? money(downPayment) : 'Not required'} />
+              <SummaryRow label="Down payment" value={dpRequired ? `− ${money(downPayment)}` : 'Not required'} tone={dpRequired && downPayment > 0 ? 'rose' : undefined} />
+              {dpRequired && downPayment > 0 && (
+                <SummaryRow label="Balance after down payment" value={money(Math.max(0, Math.round((itemNetAmount - downPayment) * 100) / 100))} />
+              )}
               {downPaymentBalance > 0 && (
                 <>
                   <SummaryRow label="Down payment received now" value={money(downPaymentReceived)} />
@@ -1552,12 +1569,15 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               {advanceAmount > 0 && (
                 <SummaryRow label="Advance used" value={`− ${money(advanceAmount)}`} tone="emerald" />
               )}
-              <SummaryRow label="Tender now" value={money(tenderAmount)} tone="emerald" />
             </div>
             {calculation ? (
               <>
                 <div className="space-y-2.5 border-t border-slate-200 px-5 py-4">
                   <SummaryRow label="Interest" value={money(calculation.interest_amount)} />
+                  <SummaryRow
+                    label="Balance after down payment + interest"
+                    value={money(Math.round((Number(calculation.principal || 0) + Number(calculation.interest_amount || 0)) * 100) / 100)}
+                  />
                   <SummaryRow label={docInCapital ? 'Document charge' : 'Document charge (paid now)'} value={docInCapital ? money(calculation.document_charge) : money(0)} />
                   <SummaryRow label="Transport" value={money(calculation.transport)} />
                   {Number(calculation.rounding_adjustment || 0) > 0 && (
@@ -1573,6 +1593,11 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                   <span className="text-lg font-bold tabular-nums text-indigo-950">{money(calculation.installment_monthly)}</span>
                 </div>
               </>
+            ) : calculationError ? (
+              <div className="flex items-start gap-2 border-t border-rose-200 bg-rose-50 px-5 py-4 text-xs font-medium text-rose-700">
+                <Calculator className="mt-px h-4 w-4 shrink-0 text-rose-500" />
+                {calculationError}
+              </div>
             ) : (
               <div className="flex items-start gap-2 border-t border-slate-200 bg-slate-50 px-5 py-4 text-xs text-slate-500">
                 <Calculator className="mt-px h-4 w-4 shrink-0 text-slate-400" />

@@ -117,19 +117,19 @@ class CustomHpSchemeTest extends TestCase
     {
         MSchema::ensureCustom('HQ');
         MSchema::create([
-            'SchemaType' => 'NORMAL', 'DownpaymentPrecentage' => 10, 'InstallmentRate' => 10, 'NoOfInstallment' => 10,
+            'SchemaType' => 'NORMAL', 'DownpaymentPrecentage' => 10, 'InstallmentRate' => 1, 'NoOfInstallment' => 10,
             'DocumentCharagePrecentage' => 0, 'PanaltyCharage' => 2, 'GracePeriodDays' => 5, 'BC' => 'HQ', 'UID' => 'admin',
         ]);
-        $overrides = ['InstallmentRate' => 20, 'NoOfInstallment' => 4, 'DocumentChargeType' => 'fixed', 'DocumentChargeAmount' => 400];
+        $overrides = ['InstallmentRate' => 5, 'NoOfInstallment' => 4, 'DocumentChargeType' => 'fixed', 'DocumentChargeAmount' => 400];
 
-        // Custom: 10,000 + 20% interest + 400 document charge = 12,400 over 4 = 3,100.
+        // Custom: 10,000 + 5% x 4 months interest + 400 document charge = 12,400 over 4 = 3,100.
         $this->postJson('/api/v1/hp/calculate', ['schema_type' => 'CUSTOM', 'net_amount' => 10000, 'scheme' => $overrides])
             ->assertOk()
             ->assertJsonPath('data.no_of_installments', 4)
             ->assertJsonPath('data.document_charge', 400)
             ->assertJsonPath('data.installment_monthly', 3100);
 
-        // Normal scheme ignores them: 10,000 + 10% = 11,000 over 10 = 1,100.
+        // Normal scheme ignores them: 10,000 + 1% x 10 months = 11,000 over 10 = 1,100.
         $this->postJson('/api/v1/hp/calculate', ['schema_type' => 'NORMAL', 'net_amount' => 10000, 'scheme' => $overrides])
             ->assertOk()
             ->assertJsonPath('data.no_of_installments', 10)

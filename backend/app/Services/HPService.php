@@ -62,7 +62,9 @@ class HPService
         }
 
         $principal = round($netAmount - $downPayment, 2);
-        $interestAmount = round($principal * ((float) $schema->InstallmentRate / 100), 2);
+        $installmentCount = max(1, (int) $schema->NoOfInstallment);
+        // InstallmentRate is a monthly rate: one month's interest times the number of installments.
+        $interestAmount = round($principal * (float) $schema->InstallmentRate * $installmentCount / 100, 2);
 
         $docChargeType = $schema->DocumentChargeType ?? 'percentage';
         $appliedRate = 0.0;
@@ -100,10 +102,13 @@ class HPService
         $upfrontDocumentCharge = $documentChargeInCapital ? 0.0 : $documentCharge;
         $transport = round((float) ($data['transport'] ?? 0), 2);
         $rawGrossHpAmount = round($principal + $interestAmount + $financedDocumentCharge + $transport, 2);
-        $installmentCount = max(1, (int) $schema->NoOfInstallment);
         // Installments are always whole numbers: round the monthly amount up and
         // let the HP total grow by the difference (shown as the round-up adjustment).
-        $installmentMonthly = (float) ceil(round($rawGrossHpAmount / $installmentCount, 2));
+        // Done in integer cents: rounding to 2 decimals before ceil() could round down
+        // (e.g. 88000.01 / 4 = 22000.0025 -> 22000) and undercharge the agreement.
+        $rawCents = (int) round($rawGrossHpAmount * 100);
+        $perInstallmentCents = $installmentCount * 100;
+        $installmentMonthly = (float) intdiv($rawCents + $perInstallmentCents - 1, $perInstallmentCents);
         $grossHpAmount = round($installmentMonthly * $installmentCount, 2);
         $roundingAdjustment = round($grossHpAmount - $rawGrossHpAmount, 2);
         $contractAmount = round($downPayment + $upfrontDocumentCharge + $grossHpAmount, 2);
@@ -124,7 +129,7 @@ class HPService
             'gross_hp_amount' => $grossHpAmount,
             'contract_amount' => $contractAmount,
             'installment_monthly' => $installmentMonthly,
-            'no_of_installments' => (int) $schema->NoOfInstallment,
+            'no_of_installments' => $installmentCount,
             'recommended_down_payment' => $downPaymentRequired
                 ? round($netAmount * ((float) $schema->DownpaymentPrecentage / 100), 2)
                 : 0.0,

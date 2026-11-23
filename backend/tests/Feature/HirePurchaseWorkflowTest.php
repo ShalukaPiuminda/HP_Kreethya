@@ -63,7 +63,7 @@ class HirePurchaseWorkflowTest extends TestCase
         MSchema::create([
             'SchemaType' => 'HP-4',
             'DownpaymentPrecentage' => 20,
-            'InstallmentRate' => 10,
+            'InstallmentRate' => 2.5, // monthly: 10% over 4 installments
             'NoOfInstallment' => 4,
             'DocumentCharagePrecentage' => 2,
             'PanaltyCharage' => 2.5,
@@ -592,6 +592,43 @@ class HirePurchaseWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_interest_rate_is_monthly(): void
+    {
+        $this->createSchemeOption('HP-12', [
+            'InstallmentRate' => 3,
+            'NoOfInstallment' => 12,
+            'DocumentCharagePrecentage' => 0,
+        ]);
+
+        // 34,990 financed x 3% x 12 months = 12,596.40 interest; 47,586.40 / 12 = 3,965.53 -> 3,966.
+        $this->postJson('/api/v1/hp/calculate', [
+            'schema_type' => 'HP-12',
+            'net_amount' => 54990,
+            'down_payment' => 20000,
+        ])->assertOk()
+            ->assertJsonPath('data.interest_amount', 12596.4)
+            ->assertJsonPath('data.installment_monthly', 3966)
+            ->assertJsonPath('data.gross_hp_amount', 47592)
+            ->assertJsonPath('data.rounding_adjustment', 5.6)
+            ->assertJsonPath('data.contract_amount', 67592);
+    }
+
+    public function test_monthly_installment_never_rounds_down(): void
+    {
+        $this->createSchemeOption('HP-ROUND', ['IncludeDocumentCharge' => false]);
+
+        // Financed 88000.01 over 4 = 22000.0025: must round up to 22001, never down to 22000.
+        $this->postJson('/api/v1/hp/calculate', [
+            'schema_type' => 'HP-ROUND',
+            'net_amount' => 100000,
+            'down_payment' => 20000,
+            'transport' => 0.01,
+        ])->assertOk()
+            ->assertJsonPath('data.installment_monthly', 22001)
+            ->assertJsonPath('data.gross_hp_amount', 88004)
+            ->assertJsonPath('data.rounding_adjustment', 3.99);
+    }
+
     public function test_document_charge_outside_capital_is_collected_upfront(): void
     {
         $this->createSchemeOption('HP-DOC-UP', ['IncludeDocumentCharge' => false]);
@@ -692,7 +729,7 @@ class HirePurchaseWorkflowTest extends TestCase
         MSchema::create(array_merge([
             'SchemaType' => $type,
             'DownpaymentPrecentage' => 20,
-            'InstallmentRate' => 10,
+            'InstallmentRate' => 2.5,
             'NoOfInstallment' => 4,
             'DocumentCharagePrecentage' => 2,
             'PanaltyCharage' => 2.5,

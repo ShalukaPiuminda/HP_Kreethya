@@ -189,7 +189,7 @@ export default function SchemasPage() {
         { name: 'SchemaType', label: 'Scheme Name' },
         { name: 'DownpaymentRequired', label: 'Down Payment Required', type: 'toggle' },
         { name: 'DownpaymentPrecentage', label: 'Down Payment %', type: 'number' },
-        { name: 'InstallmentRate', label: 'Interest Rate %', type: 'number' },
+        { name: 'InstallmentRate', label: 'Monthly Interest Rate %', type: 'number' },
         { name: 'NoOfInstallment', label: 'Installments', type: 'number' },
         { name: 'DocumentChargeType', label: 'Document Charge Type' },
         { name: 'DocumentCharagePrecentage', label: 'Document Charge %', type: 'number' },
@@ -215,7 +215,7 @@ export default function SchemasPage() {
                 </span>
               )}
               <div className="text-xs text-slate-500">
-                {isOn(record.is_custom) ? 'Defaults: ' : ''}{record.NoOfInstallment} months @ {record.InstallmentRate}% interest
+                {isOn(record.is_custom) ? 'Defaults: ' : ''}{record.NoOfInstallment} months @ {record.InstallmentRate}% interest per month
               </div>
             </div>
           ),
@@ -236,8 +236,8 @@ export default function SchemasPage() {
         },
         {
           key: 'InstallmentRate',
-          label: 'Interest Rate',
-          render: (record) => `${record.InstallmentRate}%`,
+          label: 'Monthly Interest',
+          render: (record) => `${record.InstallmentRate}% / month`,
         },
         {
           key: 'NoOfInstallment',
@@ -417,7 +417,7 @@ function SchemeCustomForm({
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Interest Rate <span className="text-rose-500">*</span>
+                    Monthly Interest Rate <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
                     <input
@@ -825,7 +825,7 @@ function SchemeCustomForm({
             </span>
             <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200">
               <Percent className="h-3.5 w-3.5 text-indigo-600" />
-              {values.InstallmentRate || 0}% Interest
+              {values.InstallmentRate || 0}% Interest / month
             </span>
             <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200">
               <Coins className="h-3.5 w-3.5 text-emerald-600" />

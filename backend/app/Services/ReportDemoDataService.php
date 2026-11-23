@@ -170,7 +170,7 @@ class ReportDemoDataService
             $schema = MSchema::query()->create([
                 'SchemaType' => self::PREFIX.'-HP-06',
                 'DownpaymentPrecentage' => 20,
-                'InstallmentRate' => 12,
+                'InstallmentRate' => 2,
                 'NoOfInstallment' => 6,
                 'DocumentCharagePrecentage' => 2,
                 'PanaltyCharage' => 2.5,

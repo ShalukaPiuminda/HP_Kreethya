@@ -47,7 +47,7 @@ export function CustomSchemeTerms({
         <Field label="Installments" required>
           <IconSlot icon={CalendarClock}>{numberInput('NoOfInstallment', { min: '1', max: '120', step: '1' })}</IconSlot>
         </Field>
-        <Field label="Interest rate %" required>
+        <Field label="Monthly interest rate %" required>
           <IconSlot icon={Percent}>{numberInput('InstallmentRate', { max: '100' })}</IconSlot>
         </Field>
         <Field label="Penalty %">
