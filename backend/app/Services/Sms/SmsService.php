@@ -177,7 +177,7 @@ class SmsService
                 'invoice_no' => $agreement->agreement_no ?: $agreement->invoice_no,
                 'paid_amount' => $paidAmount,
                 'amount' => $paidAmount,
-                'balance' => (float) $agreement->outstanding_amount,
+                'balance' => (float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding,
             ]);
 
             return $this->send('payment', $this->hpPhone($agreement), $message, [

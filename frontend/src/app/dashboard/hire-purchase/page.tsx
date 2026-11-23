@@ -131,6 +131,14 @@ type OpeningInstallmentForm = {
   balance_amount: string;
 };
 
+type DownPaymentMode = 'full' | 'partial' | 'none';
+
+const DOWN_PAYMENT_MODES: { value: DownPaymentMode; label: string }[] = [
+  { value: 'full', label: 'Paid in full' },
+  { value: 'partial', label: 'Part paid' },
+  { value: 'none', label: 'Not paid today' },
+];
+
 type AgreementForm = {
   invoice_date: string;
   reference_no: string;
@@ -140,6 +148,8 @@ type AgreementForm = {
   schema_type: string;
   store_id: string;
   down_payment: string;
+  down_payment_mode: DownPaymentMode;
+  down_payment_received: string;
   advance_amount: string;
   first_installment_amount: string;
   down_payment_method: string;
@@ -189,6 +199,8 @@ const emptyForm = (): AgreementForm => ({
   schema_type: '',
   store_id: '',
   down_payment: '0',
+  down_payment_mode: 'full',
+  down_payment_received: '',
   advance_amount: '0',
   first_installment_amount: '',
   down_payment_method: 'cash',
@@ -360,7 +372,7 @@ export default function HirePurchasePage() {
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [openingOpen, setOpeningOpen] = useState(false);
-  const [action, setAction] = useState<'convert' | 'return' | null>(null);
+  const [action, setAction] = useState<AgreementAction | null>(null);
 
   // The agreement list depends on search/status; options and summary do not,
   // so typing in the search box only refetches the list.
@@ -540,7 +552,21 @@ export default function HirePurchasePage() {
         />
       )}
 
-      {selected && action && options && (
+      {selected && action === 'downpayment' && options && (
+        <DownPaymentModal
+          agreement={selected}
+          options={options}
+          onClose={() => setAction(null)}
+          onSaved={(agreement, message) => {
+            setAction(null);
+            setSelected(agreement);
+            setNotice({ type: 'success', text: `Down payment collected.${smsNote(message)}` });
+            load();
+          }}
+        />
+      )}
+
+      {selected && (action === 'convert' || action === 'return') && options && (
         <AgreementActionModal
           agreement={selected}
           action={action}
@@ -721,6 +747,8 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const [schemeTerms, setSchemeTerms] = useState<HpSchemeTerms | null>(null);
   // Until the user edits it, the 1st installment field follows the monthly installment.
   const [firstInstallmentTouched, setFirstInstallmentTouched] = useState(false);
+  // Until the user edits it, the agreed down payment follows the scheme's recommended amount.
+  const [downPaymentTouched, setDownPaymentTouched] = useState(false);
   // The upfront document charge amount the user confirmed as received. If the
   // amount changes afterwards (scheme, items or down payment), it must be confirmed again.
   const [docChargeConfirmedAmount, setDocChargeConfirmedAmount] = useState<number | null>(null);
@@ -772,7 +800,30 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const dpRequired = calculation?.down_payment_required ?? customTerms?.DownpaymentRequired ?? schemeFlag(selectedSchema?.DownpaymentRequired, true);
   const docInCapital = calculation?.document_charge_in_capital ?? customTerms?.IncludeDocumentCharge ?? schemeFlag(selectedSchema?.IncludeDocumentCharge, true);
   const collectFirst = calculation?.collect_first_installment ?? customTerms?.CollectFirstInstallment ?? schemeFlag(selectedSchema?.CollectFirstInstallment, false);
-  const downPayment = dpRequired ? Number(form.down_payment || 0) : 0;
+  const netAmount = useMemo(() => lines.reduce((total, line) => {
+    const item = options.items.find((candidate) => candidate.item_code === line.item_code);
+    const batch = item?.batches.find((candidate) => candidate.batch_no === line.batch_no && candidate.store_id === selectedStore);
+    const price = !item ? 0 : item.is_batch ? batchPrice(batch, line.price_type) : Number(line.unit_price || standardPrice(item, line.price_type));
+    const gross = price * Number(line.qty || 0);
+    return total + gross - discountAmount(gross, line.discount, line.discount_type);
+  }, 0), [lines, options.items, selectedStore]);
+  const headerDiscountAmount = discountAmount(netAmount, form.discount, form.discount_type);
+  const itemNetAmount = Math.max(0, netAmount - headerDiscountAmount);
+  // Scheme down payment % of the net item value (same formula as the server).
+  const downPaymentPercent = Number(customTerms?.DownpaymentPrecentage ?? selectedSchema?.DownpaymentPrecentage ?? 0);
+  const recommendedDownPayment = dpRequired ? Math.round(itemNetAmount * downPaymentPercent) / 100 : 0;
+  // Until the user edits it, the agreed down payment follows the recommended amount.
+  const downPaymentInput = downPaymentTouched ? form.down_payment : String(recommendedDownPayment);
+  const downPayment = dpRequired ? Number(downPaymentInput || 0) : 0;
+  // How much of the agreed down payment the customer pays today.
+  const downPaymentReceived = !dpRequired
+    ? 0
+    : form.down_payment_mode === 'full'
+      ? downPayment
+      : form.down_payment_mode === 'none'
+        ? 0
+        : Math.min(downPayment, Math.max(0, Number(form.down_payment_received || 0)));
+  const downPaymentBalance = Math.max(0, Math.round((downPayment - downPaymentReceived) * 100) / 100);
   const advanceAmount = dpRequired ? Number(form.advance_amount || 0) : 0;
   const upfrontDocumentCharge = calculation && !docInCapital ? Number(calculation.upfront_document_charge || 0) : 0;
   const docChargeConfirmed = upfrontDocumentCharge <= 0
@@ -786,18 +837,9 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
     && Math.abs(firstInstallmentConfirmedAmount - firstInstallment) < 0.005;
   const tenderAmount = Math.max(
     0,
-    downPayment + upfrontDocumentCharge - advanceAmount
+    downPaymentReceived + upfrontDocumentCharge - advanceAmount
   ) + firstInstallment;
   const showPaymentMethod = dpRequired || tenderAmount > 0;
-  const netAmount = useMemo(() => lines.reduce((total, line) => {
-    const item = options.items.find((candidate) => candidate.item_code === line.item_code);
-    const batch = item?.batches.find((candidate) => candidate.batch_no === line.batch_no && candidate.store_id === selectedStore);
-    const price = !item ? 0 : item.is_batch ? batchPrice(batch, line.price_type) : Number(line.unit_price || standardPrice(item, line.price_type));
-    const gross = price * Number(line.qty || 0);
-    return total + gross - discountAmount(gross, line.discount, line.discount_type);
-  }, 0), [lines, options.items, selectedStore]);
-  const headerDiscountAmount = discountAmount(netAmount, form.discount, form.discount_type);
-  const itemNetAmount = Math.max(0, netAmount - headerDiscountAmount);
 
   useEffect(() => {
     if (!form.schema_type || itemNetAmount <= 0 || downPayment > itemNetAmount || customTermsError) {
@@ -890,6 +932,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         scheme: schemePayload,
         store_id: Number(form.store_id),
         down_payment: downPayment,
+        down_payment_received: downPaymentReceived,
         advance_amount: advanceAmount,
         first_installment_amount: collectFirst ? firstInstallment : null,
         document_charge_confirmed: upfrontDocumentCharge > 0 ? docChargeConfirmed : null,
@@ -942,6 +985,8 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               ? 'Enter the down payment. This scheme requires one.'
               : downPayment > itemNetAmount
                 ? 'Down payment exceeds the net item value.'
+              : dpRequired && form.down_payment_mode === 'partial' && (Number(form.down_payment_received || 0) <= 0 || Number(form.down_payment_received) >= downPayment)
+                ? 'Enter the part of the down payment received now (less than the agreed amount).'
                 : !calculation
                   ? 'Calculating the installment plan...'
                   : !docChargeConfirmed
@@ -1036,11 +1081,15 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                   setSchemeTerms(next?.is_custom ? schemeTermsFrom(next) : null);
                   setCalculation(null);
                   setFirstInstallmentTouched(false);
+                  // Load the new scheme's recommended down payment.
+                  setDownPaymentTouched(false);
                   setForm({
                     ...form,
                     schema_type: value,
                     first_installment_amount: '',
                     down_payment: nextDpRequired ? form.down_payment : '0',
+                    down_payment_mode: nextDpRequired ? form.down_payment_mode : 'full',
+                    down_payment_received: nextDpRequired ? form.down_payment_received : '',
                     advance_amount: nextDpRequired ? form.advance_amount : '0',
                   });
                 }} options={schemeOptions(options.schemas)} placeholder="Select scheme" searchPlaceholder="Search schemes..." className={iconInputClass} required />
@@ -1290,7 +1339,8 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               onChange={(next) => {
                 setSchemeTerms(next);
                 setFirstInstallmentTouched(false);
-                if (!next.DownpaymentRequired) setForm((current) => ({ ...current, down_payment: '0', advance_amount: '0' }));
+                if (Number(next.DownpaymentPrecentage) !== Number(schemeTerms?.DownpaymentPrecentage)) setDownPaymentTouched(false);
+                if (!next.DownpaymentRequired) setForm((current) => ({ ...current, down_payment: '0', down_payment_mode: 'full', down_payment_received: '', advance_amount: '0' }));
               }}
             />
           )}
@@ -1314,9 +1364,76 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                 <MoneyInput icon={Truck} value={form.transport} onChange={(value) => setForm({ ...form, transport: value })} />
               </Field>
               {dpRequired && (
-                <Field label="Down Payment" required hint={calculation ? `Rec. ${money(calculation.recommended_down_payment)}` : undefined}>
-                  <MoneyInput icon={Banknote} value={form.down_payment} onChange={(value) => setForm({ ...form, down_payment: value })} required />
-                </Field>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:col-span-2 lg:col-span-3">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600"><Banknote className="h-5 w-5" /></span>
+                      <div>
+                        <div className="text-sm font-semibold text-slate-800">Down Payment</div>
+                        <div className="text-xs text-slate-500">
+                          {downPaymentPercent > 0 ? `${downPaymentPercent}% of net items ${money(itemNetAmount)}` : 'Enter the agreed down payment'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Agreed amount</div>
+                      <div className="text-2xl font-bold tabular-nums text-indigo-950">{money(downPayment)}</div>
+                    </div>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <Field label="Agreed Down Payment" required hint={downPaymentTouched ? 'Edited' : 'Auto'}>
+                      <MoneyInput icon={Banknote} value={downPaymentInput} onChange={(value) => { setDownPaymentTouched(true); setForm({ ...form, down_payment: value }); }} required />
+                      {downPaymentTouched && Math.abs(downPayment - recommendedDownPayment) >= 0.005 && recommendedDownPayment > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setDownPaymentTouched(false)}
+                          className="mt-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                        >
+                          Use recommended {money(recommendedDownPayment)}
+                        </button>
+                      )}
+                    </Field>
+                    <Field label="Customer Paid Today" required className="lg:col-span-2">
+                      <div role="radiogroup" className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-white p-1">
+                        {DOWN_PAYMENT_MODES.map((mode) => (
+                          <button
+                            key={mode.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={form.down_payment_mode === mode.value}
+                            onClick={() => setForm({ ...form, down_payment_mode: mode.value })}
+                            className={`rounded-lg px-2 py-2 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-indigo-100 ${form.down_payment_mode === mode.value
+                              ? mode.value === 'full' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-rose-600 text-white shadow-sm'
+                              : 'text-slate-600 hover:bg-slate-100'}`}
+                          >
+                            {mode.label}
+                          </button>
+                        ))}
+                      </div>
+                    </Field>
+                    {form.down_payment_mode === 'partial' ? (
+                      <Field label="Amount Received Now" required>
+                        <MoneyInput icon={Wallet} value={form.down_payment_received} max={downPayment} onChange={(value) => setForm({ ...form, down_payment_received: value })} required />
+                      </Field>
+                    ) : (
+                      <Field label="Amount Received Now">
+                        <IconSlot icon={Wallet}>
+                          <input type="text" readOnly value={money(downPaymentReceived)} className={`${iconInputClass} cursor-default bg-slate-100 tabular-nums`} />
+                        </IconSlot>
+                      </Field>
+                    )}
+                  </div>
+                  <div className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm ${downPaymentBalance > 0 ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>
+                    <span className="font-medium">
+                      {downPaymentBalance > 0
+                        ? 'Balance to collect later from the agreement'
+                        : 'Down payment fully paid today'}
+                    </span>
+                    <span className="font-bold tabular-nums">
+                      {downPaymentBalance > 0 ? money(downPaymentBalance) : money(downPayment)}
+                    </span>
+                  </div>
+                </div>
               )}
               {!docInCapital && calculation && (
                 <Field label="Document Charge" required hint={docChargeConfirmed ? 'Received' : 'Confirm when paid'}>
@@ -1370,7 +1487,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               )}
               {dpRequired && (
                 <Field label="Apply Advance" hint={selectedCustomer ? `Avail. ${money(selectedCustomer.advance_balance)}` : undefined}>
-                  <MoneyInput icon={Wallet} value={form.advance_amount} max={Math.min(downPayment + upfrontDocumentCharge, Number(selectedCustomer?.advance_balance || 0))} onChange={(value) => setForm({ ...form, advance_amount: value })} />
+                  <MoneyInput icon={Wallet} value={form.advance_amount} max={Math.min(downPaymentReceived + upfrontDocumentCharge, Number(selectedCustomer?.advance_balance || 0))} onChange={(value) => setForm({ ...form, advance_amount: value })} />
                 </Field>
               )}
               {showPaymentMethod && (
@@ -1420,6 +1537,12 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               <SummaryRow label="Header discount" value={headerDiscountAmount > 0 ? `− ${money(headerDiscountAmount)}` : money(0)} tone={headerDiscountAmount > 0 ? 'rose' : undefined} />
               <SummaryHighlight label="Net Items" value={money(itemNetAmount)} />
               <SummaryRow label="Down payment" value={dpRequired ? money(downPayment) : 'Not required'} />
+              {downPaymentBalance > 0 && (
+                <>
+                  <SummaryRow label="Down payment received now" value={money(downPaymentReceived)} />
+                  <SummaryRow label="Down payment balance (due later)" value={money(downPaymentBalance)} tone="rose" />
+                </>
+              )}
               {upfrontDocumentCharge > 0 && (
                 <SummaryRow label="Document charge (now)" value={money(upfrontDocumentCharge)} />
               )}
@@ -1519,12 +1642,31 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   );
 }
 
-function AgreementDetail({ agreement, canUpdate, onClose, onAction }: { agreement: HpAgreement; canUpdate: boolean; onClose: () => void; onAction: (action: 'convert' | 'return') => void }) {
+type AgreementAction = 'convert' | 'return' | 'downpayment';
+
+function AgreementDetail({ agreement, canUpdate, onClose, onAction }: { agreement: HpAgreement; canUpdate: boolean; onClose: () => void; onAction: (action: AgreementAction) => void }) {
+  const downPaymentDue = Number(agreement.down_payment_outstanding || 0);
+  const downPaymentAgreed = Number(agreement.down_payment || 0);
   return (
     <OperationModal title={agreement.agreement_no} description={`${agreement.customer_name} · ${agreement.customer_nic}`} onClose={onClose} width="max-w-6xl">
       <div className="space-y-6 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3"><StatusPill status={agreement.status} />{agreement.is_opening && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">Opening HP</span>}<div className="flex flex-wrap gap-2"><Link href={`/dashboard/hire-purchase/${agreement.id}/print/agreement`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Agreement</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/downpayment`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Down payment</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/invoice`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Invoice</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/delivery-order`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Truck className="h-4 w-4" /> Delivery Order</Link>{canUpdate && agreement.status === 'active' && <><button onClick={() => onAction('convert')} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><ArrowRightLeft className="h-4 w-4" /> Pay at once</button><button onClick={() => onAction('return')} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700"><RotateCcw className="h-4 w-4" /> Return agreement</button></>}</div></div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><OperationMetric label="Contract" value={money(agreement.contract_amount)} /><OperationMetric label="Advance used" value={money(agreement.advance_applied)} tone="emerald" /><OperationMetric label="Down-payment due" value={money(agreement.down_payment_outstanding)} tone={Number(agreement.down_payment_outstanding) ? 'rose' : 'slate'} /><OperationMetric label="Installment outstanding" value={money(agreement.outstanding_amount)} tone="amber" /><OperationMetric label="Monthly target" value={money(agreement.instalment)} tone="indigo" /></div>
+        {downPaymentDue > 0 && (
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50/70 px-5 py-4">
+            <div>
+              <h3 className="flex items-center gap-2 font-bold text-rose-900"><AlertTriangle className="h-4 w-4" /> Down payment balance</h3>
+              <div className="mt-1.5 flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-600">
+                <span>Agreed <span className="font-semibold tabular-nums text-slate-900">{money(downPaymentAgreed)}</span></span>
+                <span>Received <span className="font-semibold tabular-nums text-emerald-700">{money(Math.max(0, downPaymentAgreed - downPaymentDue))}</span></span>
+                <span>Remaining <span className="font-bold tabular-nums text-rose-700">{money(downPaymentDue)}</span></span>
+              </div>
+            </div>
+            {canUpdate && agreement.status === 'active' && (
+              <button onClick={() => onAction('downpayment')} className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700"><Banknote className="h-4 w-4" /> Collect down payment</button>
+            )}
+          </section>
+        )}
         <section><h3 className="mb-3 font-bold text-slate-900">Items</h3><div className="overflow-hidden rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Value</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.details.map((detail) => <tr key={detail.id}><td className="px-4 py-3"><div className="font-medium">{detail.item_code}</div><div className="text-xs text-slate-500">{detail.item_description}</div>{(() => { const text = warrantySummary(lineWarranties(agreement.warranties, detail.item_code, detail.serial_numbers, detail.batch_no)); return text ? <div className={`mt-0.5 text-xs font-semibold ${text === 'Warranty cancelled' ? 'text-rose-600' : 'text-emerald-700'}`}>{text}</div> : null; })()}</td><td className="px-4 py-3">{detail.batch_no || '—'}</td><td className="px-4 py-3">{detail.qty}</td><td className="px-4 py-3">{money(detail.net_value)}</td></tr>)}</tbody></table></div></section>
         <section><h3 className="mb-3 font-bold text-slate-900">Repayment schedule</h3><div className="content-scrollbar max-h-80 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">No.</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Balance</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.instalments.map((installment) => <tr key={installment.id}><td className="px-4 py-3">#{installment.instalment_no}</td><td className="px-4 py-3">{shortDate(installment.instalment_date)}</td><td className="px-4 py-3">{money(installment.base_amount)}</td><td className="px-4 py-3 font-semibold">{money(installment.balance_amount)}</td><td className="px-4 py-3"><StatusPill status={installment.status} /></td></tr>)}</tbody></table></div></section>
         <section><h3 className="mb-3 font-bold text-slate-900">Agreement timeline</h3><div className="space-y-3">{agreement.histories.map((history) => <div key={history.id} className="flex gap-3 rounded-xl border border-slate-200 p-4"><span className="mt-1 h-2.5 w-2.5 rounded-full bg-indigo-500" /><div><div className="text-sm font-semibold capitalize text-slate-900">{history.event.replaceAll('_', ' ')}</div><div className="text-xs text-slate-500">{shortDate(history.event_date)} · {history.UID}</div>{history.description && <p className="mt-1 text-sm text-slate-600">{history.description}</p>}</div></div>)}</div></section>
@@ -1536,13 +1678,16 @@ function AgreementDetail({ agreement, canUpdate, onClose, onAction }: { agreemen
 function AgreementActionModal({ agreement, action, options, onClose, onSaved }: { agreement: HpAgreement; action: 'convert' | 'return'; options: HpOptions; onClose: () => void; onSaved: (agreement: HpAgreement, message?: string) => void }) {
   const [date, setDate] = useState(today());
   const [discount, setDiscount] = useState('0');
-  const [amount, setAmount] = useState(String(agreement.outstanding_amount));
-  const outstanding = Number(agreement.outstanding_amount || 0);
+  const installmentOutstanding = Number(agreement.outstanding_amount || 0);
+  const downPaymentDue = Number(agreement.down_payment_outstanding || 0);
+  // Any unpaid down payment is settled together with the installments.
+  const outstanding = Math.round((installmentOutstanding + downPaymentDue) * 100) / 100;
+  const [amount, setAmount] = useState(String(outstanding));
   const financedTotal = Number(agreement.due_amount || 0);
   // Interest is spread evenly across the installments, so the unpaid share of the
   // total interest matches the unpaid share of the financed amount.
   const remainingInterest = financedTotal > 0
-    ? Math.min(outstanding, Math.round(outstanding * (Number(agreement.instalment_amount || 0) / financedTotal) * 100) / 100)
+    ? Math.min(installmentOutstanding, Math.round(installmentOutstanding * (Number(agreement.instalment_amount || 0) / financedTotal) * 100) / 100)
     : 0;
   const balanceWithoutInterest = Math.round((outstanding - remainingInterest) * 100) / 100;
   // Total interest on the agreement; what is not remaining has been paid with the installments so far.
@@ -1611,7 +1756,10 @@ function AgreementActionModal({ agreement, action, options, onClose, onSaved }: 
         {error && <OperationNotice type="error">{error}</OperationNotice>}
         <OperationField label={action === 'convert' ? 'Payment date' : 'Return date'} required><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
         {action === 'convert' ? <>
-          <OperationField label="Outstanding balance"><input disabled value={money(agreement.outstanding_amount)} className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5" /></OperationField>
+          <OperationField label="Outstanding balance"><input disabled value={money(outstanding)} className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5" /></OperationField>
+          {downPaymentDue > 0 && (
+            <p className="-mt-2 text-xs text-rose-600">Includes down payment balance of {money(downPaymentDue)}.</p>
+          )}
           <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
             {!agreement.is_opening && (
               <div className="mb-2 space-y-1 border-b border-indigo-100 pb-2 text-xs text-slate-600">
@@ -1657,6 +1805,73 @@ function AgreementActionModal({ agreement, action, options, onClose, onSaved }: 
         {['card', 'bank_transfer'].includes(method) && <OperationField label="Bank account" required><SearchSelect value={bankId} onChange={setBankId} options={options.bank_accounts.map((bank) => ({ value: String(bank.id), label: bank.bank_name, description: bank.account_no }))} placeholder="Select account" searchPlaceholder="Search bank accounts..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>}
         {action === 'convert' && method === 'cheque' && <ChequeEntryFields banks={options.cheque_banks} value={cheque} onChange={setCheque} />}
         <OperationActions saving={saving} submitLabel={action === 'convert' ? 'Pay at once' : 'Post return'} onCancel={onClose} disabled={action === 'return' && !reason} />
+      </form>
+    </OperationModal>
+  );
+}
+
+function DownPaymentModal({ agreement, options, onClose, onSaved }: { agreement: HpAgreement; options: HpOptions; onClose: () => void; onSaved: (agreement: HpAgreement, message?: string) => void }) {
+  const balance = Number(agreement.down_payment_outstanding || 0);
+  const [date, setDate] = useState(today());
+  const [amount, setAmount] = useState(String(balance));
+  const [method, setMethod] = useState('cash');
+  const [bankId, setBankId] = useState('');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [cheque, setCheque] = useState({ bank_id: '', bank_branch_id: '', cheque_no: '', account_no: '', date: today() });
+  const value = Number(amount || 0);
+  const remaining = Math.max(0, Math.round((balance - value) * 100) / 100);
+  const invalid = value <= 0 || value > balance + 0.009;
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await api.post<HpAgreement>(`/v1/hp/${agreement.id}/down-payment`, {
+        payment_date: date,
+        amount: value,
+        payment_method: method,
+        bank_detail_id: bankId ? Number(bankId) : null,
+        note: note || null,
+        cheque: method === 'cheque'
+          ? {
+              bank_id: Number(cheque.bank_id),
+              bank_branch_id: Number(cheque.bank_branch_id),
+              cheque_no: cheque.cheque_no,
+              account_no: cheque.account_no,
+              due_date: cheque.date,
+            }
+          : null,
+      });
+      if (response.data) onSaved(response.data, response.message);
+    } catch (submitError) {
+      setError(getApiErrorMessage(submitError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <OperationModal title="Collect down payment balance" description={`${agreement.agreement_no} · ${agreement.customer_name}`} onClose={onClose} width="max-w-xl">
+      <form onSubmit={submit} className="space-y-4 p-6">
+        {error && <OperationNotice type="error">{error}</OperationNotice>}
+        <div className="grid grid-cols-3 gap-3 rounded-xl border border-rose-100 bg-rose-50/60 px-4 py-3 text-sm">
+          <div><div className="text-xs text-slate-500">Agreed</div><div className="font-semibold tabular-nums">{money(agreement.down_payment)}</div></div>
+          <div><div className="text-xs text-slate-500">Balance due</div><div className="font-bold tabular-nums text-rose-700">{money(balance)}</div></div>
+          <div><div className="text-xs text-slate-500">After this</div><div className="font-semibold tabular-nums">{money(remaining)}</div></div>
+        </div>
+        <OperationField label="Payment date" required><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
+        <OperationField label="Amount received" required>
+          <input type="number" step="0.01" min="0" max={balance} value={amount} onChange={(event) => setAmount(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" />
+          {value > balance + 0.009 && <p className="mt-1 text-xs text-rose-600">Cannot exceed the balance of {money(balance)}.</p>}
+        </OperationField>
+        <OperationField label="Payment method" required><select value={method} onChange={(event) => { setMethod(event.target.value); if (['card', 'bank_transfer'].includes(event.target.value) && !bankId) setBankId(options.bank_accounts[0]?.id?.toString() || ''); }} className="w-full rounded-xl border border-slate-200 px-3 py-2.5"><option value="cash">Cash</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="cheque">Cheque</option></select></OperationField>
+        {['card', 'bank_transfer'].includes(method) && <OperationField label="Bank account" required><SearchSelect value={bankId} onChange={setBankId} options={options.bank_accounts.map((bank) => ({ value: String(bank.id), label: bank.bank_name, description: bank.account_no }))} placeholder="Select account" searchPlaceholder="Search bank accounts..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>}
+        {method === 'cheque' && <ChequeEntryFields banks={options.cheque_banks} value={cheque} onChange={setCheque} />}
+        <OperationField label="Note"><textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
+        <OperationActions saving={saving} submitLabel="Collect payment" onCancel={onClose} disabled={invalid} />
       </form>
     </OperationModal>
   );

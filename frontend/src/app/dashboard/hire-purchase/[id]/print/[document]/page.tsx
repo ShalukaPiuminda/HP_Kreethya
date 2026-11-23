@@ -61,6 +61,8 @@ export default function HpPrintPage() {
   const title = DOCUMENT_TITLES[params.document] || DOCUMENT_TITLES.agreement;
   const isReceipt = params.document === 'downpayment';
   const isInvoice = params.document === 'invoice';
+  const downPaymentDue = Number(agreement.down_payment_outstanding || 0);
+  const downPaymentReceived = Math.max(0, Number(agreement.down_payment || 0) - downPaymentDue);
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -113,8 +115,10 @@ export default function HpPrintPage() {
         <section className="mt-8 ml-auto max-w-md">
           <dl className="space-y-3 text-sm">
             {!isReceipt && <><div className="flex justify-between"><dt>Item net amount</dt><dd className="font-semibold">{money(agreement.net_amount)}</dd></div><div className="flex justify-between"><dt>Interest</dt><dd className="font-semibold">{money(agreement.instalment_amount)}</dd></div><div className="flex justify-between"><dt>Document charge</dt><dd className="font-semibold">{money(agreement.document_charge)}</dd></div><div className="flex justify-between"><dt>Transport</dt><dd className="font-semibold">{money(agreement.transport)}</dd></div></>}
-            <div className="flex justify-between border-t-2 border-slate-900 pt-3 text-lg font-black"><dt>{isReceipt ? 'Amount received' : isInvoice ? 'Total contract' : 'Contract value'}</dt><dd>{money(isReceipt ? agreement.down_payment : agreement.contract_amount)}</dd></div>
-            {!isReceipt && <><div className="flex justify-between"><dt>Down payment</dt><dd>{money(agreement.down_payment)}</dd></div><div className="flex justify-between"><dt>Installment balance</dt><dd className="font-bold">{money(agreement.due_amount)}</dd></div><div className="flex justify-between"><dt>Monthly installment</dt><dd className="font-bold">{money(agreement.instalment)}</dd></div></>}
+            {isReceipt && downPaymentDue > 0 && <div className="flex justify-between"><dt>Agreed down payment</dt><dd className="font-semibold">{money(agreement.down_payment)}</dd></div>}
+            <div className="flex justify-between border-t-2 border-slate-900 pt-3 text-lg font-black"><dt>{isReceipt ? 'Amount received' : isInvoice ? 'Total contract' : 'Contract value'}</dt><dd>{money(isReceipt ? downPaymentReceived : agreement.contract_amount)}</dd></div>
+            {isReceipt && downPaymentDue > 0 && <div className="flex justify-between text-base font-bold text-rose-700"><dt>Down payment balance due</dt><dd>{money(downPaymentDue)}</dd></div>}
+            {!isReceipt && <><div className="flex justify-between"><dt>Down payment</dt><dd>{money(agreement.down_payment)}</dd></div>{downPaymentDue > 0 && <div className="flex justify-between font-bold text-rose-700"><dt>Down payment balance due</dt><dd>{money(downPaymentDue)}</dd></div>}<div className="flex justify-between"><dt>Installment balance</dt><dd className="font-bold">{money(agreement.due_amount)}</dd></div><div className="flex justify-between"><dt>Monthly installment</dt><dd className="font-bold">{money(agreement.instalment)}</dd></div></>}
           </dl>
         </section>
 

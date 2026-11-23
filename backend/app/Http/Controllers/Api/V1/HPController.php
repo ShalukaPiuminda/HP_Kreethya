@@ -136,6 +136,31 @@ class HPController extends BaseController
         );
     }
 
+    public function collectDownPayment(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'payment_date' => ['required', 'date'],
+            'amount' => ['required', 'numeric', 'gt:0'],
+            'payment_method' => ['required', Rule::in(['cash', 'card', 'cheque', 'bank_transfer'])],
+            'bank_detail_id' => ['nullable', 'integer'],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'cheque' => ['nullable', 'array'],
+            'cheque.bank_id' => ['nullable', 'integer'],
+            'cheque.bank_branch_id' => ['nullable', 'integer'],
+            'cheque.cheque_no' => ['nullable', 'string', 'max:50'],
+            'cheque.account_no' => ['nullable', 'string', 'max:50'],
+            'cheque.due_date' => ['nullable', 'date'],
+        ]);
+
+        $agreement = $this->hpService->collectDownPayment($id, $validated, $request->user());
+        $sms = $this->sms->notifyHpPayment($agreement, (float) $validated['amount'], $request->user());
+
+        return $this->successResponse(
+            $agreement,
+            'Down payment collected.'.SmsService::statusLabel($sms)
+        );
+    }
+
     public function installments(Request $request)
     {
         $filters = $this->validateInstallmentFilters(
@@ -557,6 +582,7 @@ class HPController extends BaseController
             'schema_type' => ['required', 'string', Rule::exists('m_schemas', 'SchemaType')->where('BC', $branchCode)],
             'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('BC', $branchCode)],
             'down_payment' => ['nullable', 'numeric', 'min:0'],
+            'down_payment_received' => ['nullable', 'numeric', 'min:0'],
             'advance_amount' => ['nullable', 'numeric', 'min:0'],
             'first_installment_amount' => ['nullable', 'numeric', 'min:0'],
             'document_charge_confirmed' => ['nullable', 'boolean'],

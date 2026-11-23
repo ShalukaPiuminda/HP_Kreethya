@@ -718,6 +718,135 @@ class HirePurchaseWorkflowTest extends TestCase
         ], $overrides);
     }
 
+    private function createPartialDownPaymentAgreement(float $received): \Illuminate\Testing\TestResponse
+    {
+        return $this->postJson('/api/v1/hp', [
+            'invoice_date' => '2026-06-14',
+            'customer_code' => $this->customer->Code,
+            'guarantor_1_code' => $this->guarantor->Code,
+            'schema_type' => 'HP-4',
+            'store_id' => $this->store->id,
+            'down_payment' => 20000,
+            'down_payment_received' => $received,
+            'down_payment_method' => 'cash',
+            'instalment_due_date' => 15,
+            'items' => [['item_code' => $this->item->item_code, 'qty' => 1]],
+        ])->assertCreated();
+    }
+
+    public function test_partial_down_payment_leaves_balance_that_can_be_collected_later(): void
+    {
+        $agreement = $this->createPartialDownPaymentAgreement(8000)
+            ->assertJsonPath('data.down_payment', '20000.00')
+            ->assertJsonPath('data.down_payment_outstanding', '12000.00')
+            ->assertJsonPath('data.paid_amount', '8000.00')
+            // The schedule is still based on the full agreed down payment.
+            ->assertJsonPath('data.instalment_amount', '8000.00');
+
+        $agreementId = $agreement->json('data.id');
+        $invoiceNo = $agreement->json('data.invoice_no');
+        $this->assertDatabaseHas('t_customer_account_trances', [
+            'no' => $invoiceNo.'-DP',
+            'trance_type' => 'HP_DOWN_PAYMENT',
+            'cr_amount' => 8000,
+        ]);
+
+        $this->postJson("/api/v1/hp/{$agreementId}/down-payment", [
+            'payment_date' => '2026-06-20',
+            'amount' => 12000.01,
+            'payment_method' => 'cash',
+        ])->assertUnprocessable();
+
+        $this->postJson("/api/v1/hp/{$agreementId}/down-payment", [
+            'payment_date' => '2026-06-20',
+            'amount' => 5000,
+            'payment_method' => 'cash',
+        ])->assertOk()
+            ->assertJsonPath('data.down_payment_outstanding', '7000.00')
+            ->assertJsonPath('data.paid_amount', '13000.00');
+
+        $this->postJson("/api/v1/hp/{$agreementId}/down-payment", [
+            'payment_date' => '2026-06-25',
+            'amount' => 7000,
+            'payment_method' => 'cash',
+        ])->assertOk()
+            ->assertJsonPath('data.down_payment_outstanding', '0.00')
+            ->assertJsonPath('data.paid_amount', '20000.00');
+
+        $this->assertDatabaseHas('t_customer_account_trances', ['no' => $invoiceNo.'-DP2', 'cr_amount' => 5000]);
+        $this->assertDatabaseHas('t_customer_account_trances', ['no' => $invoiceNo.'-DP3', 'cr_amount' => 7000]);
+        $this->assertSame(2, \DB::table('hp_status_histories')
+            ->where('invoice_no', $invoiceNo)
+            ->where('event', 'down_payment_collected')
+            ->count());
+
+        $this->postJson("/api/v1/hp/{$agreementId}/down-payment", [
+            'payment_date' => '2026-06-26',
+            'amount' => 1,
+            'payment_method' => 'cash',
+        ])->assertUnprocessable();
+
+        $this->assertBooksBalance();
+    }
+
+    public function test_bounced_later_down_payment_cheque_restores_balance(): void
+    {
+        $agreement = $this->createPartialDownPaymentAgreement(0)
+            ->assertJsonPath('data.down_payment_outstanding', '20000.00')
+            ->assertJsonPath('data.paid_amount', '0.00');
+        $agreementId = $agreement->json('data.id');
+
+        $this->postJson("/api/v1/hp/{$agreementId}/down-payment", [
+            'payment_date' => '2026-06-20',
+            'amount' => 20000,
+            'payment_method' => 'cheque',
+            'cheque' => [
+                'bank_id' => $this->bank->id,
+                'bank_branch_id' => $this->bankBranch->id,
+                'cheque_no' => 'HP-DP-002',
+                'account_no' => '900-003',
+                'due_date' => '2026-06-30',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('data.down_payment_outstanding', '0.00');
+
+        $chequeId = $this->getJson('/api/v1/cheques/customer?status=pending')
+            ->assertOk()
+            ->json('data.0.id');
+        $this->postJson("/api/v1/cheques/customer/{$chequeId}/return", [
+            'action_date' => '2026-07-01',
+            'reason' => 'Insufficient funds',
+        ])->assertOk();
+
+        $this->getJson("/api/v1/hp/{$agreementId}")
+            ->assertOk()
+            ->assertJsonPath('data.down_payment_outstanding', '20000.00')
+            ->assertJsonPath('data.paid_amount', '0.00');
+        $this->assertBooksBalance();
+    }
+
+    public function test_pay_at_once_settles_outstanding_down_payment(): void
+    {
+        $agreement = $this->createPartialDownPaymentAgreement(15000);
+        $agreementId = $agreement->json('data.id');
+        $installmentOutstanding = (float) $agreement->json('data.outstanding_amount');
+
+        $this->postJson("/api/v1/hp/{$agreementId}/pay-at-once", [
+            'conversion_date' => '2026-06-20',
+            'amount' => $installmentOutstanding,
+            'payment_method' => 'cash',
+        ])->assertUnprocessable();
+
+        $this->postJson("/api/v1/hp/{$agreementId}/pay-at-once", [
+            'conversion_date' => '2026-06-20',
+            'amount' => $installmentOutstanding + 5000,
+            'payment_method' => 'cash',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'converted')
+            ->assertJsonPath('data.down_payment_outstanding', '0.00');
+        $this->assertBooksBalance();
+    }
+
     private function assertBooksBalance(): void
     {
         $this->assertEqualsWithDelta(

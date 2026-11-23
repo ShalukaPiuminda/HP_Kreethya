@@ -103,7 +103,7 @@ export function AgreementStatementModal({
                   { icon: Receipt, label: 'Invoice', value: agreement.invoice_no, sub: shortDate(agreement.invoice_date) },
                   { icon: CalendarClock, label: 'Scheme', value: agreement.schema_type, sub: `${totals.instalment_count} installment(s)` },
                   { icon: Wallet, label: 'Contract amount', value: money(agreement.contract_amount), sub: 'Total agreement value' },
-                  { icon: HandCoins, label: 'Down payment', value: money(agreement.down_payment), sub: 'Paid at sale' },
+                  { icon: HandCoins, label: 'Down payment', value: money(agreement.down_payment), sub: Number(agreement.down_payment_outstanding || 0) > 0 ? `Balance ${money(agreement.down_payment_outstanding)} due` : 'Paid' },
                 ].map(({ icon: Icon, label, value, sub }) => (
                   <div key={label} className="flex items-start gap-3 bg-white px-5 py-4">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><Icon className="h-4 w-4" /></span>

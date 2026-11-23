@@ -187,8 +187,14 @@ class HPService
                     'document_charge_confirmed' => 'Confirm the document charge has been received from the customer.',
                 ]);
             }
+            // The customer may pay only part of the agreed down payment today;
+            // the rest stays on the agreement as down_payment_outstanding.
+            $downPaymentReceived = isset($data['down_payment_received']) && $data['down_payment_received'] !== ''
+                ? round(min(max((float) $data['down_payment_received'], 0), $downPayment), 2)
+                : $downPayment;
+            $downPaymentOutstanding = round($downPayment - $downPaymentReceived, 2);
             // Collected now, outside the installment schedule.
-            $upfrontAmount = round($downPayment + $upfrontDocumentCharge, 2);
+            $upfrontAmount = round($downPaymentReceived + $upfrontDocumentCharge, 2);
             $advanceApplied = round((float) ($data['advance_amount'] ?? 0), 2);
             if ($advanceApplied > (float) $customer->advance_balance + 0.009) {
                 throw ValidationException::withMessages([
@@ -249,7 +255,7 @@ class HPService
                 'down_payment_rate' => $schema->DownpaymentPrecentage,
                 'down_payment' => $downPayment,
                 'advance_applied' => $advanceApplied,
-                'down_payment_outstanding' => 0,
+                'down_payment_outstanding' => $downPaymentOutstanding,
                 'transport' => $calc['transport'],
                 'instalment_rate' => $schema->InstallmentRate,
                 'instalment_amount' => round($calc['interest_amount'] + $calc['rounding_adjustment'], 2),
@@ -397,7 +403,11 @@ class HPService
                 'agreement_created',
                 null,
                 'active',
-                "Agreement created with {$schema->NoOfInstallment} installments.",
+                "Agreement created with {$schema->NoOfInstallment} installments."
+                    .($downPaymentOutstanding > 0
+                        ? ' Down payment received '.number_format($downPaymentReceived, 2)
+                            .', balance '.number_format($downPaymentOutstanding, 2).' due.'
+                        : ''),
                 $data['invoice_date'],
                 $user
             );
@@ -882,7 +892,11 @@ class HPService
             }
 
             $discount = round((float) ($data['discount'] ?? 0), 2);
-            $outstanding = round((float) $agreement->outstanding_amount, 2);
+            // Any unpaid down payment is settled together with the installments.
+            $outstanding = round(
+                (float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding,
+                2
+            );
             $settlement = round($outstanding - $discount, 2);
             if ($settlement < 0) {
                 throw ValidationException::withMessages(['discount' => 'Discount cannot exceed outstanding balance.']);
@@ -965,6 +979,7 @@ class HPService
                 'converted_at' => now(),
                 'paid_amount' => round((float) $agreement->paid_amount + $settlement, 2),
                 'outstanding_amount' => 0,
+                'down_payment_outstanding' => 0,
                 'UID' => $user->username,
             ]);
             $this->recordHistory(
@@ -974,6 +989,98 @@ class HPService
                 'converted',
                 "Agreement converted with settlement {$settlement} and discount {$discount}.",
                 $data['conversion_date'],
+                $user
+            );
+
+            return $this->loadAgreement($agreement->id, $user->BC);
+        });
+    }
+
+    /**
+     * Collect part or all of a down payment the customer did not fully pay at sale.
+     */
+    public function collectDownPayment(int $agreementId, array $data, User $user): THirePurchaseSum
+    {
+        return DB::transaction(function () use ($agreementId, $data, $user) {
+            $agreement = THirePurchaseSum::query()
+                ->whereKey($agreementId)
+                ->where('BC', $user->BC)
+                ->lockForUpdate()
+                ->firstOrFail();
+            if ($agreement->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'agreement' => 'Only active agreements can receive down payment collections.',
+                ]);
+            }
+
+            $balance = round((float) $agreement->down_payment_outstanding, 2);
+            $amount = round((float) $data['amount'], 2);
+            if ($balance <= 0) {
+                throw ValidationException::withMessages(['amount' => 'This agreement has no down payment balance.']);
+            }
+            if ($amount <= 0) {
+                throw ValidationException::withMessages(['amount' => 'Amount must be greater than zero.']);
+            }
+            if ($amount > $balance + 0.009) {
+                throw ValidationException::withMessages([
+                    'amount' => 'Amount cannot exceed the down payment balance of '.number_format($balance, 2).'.',
+                ]);
+            }
+            $this->validatePaymentMethod($amount, $data['payment_method'], $data, $user);
+
+            // The sale-time receipt is {invoice}-DP; later collections are -DP2, -DP3, ...
+            $previous = TCustomerAccountTrance::query()
+                ->where('BC', $user->BC)
+                ->where('trance_type', 'HP_DOWN_PAYMENT')
+                ->where('no', 'like', $agreement->invoice_no.'-DP%')
+                ->count();
+            $reference = $agreement->invoice_no.'-DP'.max(2, $previous + 1);
+            $date = $data['payment_date'];
+
+            $this->recordCustomerLedger(
+                $reference,
+                $agreement->customer_code,
+                0,
+                $amount,
+                'HP_DOWN_PAYMENT',
+                $date,
+                $user
+            );
+            $this->postReceipt(
+                'HP_DOWN_PAYMENT',
+                $reference,
+                $date,
+                $amount,
+                $data['payment_method'],
+                AccountingService::HP_RECEIVABLE,
+                $user
+            );
+            if ($data['payment_method'] === 'cheque') {
+                $this->createCustomerCheque(
+                    $reference,
+                    'HP_DOWN_PAYMENT',
+                    $date,
+                    $amount,
+                    $data['cheque'] ?? [],
+                    $user
+                );
+            }
+
+            $remaining = max(0, round($balance - $amount, 2));
+            $agreement->update([
+                'down_payment_outstanding' => $remaining,
+                'paid_amount' => round((float) $agreement->paid_amount + $amount, 2),
+                'UID' => $user->username,
+            ]);
+            $this->recordHistory(
+                $agreement,
+                'down_payment_collected',
+                'active',
+                'active',
+                'Down payment of '.number_format($amount, 2).' collected ('.str_replace('_', ' ', $data['payment_method']).'). '
+                    .($remaining > 0 ? 'Balance '.number_format($remaining, 2).' due.' : 'Down payment fully paid.')
+                    .(filled($data['note'] ?? null) ? ' '.$data['note'] : ''),
+                $date,
                 $user
             );
 

@@ -524,8 +524,9 @@ class ChequeService
         string $reason,
         User $user
     ): array {
-        $invoiceNo = str_ends_with($cheque->trans_no, '-DP')
-            ? substr($cheque->trans_no, 0, -3)
+        // Sale-time receipts are {invoice}-DP; later collections are {invoice}-DP2, -DP3, ...
+        $invoiceNo = preg_match('/^(.+)-DP\d*$/', (string) $cheque->trans_no, $matches)
+            ? $matches[1]
             : $cheque->trans_no;
         $agreement = THirePurchaseSum::query()
             ->where('invoice_no', $invoiceNo)

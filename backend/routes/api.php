@@ -443,6 +443,9 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:hire-purchase,can_update');
     Route::post('/v1/hp/{id}/return', [App\Http\Controllers\Api\V1\HPController::class, 'returnAgreement'])
         ->middleware('role.permission:hire-purchase,can_update');
+    Route::post('/v1/hp/{id}/down-payment', [App\Http\Controllers\Api\V1\HPController::class, 'collectDownPayment'])
+        ->whereNumber('id')
+        ->middleware('role.permission:hire-purchase,can_update');
     Route::get('/v1/hp/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'show'])
         ->middleware('role.permission:hire-purchase');
 
