@@ -95,6 +95,40 @@ class HPDashboardTest extends TestCase
             ->assertJsonPath('data.schemes.0.schema_type', 'HP-6');
     }
 
+    public function test_mobile_cards_reconcile_with_receipts_sales_and_ledger(): void
+    {
+        $url = '/api/v1/hp-api/dashboard-overview?from=2026-06-01&to=2026-06-30';
+        $base = ['BC' => 'HQ', 'UID' => 'admin'];
+        DB::table('t_invoice_sums')->insert($base + ['Invoice_no' => 'S1', 'Invoice_date' => '2026-06-01', 'Customer_NIC' => '1',
+            'Gross_Amount' => 1000, 'Net_Amount' => 1000, 'Cash_Pay' => 400, 'paid_amount' => 700, 'Credite' => 300]);
+        DB::table('t_customer_payments')->insert($base + ['Payment_no' => 'R1', 'Payment_date' => '2026-06-02', 'Customer_NIC' => '1', 'Payment_Amount' => 300]);
+        DB::table('t_advanc_cus_payments')->insert($base + ['payment_no' => 'ADV1', 'payment_date' => '2026-06-02',
+            'customer_nic' => '1', 'customer_code' => 'C1', 'customer_name' => 'Customer', 'amount' => 75, 'cash_payment' => 75, 'remaining_amount' => 0]);
+        foreach ([['E1', 'HQ', 'posted'], ['E2', 'HQ', 'void'], ['E3', 'BR2', 'posted']] as [$no, $branch, $status]) {
+            DB::table('t_expenses')->insert(['BC' => $branch, 'UID' => 'admin', 'status' => $status,
+                'Expense_no' => $no, 'Expense_date' => '2026-06-01', 'ExpenseType' => 'Rent', 'Expense_Amount' => 80]);
+        }
+        app(\App\Services\AccountingService::class)->ensureSystemAccounts(auth()->user());
+        foreach ([['1001', 0, 50], ['1002', 50, 0], ['1001', 75, 0]] as [$code, $debit, $credit]) {
+            DB::table('t_account_trans')->insert($base + ['AccCode' => $code, 'Ddate' => '2026-06-02', 'trance_type' => 'TEST',
+                'trance_no' => 'T1', 'no' => 'T1', 'dr_amount' => $debit, 'cr_amount' => $credit]);
+        }
+        $this->agreement('HP-A', '2026-04-01', 1200, 900, 'active', 'HQ', 200);
+        foreach ([1, 2] as $day) {
+            $id = $this->instalment('HP-A', "2026-06-0$day", 100, 0, 'paid');
+            $this->payment($id, 'HP-A', "2026-06-0$day", 100, 0);
+        }
+        $this->getJson($url)->assertOk()->assertJsonPath('data.cash_sales', 400)->assertJsonPath('data.credit_sales', 600)
+            ->assertJsonPath('data.collections', 375)->assertJsonPath('data.daily_collections.0.total', 375)
+            ->assertJsonPath('data.expenses', 80)->assertJsonPath('data.net_cash_flow', 75)->assertJsonPath('data.hp_collections', 200)->assertJsonPath('data.payment_count', 2);
+        $this->getJson($url.'&metric=hp_collections')->assertOk()->assertJsonPath('data.data.0.customer_total', 200)
+            ->assertJsonPath('data.data.0.agreement_no', 'AG-HP-A');
+        foreach (\App\Services\MobileDashboardService::METRICS as $metric) {
+            $this->getJson($url.'&metric='.$metric)->assertOk();
+        }
+        $this->getJson($url.'&metric=unknown')->assertUnprocessable();
+    }
+
     public function test_dashboard_requires_hire_purchase_permission(): void
     {
         $role = Role::create(['name' => 'Clerk', 'description' => 'Clerk']);
@@ -116,7 +150,11 @@ class HPDashboardTest extends TestCase
             'BC' => 'HQ',
         ]));
 
+        $overview = '/api/v1/hp-api/dashboard-overview?from=2026-06-01&to=2026-06-30';
+        $this->getJson($overview)->assertOk();
         $this->getJson('/api/v1/hp/dashboard')->assertForbidden();
+        RolePermission::where('role_id', $role->id)->firstOrFail()->delete();
+        $this->getJson($overview)->assertForbidden();
     }
 
     private function agreement(

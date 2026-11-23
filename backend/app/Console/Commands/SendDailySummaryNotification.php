@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\AppNotification;
 use App\Models\DeviceToken;
 use App\Models\StockAdjustment;
 use App\Models\TExpense;
@@ -59,11 +60,22 @@ class SendDailySummaryNotification extends Command
                 $stockAlerts > 0 ? " | Stock alerts: {$stockAlerts}" : ''
             );
 
-            $this->push->sendToTokens($tokens, "Today's Summary", $body, [
+            $data = [
                 'screen' => 'reports',
                 'category' => 'summary',
                 'period' => 'today',
-            ]);
+            ];
+
+            $this->push->sendToTokens($tokens, "Today's Summary", $body, $data);
+
+            foreach ($tokens->pluck('user_id')->unique() as $userId) {
+                AppNotification::create([
+                    'user_id' => $userId,
+                    'title' => "Today's Summary",
+                    'body' => $body,
+                    'data' => $data,
+                ]);
+            }
 
             $this->line("Branch {$bc}: sent to {$tokens->count()} device(s).");
         }

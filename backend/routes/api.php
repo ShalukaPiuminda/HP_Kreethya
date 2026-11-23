@@ -34,6 +34,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'store']);
     Route::delete('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'destroy']);
 
+    // In-app notification history
+    Route::get('/v1/notifications', [App\Http\Controllers\Api\V1\NotificationController::class, 'index']);
+    Route::get('/v1/notifications/unread-count', [App\Http\Controllers\Api\V1\NotificationController::class, 'unreadCount']);
+    Route::post('/v1/notifications/read-all', [App\Http\Controllers\Api\V1\NotificationController::class, 'markAllRead']);
+    Route::post('/v1/notifications/{notification}/read', [App\Http\Controllers\Api\V1\NotificationController::class, 'markRead']);
+
     // Help desk: support requests forwarded to the vendor's Task Manager
     Route::get('/v1/help-desk/meta', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'meta'])
         ->middleware('role.permission:help-desk,can_read');
@@ -378,6 +384,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/reports/cash-flow', [App\Http\Controllers\Api\V1\ReportingController::class, 'cashFlow'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/day-end-preview', [App\Http\Controllers\Api\V1\ReportingController::class, 'dayEndPreview'])
+        ->middleware('role.permission:reports');
+    Route::get('/v1/hp-api/dashboard-overview', [App\Http\Controllers\Api\HpApi\DashboardChartsController::class, 'overview'])
         ->middleware('role.permission:reports');
     Route::get('/v1/hp-api/dashboard-charts', [App\Http\Controllers\Api\HpApi\DashboardChartsController::class, 'index'])
         ->middleware('role.permission:reports');
