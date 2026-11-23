@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, CircleDollarSign, FileText, HandCoins, LoaderCircle, MessageSquareText, Package, Receipt, Wallet } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CalendarClock, CircleDollarSign, FileText, HandCoins, LoaderCircle, MessageSquareText, Package, Printer, Receipt, Wallet } from 'lucide-react';
 import { OperationMetric, OperationModal, StatusPill } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
-import { type HpAgreementStatement, type HpInstallment, money, shortDate, today } from '@/lib/hp';
+import { type HpAgreementStatement, type HpInstallment, money, openInstallmentReceipt, shortDate, today } from '@/lib/hp';
 
 /** What the cashier is about to collect, used to pre-fill the payment form. */
 export type CollectSuggestion = { principal: number; penalty: number; label: string };
@@ -54,13 +54,6 @@ export function AgreementStatementModal({
     return () => { active = false; };
   }, [agreementId, reloadKey]);
 
-  const payments = useMemo(() => {
-    if (!data) return [];
-    return data.agreement.instalments
-      .flatMap((row) => (row.payments || []).map((payment) => ({ ...payment, instalment_no: row.instalment_no })))
-      .sort((a, b) => b.payment_date.localeCompare(a.payment_date) || b.id - a.id);
-  }, [data]);
-
   async function sendSms() {
     setSmsState({ sending: true });
     try {
@@ -86,7 +79,7 @@ export function AgreementStatementModal({
       description={agreement ? [agreement.customer_name, agreement.customer_nic, agreement.customer_phone].filter(Boolean).join(' · ') : undefined}
       icon={FileText}
       onClose={onClose}
-      width="max-w-6xl"
+      width="max-w-[min(96vw,110rem)]"
     >
       <div className="space-y-6 p-6">
         {error && <div className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">{error}</div>}
@@ -148,13 +141,17 @@ export function AgreementStatementModal({
             </div>
 
             <section>
-              <h3 className="mb-3 font-bold text-slate-900">Month-wise schedule</h3>
-              <div className="content-scrollbar overflow-x-auto rounded-xl border border-slate-200">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-slate-900">Installments &amp; payments</h3>
+                <span className="text-xs text-slate-500">Payments are listed under the installment they paid. Use Print to reprint a receipt.</span>
+              </div>
+              <div className="content-scrollbar max-h-[60vh] overflow-auto rounded-xl border border-slate-200">
                 <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="px-4 py-3">#</th>
                       <th className="px-4 py-3">Due date</th>
+                      <th className="px-4 py-3">Paid date</th>
                       <th className="px-4 py-3 text-right">Amount</th>
                       <th className="px-4 py-3 text-right">Paid</th>
                       <th className="px-4 py-3 text-right">Discount</th>
@@ -162,15 +159,30 @@ export function AgreementStatementModal({
                       <th className="px-4 py-3 text-right">Est. penalty</th>
                       <th className="px-4 py-3 text-right">Balance</th>
                       <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-center">Receipt</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {agreement.instalments.map((row) => {
-                      const penalty = num(row.estimated_penalty);
-                      return (
-                        <tr key={row.id} className={Number(row.days_overdue || 0) > 0 ? 'bg-rose-50/40' : row.status === 'paid' ? 'text-slate-500' : ''}>
+                  {agreement.instalments.map((row) => {
+                    const penalty = num(row.estimated_penalty);
+                    const rowPayments = [...(row.payments || [])].sort((a, b) => a.payment_date.localeCompare(b.payment_date) || a.id - b.id);
+                    return (
+                        <tr key={row.id} className={`align-top ${Number(row.days_overdue || 0) > 0 ? 'bg-rose-50/40' : row.status === 'paid' ? 'text-slate-500' : ''}`}>
                           <td className="px-4 py-3 font-semibold">{row.instalment_no}</td>
                           <td className="px-4 py-3">{shortDate(row.instalment_date)}</td>
+                          <td className="px-4 py-2.5">
+                            {rowPayments.length === 0 ? (
+                              <div className="py-0.5 text-slate-400">—</div>
+                            ) : (
+                              <div className="flex flex-col gap-1">
+                                {rowPayments.map((payment) => (
+                                  <div key={payment.id} className="flex h-8 items-center whitespace-nowrap" title={`${payment.payment_method.replaceAll('_', ' ')} · ${money(payment.total_amount)}`}>
+                                    {shortDate(payment.payment_date)}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </td>
                           <td className="px-4 py-3 text-right">{money(row.base_amount)}</td>
                           <td className="px-4 py-3 text-right">{num(row.amount_pay) ? money(row.amount_pay) : '—'}</td>
                           <td className="px-4 py-3 text-right">{num(row.discount) ? money(row.discount) : '—'}</td>
@@ -178,62 +190,41 @@ export function AgreementStatementModal({
                           <td className={`px-4 py-3 text-right ${penalty > 0 ? 'font-semibold text-rose-700' : 'text-slate-400'}`}>{penalty > 0 ? money(penalty) : '—'}</td>
                           <td className="px-4 py-3 text-right font-semibold">{money(row.balance_amount)}</td>
                           <td className="px-4 py-3"><ScheduleStatus row={row} /></td>
+                          <td className="px-4 py-2.5">
+                            {rowPayments.length === 0 ? (
+                              <div className="text-center text-slate-400">—</div>
+                            ) : (
+                              <div className="flex flex-col items-center gap-1">
+                                {rowPayments.map((payment) => {
+                                  const receiptNo = payment.collection_no || payment.payment_no;
+                                  const label = `Print receipt ${receiptNo} · ${shortDate(payment.payment_date)} · ${payment.payment_method.replaceAll('_', ' ')} · ${money(payment.total_amount)}`;
+                                  return (
+                                    <button key={payment.id} type="button" onClick={() => openInstallmentReceipt(receiptNo)} title={label} aria-label={label} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700">
+                                      <Printer className="h-4 w-4" />
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </td>
                         </tr>
-                      );
-                    })}
+                    );
+                  })}
                   </tbody>
-                  <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-900">
+                  <tfoot className="sticky bottom-0 border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-900">
                     <tr>
-                      <td className="px-4 py-3" colSpan={2}>Total</td>
+                      <td className="px-4 py-3" colSpan={3}>Total</td>
                       <td className="px-4 py-3 text-right">{money(totals.schedule_amount)}</td>
                       <td className="px-4 py-3 text-right">{money(totals.paid_principal)}</td>
                       <td className="px-4 py-3 text-right">{money(totals.discount)}</td>
                       <td className="px-4 py-3 text-right">{money(totals.penalty_paid)}</td>
                       <td className="px-4 py-3 text-right text-rose-700">{money(totals.estimated_penalty)}</td>
                       <td className="px-4 py-3 text-right">{money(totals.outstanding)}</td>
-                      <td className="px-4 py-3" />
+                      <td className="px-4 py-3" colSpan={2} />
                     </tr>
                   </tfoot>
                 </table>
               </div>
-            </section>
-
-            <section>
-              <h3 className="mb-3 font-bold text-slate-900">Payment history</h3>
-              {payments.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-400">No installment payments recorded yet.</div>
-              ) : (
-                <div className="content-scrollbar max-h-72 overflow-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-sm">
-                    <thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                      <tr>
-                        <th className="px-4 py-3">Date</th>
-                        <th className="px-4 py-3">Receipt</th>
-                        <th className="px-4 py-3">Inst.</th>
-                        <th className="px-4 py-3">Method</th>
-                        <th className="px-4 py-3 text-right">Principal</th>
-                        <th className="px-4 py-3 text-right">Penalty</th>
-                        <th className="px-4 py-3 text-right">Discount</th>
-                        <th className="px-4 py-3 text-right">Collected</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {payments.map((payment) => (
-                        <tr key={payment.id}>
-                          <td className="px-4 py-3">{shortDate(payment.payment_date)}</td>
-                          <td className="px-4 py-3"><div className="font-medium">{payment.payment_no}</div>{payment.collection_no && <div className="text-xs text-slate-400">{payment.collection_no}</div>}</td>
-                          <td className="px-4 py-3">#{payment.instalment_no}</td>
-                          <td className="px-4 py-3 capitalize">{payment.payment_method.replaceAll('_', ' ')}</td>
-                          <td className="px-4 py-3 text-right">{money(payment.principal_amount)}</td>
-                          <td className="px-4 py-3 text-right">{num(payment.penalty_amount) ? money(payment.penalty_amount) : '—'}</td>
-                          <td className="px-4 py-3 text-right">{num(payment.discount_amount) ? money(payment.discount_amount) : '—'}</td>
-                          <td className="px-4 py-3 text-right font-semibold">{money(payment.total_amount)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
             </section>
 
             <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">

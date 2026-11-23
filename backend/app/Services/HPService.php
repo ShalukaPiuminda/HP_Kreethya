@@ -698,8 +698,92 @@ class HPService
 
             $this->applyInstallmentPayment($agreement, $first, $data, $user);
 
-            return $this->loadAgreement($agreement->id, $user->BC);
+            // The collection number groups this payment's rows; it is the receipt number.
+            $receiptNo = THpInstallmentPayment::query()
+                ->where('invoice_no', $agreement->invoice_no)
+                ->where('BC', $user->BC)
+                ->orderByDesc('id')
+                ->value('collection_no');
+
+            return $this->loadAgreement($agreement->id, $user->BC)
+                ->setAttribute('receipt_no', $receiptNo);
         });
+    }
+
+    /**
+     * Everything needed to print (or reprint) one installment collection receipt.
+     * $receiptNo is the collection number; older payments without one use the payment number.
+     */
+    public function installmentReceipt(string $receiptNo, string $branchCode): array
+    {
+        $payments = THpInstallmentPayment::query()
+            ->where('BC', $branchCode)
+            ->where(function ($query) use ($receiptNo) {
+                $query->where('collection_no', $receiptNo)
+                    ->orWhere(fn ($legacy) => $legacy->whereNull('collection_no')->where('payment_no', $receiptNo));
+            })
+            ->with(['instalment:id,instalment_no,instalment_date,base_amount', 'bankAccount'])
+            ->orderBy('id')
+            ->get();
+        if ($payments->isEmpty()) {
+            throw (new \Illuminate\Database\Eloquent\ModelNotFoundException())->setModel(THpInstallmentPayment::class, [$receiptNo]);
+        }
+
+        $agreement = THirePurchaseSum::query()
+            ->where('invoice_no', $payments->first()->invoice_no)
+            ->where('BC', $branchCode)
+            ->firstOrFail();
+
+        // Balance right after this receipt: today's balance plus what later receipts paid off.
+        $laterReduction = (float) THpInstallmentPayment::query()
+            ->where('BC', $branchCode)
+            ->where('invoice_no', $agreement->invoice_no)
+            ->where('id', '>', $payments->max('id'))
+            ->where(fn ($query) => $query->whereNull('status')->orWhere('status', '!=', 'returned'))
+            ->sum(DB::raw('principal_amount + discount_amount'));
+        $returned = $payments->every(fn ($payment) => $payment->status === 'returned');
+
+        $nextDue = TInstalment::query()
+            ->where('invoice_no', $agreement->invoice_no)
+            ->where('BC', $branchCode)
+            ->whereIn('status', ['pending', 'partial'])
+            ->orderBy('instalment_no')
+            ->first(['instalment_no', 'instalment_date', 'balance_amount']);
+
+        return [
+            'receipt_no' => $receiptNo,
+            'payment_date' => $payments->first()->payment_date?->format('Y-m-d'),
+            'payment_method' => $payments->first()->payment_method,
+            'bank_account' => $payments->first()->bankAccount,
+            'note' => $payments->first()->note,
+            'collected_by' => $payments->first()->UID,
+            'status' => $returned ? 'returned' : 'active',
+            'lines' => $payments->map(fn ($payment) => [
+                'payment_no' => $payment->payment_no,
+                'instalment_no' => $payment->instalment?->instalment_no,
+                'instalment_date' => $payment->instalment?->instalment_date?->format('Y-m-d'),
+                'principal_amount' => (float) $payment->principal_amount,
+                'penalty_amount' => (float) $payment->penalty_amount,
+                'discount_amount' => (float) $payment->discount_amount,
+                'total_amount' => (float) $payment->total_amount,
+            ])->values(),
+            'totals' => [
+                'principal' => round((float) $payments->sum('principal_amount'), 2),
+                'penalty' => round((float) $payments->sum('penalty_amount'), 2),
+                'discount' => round((float) $payments->sum('discount_amount'), 2),
+                'total' => round((float) $payments->sum('total_amount'), 2),
+                'balance_after' => round((float) $agreement->outstanding_amount + $laterReduction, 2),
+                'down_payment_outstanding' => (float) $agreement->down_payment_outstanding,
+            ],
+            'next_due' => $nextDue,
+            'agreement' => $agreement->only([
+                'id', 'invoice_no', 'agreement_no', 'invoice_date', 'customer_code', 'customer_name',
+                'customer_nic', 'customer_phone', 'customer_address', 'schema_type', 'instalment',
+                'no_of_instalment', 'contract_amount', 'status',
+            ]),
+            'company' => \App\Models\Company::query()->orderBy('id')->first(),
+            'branch' => \App\Models\BranchDel::query()->where('bccode', $branchCode)->first(),
+        ];
     }
 
     /**

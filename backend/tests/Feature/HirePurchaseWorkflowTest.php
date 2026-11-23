@@ -847,6 +847,44 @@ class HirePurchaseWorkflowTest extends TestCase
         $this->assertBooksBalance();
     }
 
+    public function test_installment_payment_returns_printable_receipt(): void
+    {
+        $agreement = $this->createPartialDownPaymentAgreement(20000);
+        $first = $agreement->json('data.instalments.0');
+        $monthly = (float) $first['balance_amount'];
+
+        $paid = $this->postJson("/api/v1/installments/{$first['id']}/pay", [
+            'payment_date' => '2026-07-15',
+            'amount' => $monthly + 1000,
+            'payment_method' => 'cash',
+        ])->assertOk();
+        $receiptNo = $paid->json('data.receipt_no');
+        $this->assertNotEmpty($receiptNo);
+        $balanceAfterFirst = (float) $paid->json('data.outstanding_amount');
+
+        $receipt = $this->getJson('/api/v1/hp/installment-receipts/'.urlencode($receiptNo))
+            ->assertOk()
+            ->assertJsonPath('data.receipt_no', $receiptNo)
+            ->assertJsonPath('data.agreement.invoice_no', $agreement->json('data.invoice_no'))
+            ->assertJsonCount(2, 'data.lines');
+        $this->assertEqualsWithDelta($monthly + 1000, (float) $receipt->json('data.totals.total'), 0.001);
+        $this->assertEqualsWithDelta($balanceAfterFirst, (float) $receipt->json('data.totals.balance_after'), 0.001);
+
+        // A later payment must not change what the first receipt shows as the balance.
+        $this->postJson("/api/v1/installments/{$first['id']}/pay", [
+            'payment_date' => '2026-08-15',
+            'amount' => 500,
+            'payment_method' => 'cash',
+        ])->assertOk();
+        $this->assertEqualsWithDelta(
+            $balanceAfterFirst,
+            (float) $this->getJson('/api/v1/hp/installment-receipts/'.urlencode($receiptNo))->assertOk()->json('data.totals.balance_after'),
+            0.001
+        );
+
+        $this->getJson('/api/v1/hp/installment-receipts/NOPE-1')->assertNotFound();
+    }
+
     private function assertBooksBalance(): void
     {
         $this->assertEqualsWithDelta(

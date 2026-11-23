@@ -382,6 +382,14 @@ export interface HpCalculation {
 
 export const today = () => dateInputValue();
 
+/** Printable receipt for one installment collection (collection number, or payment number for older rows). */
+export const installmentReceiptPath = (receiptNo: string) =>
+  `/dashboard/installments/receipt/${encodeURIComponent(receiptNo)}`;
+
+export function openInstallmentReceipt(receiptNo: string) {
+  window.open(installmentReceiptPath(receiptNo), '_blank');
+}
+
 export function money(value: string | number | null | undefined) {
   return new Intl.NumberFormat('en-LK', {
     style: 'currency',

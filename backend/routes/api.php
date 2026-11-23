@@ -428,7 +428,9 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:installments');
     Route::get('/v1/hp/installments/agreements', [App\Http\Controllers\Api\V1\HPController::class, 'installmentAgreements'])
         ->middleware('role.permission:installments');
-    Route::get('/v1/hp/installments/agreements/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'installmentStatement'])
+    Route::get('/v1/hp/installment-receipts/{receiptNo}', [App\Http\Controllers\Api\V1\HPController::class, 'installmentReceipt'])
+        ->middleware('role.permission:installments');
+    Route::get('/v1/hp/installments/agreements/{id}',[App\Http\Controllers\Api\V1\HPController::class, 'installmentStatement'])
         ->whereNumber('id')
         ->middleware('role.permission:installments');
     Route::get('/v1/hp', [App\Http\Controllers\Api\V1\HPController::class, 'index'])

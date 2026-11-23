@@ -20,6 +20,7 @@ class DocumentPrintController extends BaseController
         'warranty-handover',
         'hp-invoice',
         'hp-downpayment',
+        'hp-installment-receipt',
     ];
 
     /** How many times the document has been printed so far. */

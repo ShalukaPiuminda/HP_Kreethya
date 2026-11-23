@@ -136,6 +136,13 @@ class HPController extends BaseController
         );
     }
 
+    public function installmentReceipt(Request $request, string $receiptNo)
+    {
+        return $this->successResponse(
+            $this->hpService->installmentReceipt($receiptNo, $request->user()->BC)
+        );
+    }
+
     public function collectDownPayment(Request $request, int $id)
     {
         $validated = $request->validate([
