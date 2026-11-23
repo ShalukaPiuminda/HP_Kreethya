@@ -171,6 +171,7 @@ class HPDashboardService
 
         $payments = DB::table('t_hp_installment_payments')
             ->where('BC', $branch)
+            ->where('status', 'posted')
             ->whereBetween('payment_date', [$from, $to])
             ->selectRaw('COUNT(*) as payments, COALESCE(SUM(total_amount), 0) as total, COALESCE(SUM(principal_amount), 0) as principal, COALESCE(SUM(penalty_amount), 0) as penalty, COALESCE(SUM(discount_amount), 0) as discount')
             ->first();
@@ -214,6 +215,7 @@ class HPDashboardService
 
         $collected = DB::table('t_hp_installment_payments')
             ->where('BC', $branch)
+            ->where('status', 'posted')
             ->whereBetween('payment_date', [$from, $to])
             ->selectRaw('payment_date as day, SUM(total_amount) as total')
             ->groupBy('payment_date')

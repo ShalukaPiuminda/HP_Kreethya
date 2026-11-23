@@ -27,6 +27,14 @@ class THpInstallmentPayment extends Model
         'status',
         'returned_at',
         'return_reason',
+        'source',
+        'instalment_before',
+        'cancelled_at',
+        'cancelled_by',
+        'cancel_reason',
+        'replaced_by_receipt',
+        'replaces_receipt',
+        'closed_day_override',
         'BC',
         'UID',
     ];
@@ -38,7 +46,19 @@ class THpInstallmentPayment extends Model
         'discount_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'returned_at' => 'datetime',
+        'cancelled_at' => 'datetime',
+        'instalment_before' => 'array',
+        'closed_day_override' => 'boolean',
     ];
+
+    /** Snapshot is internal restore data; keep it out of the activity log. */
+    protected array $activityExcept = ['instalment_before'];
+
+    /** Posted = counts as a real collection (not cancelled, not bounced). */
+    public function scopePosted($query)
+    {
+        return $query->where('status', 'posted');
+    }
 
     public function instalment()
     {

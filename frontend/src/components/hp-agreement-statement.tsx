@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { CalendarClock, CircleDollarSign, FileText, HandCoins, LoaderCircle, MessageSquareText, Package, Printer, Receipt, Wallet } from 'lucide-react';
-import { OperationMetric, OperationModal, StatusPill } from '@/components/operation-ui';
+import { ReceiptCorrectionsSection } from '@/components/installment-receipt-corrections';
+import { OperationMetric, OperationModal, OperationNotice, StatusPill } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
-import { type HpAgreementStatement, type HpInstallment, money, openInstallmentReceipt, shortDate, today } from '@/lib/hp';
+import { type HpAgreementStatement, type HpInstallment, money, openInstallmentReceipt, paymentReceiptNo, shortDate, today } from '@/lib/hp';
 
 /** What the cashier is about to collect, used to pre-fill the payment form. */
 export type CollectSuggestion = { principal: number; penalty: number; label: string };
@@ -33,6 +34,7 @@ export function AgreementStatementModal({
   canSms,
   onClose,
   onCollect,
+  onChanged,
 }: {
   agreementId: number;
   /** Bump to refetch after a payment. */
@@ -41,10 +43,14 @@ export function AgreementStatementModal({
   canSms: boolean;
   onClose: () => void;
   onCollect: (instalmentId: number, suggestion: CollectSuggestion) => void;
+  /** Called after a receipt is edited or cancelled, so the parent list can refresh. */
+  onChanged?: () => void;
 }) {
   const [data, setData] = useState<HpAgreementStatement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [smsState, setSmsState] = useState<{ sending: boolean; message?: string }>({ sending: false });
+  const [localKey, setLocalKey] = useState(0);
+  const [correctionNotice, setCorrectionNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -52,7 +58,7 @@ export function AgreementStatementModal({
       .then((response) => { if (active) { setData(response.data || null); setError(null); } })
       .catch((loadError) => { if (active) setError(getApiErrorMessage(loadError)); });
     return () => { active = false; };
-  }, [agreementId, reloadKey]);
+  }, [agreementId, reloadKey, localKey]);
 
   async function sendSms() {
     setSmsState({ sending: true });
@@ -175,11 +181,15 @@ export function AgreementStatementModal({
                               <div className="py-0.5 text-slate-400">—</div>
                             ) : (
                               <div className="flex flex-col gap-1">
-                                {rowPayments.map((payment) => (
-                                  <div key={payment.id} className="flex h-8 items-center whitespace-nowrap" title={`${payment.payment_method.replaceAll('_', ' ')} · ${money(payment.total_amount)}`}>
-                                    {shortDate(payment.payment_date)}
-                                  </div>
-                                ))}
+                                {rowPayments.map((payment) => {
+                                  const isVoid = !!payment.status && payment.status !== 'posted';
+                                  return (
+                                    <div key={payment.id} className={`flex h-8 items-center gap-1.5 whitespace-nowrap ${isVoid ? 'text-slate-400' : ''}`} title={`${payment.payment_method.replaceAll('_', ' ')} · ${money(payment.total_amount)}${isVoid ? ` · ${payment.status}` : ''}`}>
+                                      <span className={isVoid ? 'line-through' : ''}>{shortDate(payment.payment_date)}</span>
+                                      {isVoid && <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-rose-600">{payment.status}</span>}
+                                    </div>
+                                  );
+                                })}
                               </div>
                             )}
                           </td>
@@ -196,7 +206,7 @@ export function AgreementStatementModal({
                             ) : (
                               <div className="flex flex-col items-center gap-1">
                                 {rowPayments.map((payment) => {
-                                  const receiptNo = payment.collection_no || payment.payment_no;
+                                  const receiptNo = paymentReceiptNo(payment);
                                   const label = `Print receipt ${receiptNo} · ${shortDate(payment.payment_date)} · ${payment.payment_method.replaceAll('_', ' ')} · ${money(payment.total_amount)}`;
                                   return (
                                     <button key={payment.id} type="button" onClick={() => openInstallmentReceipt(receiptNo)} title={label} aria-label={label} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700">
@@ -226,6 +236,17 @@ export function AgreementStatementModal({
                 </table>
               </div>
             </section>
+
+            {correctionNotice && <OperationNotice type="success">{correctionNotice}</OperationNotice>}
+            <ReceiptCorrectionsSection
+              instalments={agreement.instalments}
+              agreementOpen={agreement.status === 'active' || agreement.status === 'completed'}
+              onChanged={(message) => {
+                setCorrectionNotice(message);
+                setLocalKey((key) => key + 1);
+                onChanged?.();
+              }}
+            />
 
             <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">
               {smsState.message && <span className="mr-auto text-sm text-slate-500">{smsState.message}</span>}

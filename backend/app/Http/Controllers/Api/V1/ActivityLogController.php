@@ -84,7 +84,7 @@ class ActivityLogController extends BaseController
 
         return $this->successResponse([
             'modules' => $modules,
-            'events' => ['created', 'updated', 'cancelled', 'deleted'],
+            'events' => ['created', 'updated', 'cancelled', 'deleted', 'receipt_edited', 'receipt_cancelled'],
             'users' => User::query()->visibleToClients()->orderBy('username')->get(['id', 'username', 'BC']),
             'branches' => User::query()->visibleToClients()->whereNotNull('BC')->distinct()->orderBy('BC')->pluck('BC')->values(),
         ]);

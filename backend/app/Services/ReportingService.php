@@ -72,6 +72,7 @@ class ReportingService
             ->sum('Payment_Amount');
         $hpCollections = (float) DB::table('t_hp_installment_payments')
             ->where('BC', $user->BC)
+            ->where('status', 'posted')
             ->whereBetween('payment_date', [$from, $to])
             ->sum('total_amount');
         $serviceCollections = (float) DB::table('t_service_customer_payments')
@@ -101,7 +102,7 @@ class ReportingService
             ->map(fn ($row) => ['date' => $row->report_date, 'total' => round((float) $row->total, 2)]);
         $dailyCollections = collect()
             ->merge($this->dailyTotals('t_customer_payments', 'Payment_date', 'Payment_Amount', $user->BC, $from, $to))
-            ->merge($this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $user->BC, $from, $to))
+            ->merge($this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $user->BC, $from, $to, true))
             ->merge($this->dailyTotals('t_service_customer_payments', 'payment_date', 'amount', $user->BC, $from, $to))
             ->groupBy('date')
             ->map(fn ($rows, $date) => ['date' => $date, 'total' => round((float) $rows->sum('total'), 2)])
@@ -178,7 +179,7 @@ class ReportingService
             ->map(fn ($row) => ['date' => $row->report_date, 'total' => round((float) $row->total, 2), 'count' => (int) $row->record_count])
             ->values();
 
-        $dailyHpCollections = $this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $user->BC, $from, $to)
+        $dailyHpCollections = $this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $user->BC, $from, $to, true)
             ->groupBy('date')
             ->map(fn ($rows, $date) => ['date' => $date, 'total' => round((float) $rows->sum('total'), 2), 'count' => (int) $rows->sum('count')])
             ->sortBy('date')
@@ -186,7 +187,7 @@ class ReportingService
 
         $dailyCollections = collect()
             ->merge($this->dailyTotals('t_customer_payments', 'Payment_date', 'Payment_Amount', $user->BC, $from, $to))
-            ->merge($this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $user->BC, $from, $to))
+            ->merge($this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $user->BC, $from, $to, true))
             ->merge($this->dailyTotals('t_service_customer_payments', 'payment_date', 'amount', $user->BC, $from, $to))
             ->groupBy('date')
             ->map(fn ($rows, $date) => ['date' => $date, 'total' => round((float) $rows->sum('total'), 2), 'count' => (int) $rows->sum('count')])
@@ -1498,11 +1499,13 @@ class ReportingService
         string $amountColumn,
         string $branch,
         string $from,
-        string $to
+        string $to,
+        bool $postedOnly = false
     ): Collection {
         return DB::table($table)
             ->selectRaw("{$dateColumn} as report_date, SUM({$amountColumn}) as total, COUNT(*) as record_count")
             ->where('BC', $branch)
+            ->when($postedOnly, fn ($query) => $query->where('status', 'posted'))
             ->whereBetween($dateColumn, [$from, $to])
             ->groupBy($dateColumn)
             ->get()

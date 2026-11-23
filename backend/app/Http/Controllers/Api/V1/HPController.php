@@ -110,21 +110,7 @@ class HPController extends BaseController
 
     public function payInstallment(Request $request, int $id)
     {
-        $validated = $request->validate([
-            'payment_date' => ['required', 'date'],
-            'amount' => ['required', 'numeric', 'min:0'],
-            'payment_method' => ['required', Rule::in(['cash', 'card', 'cheque', 'bank_transfer'])],
-            'bank_detail_id' => ['nullable', 'integer'],
-            'discount' => ['nullable', 'numeric', 'min:0'],
-            'waive_penalty' => ['nullable', 'boolean'],
-            'note' => ['nullable', 'string', 'max:1000'],
-            'cheque' => ['nullable', 'array'],
-            'cheque.bank_id' => ['nullable', 'integer'],
-            'cheque.bank_branch_id' => ['nullable', 'integer'],
-            'cheque.cheque_no' => ['nullable', 'string', 'max:50'],
-            'cheque.account_no' => ['nullable', 'string', 'max:50'],
-            'cheque.due_date' => ['nullable', 'date'],
-        ]);
+        $validated = $request->validate($this->installmentPaymentRules());
 
         $agreement = $this->hpService->payInstallment($id, $validated, $request->user());
         // Sent right after the payment transaction commits; failures are only logged.
@@ -141,6 +127,70 @@ class HPController extends BaseController
         return $this->successResponse(
             $this->hpService->installmentReceipt($receiptNo, $request->user()->BC)
         );
+    }
+
+    /** Can this receipt be edited / cancelled right now (and why not)? */
+    public function installmentReceiptCorrectionCheck(Request $request, string $receiptNo)
+    {
+        return $this->successResponse(
+            $this->hpService->receiptCorrectionCheck($receiptNo, $request->user())
+        );
+    }
+
+    /** Cancel (void) a receipt; every effect is reversed and the reason is logged. */
+    public function cancelInstallmentReceipt(Request $request, string $receiptNo)
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'override_closed_day' => ['nullable', 'boolean'],
+        ]);
+
+        return $this->successResponse(
+            $this->hpService->cancelInstallmentReceipt(
+                $receiptNo,
+                trim($validated['reason']),
+                (bool) ($validated['override_closed_day'] ?? false),
+                $request->user()
+            ),
+            "Receipt {$receiptNo} cancelled."
+        );
+    }
+
+    /** Edit = cancel the receipt and post the corrected collection as a new receipt. */
+    public function editInstallmentReceipt(Request $request, string $receiptNo)
+    {
+        $validated = $request->validate($this->installmentPaymentRules() + [
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'override_closed_day' => ['nullable', 'boolean'],
+            'preview' => ['nullable', 'boolean'],
+        ]);
+        $validated['reason'] = trim($validated['reason']);
+
+        $result = $this->hpService->editInstallmentReceipt($receiptNo, $validated, $request->user());
+
+        return $this->successResponse(
+            $result,
+            $result['preview'] ? 'Preview of the corrected receipt.' : "Receipt {$receiptNo} replaced by {$result['new_receipt_no']}."
+        );
+    }
+
+    private function installmentPaymentRules(): array
+    {
+        return [
+            'payment_date' => ['required', 'date'],
+            'amount' => ['required', 'numeric', 'min:0'],
+            'payment_method' => ['required', Rule::in(['cash', 'card', 'cheque', 'bank_transfer'])],
+            'bank_detail_id' => ['nullable', 'integer'],
+            'discount' => ['nullable', 'numeric', 'min:0'],
+            'waive_penalty' => ['nullable', 'boolean'],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'cheque' => ['nullable', 'array'],
+            'cheque.bank_id' => ['nullable', 'integer'],
+            'cheque.bank_branch_id' => ['nullable', 'integer'],
+            'cheque.cheque_no' => ['nullable', 'string', 'max:50'],
+            'cheque.account_no' => ['nullable', 'string', 'max:50'],
+            'cheque.due_date' => ['nullable', 'date'],
+        ];
     }
 
     public function collectDownPayment(Request $request, int $id)

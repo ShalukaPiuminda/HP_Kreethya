@@ -445,6 +445,7 @@ function Installments() {
           canSms={canSms}
           onClose={() => setStatementId(null)}
           onCollect={(instalmentId, suggestion) => void inspect(instalmentId, suggestion)}
+          onChanged={load}
         />
       )}
       {selected && options && (

@@ -174,8 +174,44 @@ export interface HpPayment {
   discount_amount: string | number;
   total_amount: string | number;
   payment_method: string;
+  bank_detail_id?: number | null;
   note?: string | null;
+  /** posted | returned (bounced cheque) | cancelled (receipt correction) */
+  status?: string | null;
+  source?: 'collection' | 'agreement' | null;
+  cancel_reason?: string | null;
+  cancelled_by?: string | null;
+  cancelled_at?: string | null;
+  replaced_by_receipt?: string | null;
+  replaces_receipt?: string | null;
+  UID?: string | null;
 }
+
+/** Whether an installment receipt can be edited / cancelled right now. */
+export interface HpReceiptCorrectionCheck {
+  receipt_no: string;
+  can_edit: boolean;
+  can_cancel: boolean;
+  blockers: string[];
+  day_closed: boolean;
+  can_override_closed_day: boolean;
+}
+
+/** Compact description of a receipt (used by edit preview and the activity log). */
+export interface HpReceiptSnapshot {
+  payment_date: string;
+  payment_method: string;
+  amount: number;
+  principal: number;
+  penalty: number;
+  discount: number;
+  note?: string | null;
+  lines: string;
+}
+
+/** Receipt number a payment row belongs to (collection number, legacy rows use the payment number). */
+export const paymentReceiptNo = (payment: Pick<HpPayment, 'collection_no' | 'payment_no'>) =>
+  payment.collection_no || payment.payment_no;
 
 export interface HpInstallment {
   id: number;

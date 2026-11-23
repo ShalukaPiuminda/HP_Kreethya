@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Models\BankDetail;
+use App\Models\ChequeStatusHistory;
 use App\Models\Customer;
+use App\Models\DayEndBalance;
 use App\Models\HpStatusHistory;
 use App\Models\Item;
 use App\Models\ItemBatch;
@@ -11,6 +13,7 @@ use App\Models\MGuarantor;
 use App\Models\MSchema;
 use App\Models\Store;
 use App\Models\TAdvancCusPayment;
+use App\Models\TCusCheque;
 use App\Models\TCustomerAccountTrance;
 use App\Models\TCustomerHpAdvanceAllocation;
 use App\Models\THirePurchaseDetail;
@@ -427,6 +430,7 @@ class HPService
                     'bank_detail_id' => $data['bank_detail_id'] ?? null,
                     'waive_penalty' => true,
                     'note' => '1st installment collected at sale.',
+                    'source' => 'agreement',
                 ], $user, false);
             }
 
@@ -696,14 +700,8 @@ class HPService
                 throw ValidationException::withMessages(['amount' => 'Payment or discount must be greater than zero.']);
             }
 
-            $this->applyInstallmentPayment($agreement, $first, $data, $user);
-
             // The collection number groups this payment's rows; it is the receipt number.
-            $receiptNo = THpInstallmentPayment::query()
-                ->where('invoice_no', $agreement->invoice_no)
-                ->where('BC', $user->BC)
-                ->orderByDesc('id')
-                ->value('collection_no');
+            $receiptNo = $this->applyInstallmentPayment($agreement, $first, $data, $user);
 
             return $this->loadAgreement($agreement->id, $user->BC)
                 ->setAttribute('receipt_no', $receiptNo);
@@ -739,9 +737,11 @@ class HPService
             ->where('BC', $branchCode)
             ->where('invoice_no', $agreement->invoice_no)
             ->where('id', '>', $payments->max('id'))
-            ->where(fn ($query) => $query->whereNull('status')->orWhere('status', '!=', 'returned'))
+            ->where(fn ($query) => $query->whereNull('status')->orWhereNotIn('status', self::VOID_PAYMENT_STATUSES))
             ->sum(DB::raw('principal_amount + discount_amount'));
         $returned = $payments->every(fn ($payment) => $payment->status === 'returned');
+        $cancelled = $payments->every(fn ($payment) => $payment->status === 'cancelled');
+        $head = $payments->first();
 
         $nextDue = TInstalment::query()
             ->where('invoice_no', $agreement->invoice_no)
@@ -757,7 +757,14 @@ class HPService
             'bank_account' => $payments->first()->bankAccount,
             'note' => $payments->first()->note,
             'collected_by' => $payments->first()->UID,
-            'status' => $returned ? 'returned' : 'active',
+            'status' => $cancelled ? 'cancelled' : ($returned ? 'returned' : 'active'),
+            'source' => $head->source ?? 'collection',
+            'cancel_reason' => $head->cancel_reason,
+            'cancelled_by' => $head->cancelled_by,
+            'cancelled_at' => $head->cancelled_at?->format('Y-m-d H:i:s'),
+            'replaced_by_receipt' => $head->replaced_by_receipt,
+            'replaces_receipt' => $head->replaces_receipt,
+            'closed_day_override' => (bool) $head->closed_day_override,
             'lines' => $payments->map(fn ($payment) => [
                 'payment_no' => $payment->payment_no,
                 'instalment_no' => $payment->instalment?->instalment_no,
@@ -786,6 +793,491 @@ class HPService
         ];
     }
 
+    // ─── Installment receipt corrections ─────────────────────────────────
+    // Edit = cancel (full reversal) + re-post as a new linked receipt.
+    // Delete = cancel with a reason. Rows are never removed, so receipt
+    // numbers are never reused and the audit trail stays complete.
+    // Only the latest posted receipt of an agreement can be changed, because
+    // penalty / principal splits of later receipts depend on earlier ones.
+
+    /** Payment statuses that no longer count as a collection. */
+    public const VOID_PAYMENT_STATUSES = ['returned', 'cancelled'];
+
+    /** Schedule row columns captured before a payment is applied. */
+    private const INSTALMENT_SNAPSHOT_FIELDS = [
+        'amount_pay', 'balance_amount', 'cash_payment', 'card_payment', 'cheque_payment',
+        'bank_transfer', 'discount', 'penalty_amount', 'penalty_total_amount', 'is_waived',
+        'status', 'up_date', 'last_payment_at',
+    ];
+
+    private const METHOD_COLUMNS = [
+        'cash' => 'cash_payment',
+        'card' => 'card_payment',
+        'cheque' => 'cheque_payment',
+        'bank_transfer' => 'bank_transfer',
+    ];
+
+    /** Whether this receipt can be edited / cancelled now, and why not. */
+    public function receiptCorrectionCheck(string $receiptNo, User $user): array
+    {
+        $payments = $this->receiptPayments($receiptNo, $user->BC);
+        $agreement = THirePurchaseSum::query()
+            ->where('invoice_no', $payments->first()->invoice_no)
+            ->where('BC', $user->BC)
+            ->firstOrFail();
+        $blockers = $this->correctionBlockers($receiptNo, $payments, $agreement, $user);
+        $dayClosed = $this->isDayClosed($user->BC, $payments->first()->payment_date->format('Y-m-d'));
+        $canOverride = $dayClosed && $user->isSuperAdmin();
+        $allowed = $blockers === [] && (! $dayClosed || $canOverride);
+
+        return [
+            'receipt_no' => $receiptNo,
+            'can_edit' => $allowed,
+            'can_cancel' => $allowed,
+            'blockers' => $dayClosed && ! $canOverride
+                ? array_merge($blockers, [$this->dayClosedMessage($payments->first()->payment_date->format('Y-m-d'))])
+                : $blockers,
+            'day_closed' => $dayClosed,
+            'can_override_closed_day' => $canOverride,
+        ];
+    }
+
+    /** Cancel (void) a receipt and reverse every effect it had. */
+    public function cancelInstallmentReceipt(string $receiptNo, string $reason, bool $overrideClosedDay, User $user): array
+    {
+        $result = DB::transaction(function () use ($receiptNo, $reason, $overrideClosedDay, $user) {
+            [$payments, $agreement] = $this->lockReceipt($receiptNo, $user);
+            $before = $this->receiptSnapshot($payments);
+            $reversal = $this->reverseReceipt($receiptNo, $payments, $agreement, $reason, $overrideClosedDay, $user);
+
+            return compact('before', 'reversal') + ['agreement_id' => $agreement->id];
+        });
+
+        app(ActivityLogger::class)->log(
+            'receipt_cancelled',
+            'installments',
+            $receiptNo,
+            [
+                'old' => $result['before'] + ['status' => 'posted'],
+                'new' => [
+                    'status' => 'cancelled',
+                    'reason' => $reason,
+                    'reversal_date' => $result['reversal']['reversal_date'],
+                    'closed_day_override' => $result['reversal']['closed_day_override'],
+                ],
+            ],
+            'InstallmentReceipt',
+            $receiptNo
+        );
+
+        return [
+            'receipt_no' => $receiptNo,
+            'status' => 'cancelled',
+            'agreement' => $this->loadAgreement($result['agreement_id'], $user->BC),
+        ];
+    }
+
+    /**
+     * Correct a receipt: cancel it and post the corrected collection as a new receipt.
+     * With $data['preview'] the whole thing runs and is rolled back, returning the
+     * would-be receipt (penalty is recalculated for the new payment date).
+     */
+    public function editInstallmentReceipt(string $receiptNo, array $data, User $user): array
+    {
+        $preview = (bool) ($data['preview'] ?? false);
+        $override = (bool) ($data['override_closed_day'] ?? false);
+
+        $run = function () use ($receiptNo, $data, $override, $user) {
+            [$payments, $agreement] = $this->lockReceipt($receiptNo, $user);
+            $before = $this->receiptSnapshot($payments);
+            $firstInstalmentId = (int) $payments->min('instalment_id');
+
+            $reversal = $this->reverseReceipt($receiptNo, $payments, $agreement, $data['reason'], $override, $user);
+
+            $amount = round((float) $data['amount'], 2);
+            $discount = round((float) ($data['discount'] ?? 0), 2);
+            $this->validatePaymentMethod($amount, $data['payment_method'], $data, $user);
+            if ($amount <= 0 && $discount <= 0) {
+                throw ValidationException::withMessages(['amount' => 'Payment or discount must be greater than zero.']);
+            }
+            $newDayOverride = $this->assertDayOpenOrOverride($data['payment_date'], $user, $override);
+
+            $first = TInstalment::query()
+                ->whereKey($firstInstalmentId)
+                ->where('BC', $user->BC)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $newReceiptNo = $this->applyInstallmentPayment($agreement, $first, array_merge($data, [
+                'source' => 'collection',
+                'replaces_receipt' => $receiptNo,
+            ]), $user);
+
+            THpInstallmentPayment::query()
+                ->where('BC', $user->BC)
+                ->whereIn('id', $payments->pluck('id'))
+                ->get()
+                ->each(fn (THpInstallmentPayment $payment) => $payment->update(['replaced_by_receipt' => $newReceiptNo]));
+            if ($newDayOverride) {
+                THpInstallmentPayment::query()
+                    ->where('BC', $user->BC)
+                    ->where('collection_no', $newReceiptNo)
+                    ->update(['closed_day_override' => true]);
+            }
+
+            $after = $this->receiptSnapshot($this->receiptPayments($newReceiptNo, $user->BC));
+
+            return [
+                'before' => $before,
+                'after' => $after,
+                'reversal' => $reversal,
+                'new_receipt_no' => $newReceiptNo,
+                'agreement_id' => $agreement->id,
+                'closed_day_override' => $reversal['closed_day_override'] || $newDayOverride,
+            ];
+        };
+
+        if ($preview) {
+            DB::beginTransaction();
+            try {
+                $result = $run();
+            } finally {
+                DB::rollBack();
+            }
+
+            return [
+                'preview' => true,
+                'receipt_no' => $receiptNo,
+                'before' => $result['before'],
+                'after' => $result['after'],
+            ];
+        }
+
+        $result = DB::transaction($run);
+
+        app(ActivityLogger::class)->log(
+            'receipt_edited',
+            'installments',
+            $receiptNo,
+            [
+                'old' => $result['before'] + ['receipt_no' => $receiptNo, 'status' => 'posted'],
+                'new' => $result['after'] + [
+                    'receipt_no' => $result['new_receipt_no'],
+                    'status' => 'posted',
+                    'reason' => $data['reason'],
+                    'closed_day_override' => $result['closed_day_override'],
+                ],
+            ],
+            'InstallmentReceipt',
+            $receiptNo
+        );
+
+        return [
+            'preview' => false,
+            'receipt_no' => $receiptNo,
+            'new_receipt_no' => $result['new_receipt_no'],
+            'before' => $result['before'],
+            'after' => $result['after'],
+            'agreement' => $this->loadAgreement($result['agreement_id'], $user->BC),
+        ];
+    }
+
+    /** Payment rows of one receipt (collection number, or legacy payment number). */
+    private function receiptPayments(string $receiptNo, string $branchCode, bool $lock = false): Collection
+    {
+        $query = THpInstallmentPayment::query()
+            ->where('BC', $branchCode)
+            ->where(function ($query) use ($receiptNo) {
+                $query->where('collection_no', $receiptNo)
+                    ->orWhere(fn ($legacy) => $legacy->whereNull('collection_no')->where('payment_no', $receiptNo));
+            })
+            ->orderBy('id');
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+        $payments = $query->get();
+        if ($payments->isEmpty()) {
+            throw (new \Illuminate\Database\Eloquent\ModelNotFoundException())->setModel(THpInstallmentPayment::class, [$receiptNo]);
+        }
+
+        return $payments;
+    }
+
+    /** @return array{0: Collection, 1: THirePurchaseSum} */
+    private function lockReceipt(string $receiptNo, User $user): array
+    {
+        $invoiceNo = $this->receiptPayments($receiptNo, $user->BC)->first()->invoice_no;
+        // Lock order matches payInstallment: agreement first, then its rows.
+        $agreement = THirePurchaseSum::query()
+            ->where('invoice_no', $invoiceNo)
+            ->where('BC', $user->BC)
+            ->lockForUpdate()
+            ->firstOrFail();
+        TInstalment::query()
+            ->where('invoice_no', $invoiceNo)
+            ->where('BC', $user->BC)
+            ->lockForUpdate()
+            ->get(['id']);
+
+        return [$this->receiptPayments($receiptNo, $user->BC, true), $agreement];
+    }
+
+    /** @return list<string> human readable reasons the receipt cannot be changed */
+    private function correctionBlockers(string $receiptNo, Collection $payments, THirePurchaseSum $agreement, User $user): array
+    {
+        $blockers = [];
+
+        $notPosted = $payments->first(fn (THpInstallmentPayment $payment) => $payment->status !== 'posted');
+        if ($notPosted) {
+            $blockers[] = "This receipt is already {$notPosted->status}.";
+        }
+        if ($payments->contains(fn (THpInstallmentPayment $payment) => $payment->source === 'agreement')) {
+            $blockers[] = 'This 1st installment was collected with the agreement at sale; it cannot be changed here.';
+        }
+        if (! in_array($agreement->status, ['active', 'completed'], true)) {
+            $blockers[] = "The agreement is {$agreement->status}; its receipts can no longer be changed.";
+        }
+
+        $newer = THpInstallmentPayment::query()
+            ->where('BC', $user->BC)
+            ->where('invoice_no', $agreement->invoice_no)
+            ->where('status', 'posted')
+            ->where('id', '>', $payments->max('id'))
+            ->orderByDesc('id')
+            ->first(['collection_no', 'payment_no']);
+        if ($newer) {
+            $blockers[] = 'Receipt '.($newer->collection_no ?: $newer->payment_no)
+                .' was collected after this one. Cancel the newer receipts first (latest first).';
+        }
+
+        $cheque = TCusCheque::query()
+            ->where('BC', $user->BC)
+            ->where('trans_type', 'HP_INSTALLMENT')
+            ->where('trans_no', $receiptNo)
+            ->first(['status']);
+        if ($cheque && $cheque->status !== 'pending') {
+            $blockers[] = "The cheque for this receipt is already {$cheque->status}.";
+        }
+
+        return $blockers;
+    }
+
+    private function isDayClosed(string $branchCode, string $date): bool
+    {
+        return DayEndBalance::query()
+            ->where('BC', $branchCode)
+            ->whereDate('close_date', '>=', $date)
+            ->exists();
+    }
+
+    private function dayClosedMessage(string $date): string
+    {
+        return "Day-end for {$date} is already closed. Only a Super Admin can override this.";
+    }
+
+    /** @return bool true when a Super Admin override was used */
+    private function assertDayOpenOrOverride(string $date, User $user, bool $override): bool
+    {
+        if (! $this->isDayClosed($user->BC, $date)) {
+            return false;
+        }
+        if ($override && $user->isSuperAdmin()) {
+            return true;
+        }
+
+        throw ValidationException::withMessages(['day_closed' => $this->dayClosedMessage($date)]);
+    }
+
+    /** Compact, log-friendly description of a receipt. */
+    private function receiptSnapshot(Collection $payments): array
+    {
+        $head = $payments->first();
+        $instalmentNos = TInstalment::query()
+            ->whereIn('id', $payments->pluck('instalment_id'))
+            ->pluck('instalment_no', 'id');
+
+        return [
+            'payment_date' => $head->payment_date?->format('Y-m-d'),
+            'payment_method' => $head->payment_method,
+            'amount' => round((float) $payments->sum('total_amount'), 2),
+            'principal' => round((float) $payments->sum('principal_amount'), 2),
+            'penalty' => round((float) $payments->sum('penalty_amount'), 2),
+            'discount' => round((float) $payments->sum('discount_amount'), 2),
+            'note' => $head->note,
+            'lines' => $payments->map(fn (THpInstallmentPayment $payment) => sprintf(
+                '%s #%s P %.2f / Pen %.2f / Disc %.2f',
+                $payment->payment_no,
+                $instalmentNos[$payment->instalment_id] ?? '?',
+                (float) $payment->principal_amount,
+                (float) $payment->penalty_amount,
+                (float) $payment->discount_amount
+            ))->implode('; '),
+        ];
+    }
+
+    /**
+     * Reverse every effect of a posted receipt. Caller holds the locks and the transaction.
+     */
+    private function reverseReceipt(
+        string $receiptNo,
+        Collection $payments,
+        THirePurchaseSum $agreement,
+        string $reason,
+        bool $overrideClosedDay,
+        User $user
+    ): array {
+        $blockers = $this->correctionBlockers($receiptNo, $payments, $agreement, $user);
+        if ($blockers !== []) {
+            throw ValidationException::withMessages(['receipt' => $blockers]);
+        }
+
+        $paymentDate = $payments->first()->payment_date->format('Y-m-d');
+        $overrideUsed = $this->assertDayOpenOrOverride($paymentDate, $user, $overrideClosedDay);
+        // A closed day's cash is frozen: post the reversal today instead.
+        $reversalDate = $overrideUsed ? today()->format('Y-m-d') : $paymentDate;
+
+        foreach ($payments->sortByDesc('id') as $payment) {
+            $instalment = TInstalment::query()
+                ->whereKey($payment->instalment_id)
+                ->where('BC', $user->BC)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $this->restoreInstalment($instalment, $payment);
+
+            $payment->update([
+                'status' => 'cancelled',
+                'cancelled_at' => now(),
+                'cancelled_by' => $user->username,
+                'cancel_reason' => $reason,
+                'closed_day_override' => $overrideUsed || $payment->closed_day_override,
+            ]);
+
+            $principal = (float) $payment->principal_amount;
+            $penalty = (float) $payment->penalty_amount;
+            $discount = (float) $payment->discount_amount;
+            // Mirror of postInstallmentJournal.
+            $this->accountingService->postJournal('HP_INSTALLMENT_CANCEL', $payment->payment_no, $reversalDate, [
+                ['account' => AccountingService::HP_RECEIVABLE, 'debit' => $principal + $discount],
+                ['account' => AccountingService::PENALTY_INCOME, 'debit' => $penalty],
+                ['account' => $this->paymentMethodAccount($payment->payment_method), 'credit' => $principal + $penalty],
+                ['account' => AccountingService::SALES_DISCOUNT, 'credit' => $discount],
+            ], $user);
+        }
+
+        $amount = round((float) $payments->sum('total_amount'), 2);
+        $discountTotal = round((float) $payments->sum('discount_amount'), 2);
+        $penaltyTotal = round((float) $payments->sum('penalty_amount'), 2);
+
+        // Customer ledger: undo the HP_INSTALLMENT credit and the HP_PENALTY debit.
+        $this->recordCustomerLedger(
+            $receiptNo.'-CANCEL',
+            $agreement->customer_code,
+            $amount + $discountTotal,
+            0,
+            'HP_INSTALLMENT_CANCEL',
+            $reversalDate,
+            $user
+        );
+        if ($penaltyTotal > 0) {
+            $this->recordCustomerLedger(
+                $receiptNo.'-PENALTY-CANCEL',
+                $agreement->customer_code,
+                0,
+                $penaltyTotal,
+                'HP_PENALTY_CANCEL',
+                $reversalDate,
+                $user
+            );
+        }
+
+        $cheque = TCusCheque::query()
+            ->where('BC', $user->BC)
+            ->where('trans_type', 'HP_INSTALLMENT')
+            ->where('trans_no', $receiptNo)
+            ->where('status', 'pending')
+            ->lockForUpdate()
+            ->first();
+        if ($cheque) {
+            $cheque->update([
+                'status' => 'cancelled',
+                'return_reason' => 'Receipt cancelled: '.$reason,
+                'processed_by' => $user->id,
+                'status_changed_at' => now(),
+            ]);
+            ChequeStatusHistory::create([
+                'cheque_type' => 'customer',
+                'cheque_id' => $cheque->id,
+                'from_status' => 'pending',
+                'to_status' => 'cancelled',
+                'action_date' => $reversalDate,
+                'reason' => 'Installment receipt '.$receiptNo.' cancelled: '.$reason,
+                'BC' => $user->BC,
+                'UID' => $user->username,
+            ]);
+        }
+
+        $fromStatus = $agreement->status;
+        $agreement->paid_amount = max(0, round((float) $agreement->paid_amount - $amount, 2));
+        $agreement->outstanding_amount = round((float) $agreement->instalments()->sum('balance_amount'), 2);
+        if ($agreement->status === 'completed' && (float) $agreement->outstanding_amount > 0.009) {
+            $agreement->status = 'active';
+            $agreement->completed_at = null;
+        }
+        $agreement->save();
+        $this->recordHistory(
+            $agreement,
+            'installment_cancelled',
+            $fromStatus,
+            $agreement->status,
+            "Receipt {$receiptNo} cancelled ({$payments->pluck('payment_no')->implode(', ')}). Reason: {$reason}"
+                .($overrideUsed ? ' [closed day override]' : ''),
+            $reversalDate,
+            $user
+        );
+
+        return [
+            'reversal_date' => $reversalDate,
+            'closed_day_override' => $overrideUsed,
+        ];
+    }
+
+    private function instalmentSnapshot(TInstalment $instalment): array
+    {
+        $snapshot = [];
+        foreach (self::INSTALMENT_SNAPSHOT_FIELDS as $field) {
+            $snapshot[$field] = $instalment->getRawOriginal($field);
+        }
+
+        return $snapshot;
+    }
+
+    /** Put a schedule row back to how it was before $payment was applied. */
+    private function restoreInstalment(TInstalment $instalment, THpInstallmentPayment $payment): void
+    {
+        $snapshot = $payment->instalment_before;
+        if (is_array($snapshot) && $snapshot !== []) {
+            $instalment->forceFill(array_intersect_key($snapshot, array_flip(self::INSTALMENT_SNAPSHOT_FIELDS)));
+            $instalment->save();
+
+            return;
+        }
+
+        // Legacy payment (no snapshot): subtract what it added.
+        $principal = (float) $payment->principal_amount;
+        $penalty = (float) $payment->penalty_amount;
+        $discount = (float) $payment->discount_amount;
+        $methodColumn = self::METHOD_COLUMNS[$payment->payment_method] ?? 'cash_payment';
+
+        $instalment->amount_pay = max(0, round((float) $instalment->amount_pay - $principal, 2));
+        $instalment->balance_amount = round((float) $instalment->balance_amount + $principal + $discount, 2);
+        $instalment->{$methodColumn} = max(0, round((float) $instalment->{$methodColumn} - $principal - $penalty, 2));
+        $instalment->discount = max(0, round((float) $instalment->discount - $discount, 2));
+        $instalment->penalty_amount = max(0, round((float) $instalment->penalty_amount - $penalty, 2));
+        $instalment->status = $instalment->balance_amount <= 0.009
+            ? 'paid'
+            : (($instalment->amount_pay > 0 || $instalment->discount > 0) ? 'partial' : 'pending');
+        $instalment->save();
+    }
+
     /**
      * Apply a collection to the agreement's open installments, starting at $first.
      * Callers lock the rows and validate the payment method beforehand.
@@ -796,7 +1288,7 @@ class HPService
         array $data,
         User $user,
         bool $recordCheque = true
-    ): void {
+    ): string {
         $amount = round((float) $data['amount'], 2);
         $discount = round((float) ($data['discount'] ?? 0), 2);
         $targets = TInstalment::query()
@@ -853,6 +1345,9 @@ class HPService
                 'bank_detail_id' => $data['bank_detail_id'] ?? null,
                 'note' => $data['note'] ?? null,
                 'status' => 'posted',
+                'source' => $data['source'] ?? 'collection',
+                'instalment_before' => $this->instalmentSnapshot($target),
+                'replaces_receipt' => $data['replaces_receipt'] ?? null,
                 'BC' => $user->BC,
                 'UID' => $user->username,
             ]);
@@ -961,6 +1456,8 @@ class HPService
             );
         }
         $agreement->save();
+
+        return $collectionNo;
     }
 
     public function convertToCash(int $agreementId, array $data, User $user): THirePurchaseSum

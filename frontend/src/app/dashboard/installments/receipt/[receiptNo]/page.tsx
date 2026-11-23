@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { api, getApiErrorMessage } from '@/lib/api';
-import { money, shortDate } from '@/lib/hp';
+import { installmentReceiptPath, money, shortDate } from '@/lib/hp';
 import { usePrintTracker } from '@/lib/print-tracker';
 import { ReprintBadge } from '@/components/reprint-badge';
 
@@ -26,7 +26,12 @@ type InstallmentReceipt = {
   bank_account: { bank_name: string; account_no: string } | null;
   note: string | null;
   collected_by: string | null;
-  status: 'active' | 'returned';
+  status: 'active' | 'returned' | 'cancelled';
+  cancel_reason?: string | null;
+  cancelled_by?: string | null;
+  cancelled_at?: string | null;
+  replaced_by_receipt?: string | null;
+  replaces_receipt?: string | null;
   lines: ReceiptLine[];
   totals: {
     principal: number;
@@ -76,7 +81,8 @@ export default function InstallmentReceiptPrintPage() {
   }, [receiptNo]);
 
   useEffect(() => {
-    if (!receipt || !printTracker.ready || hasPrinted.current) return;
+    // A cancelled receipt is opened to look at, not to hand out: no automatic print.
+    if (!receipt || !printTracker.ready || hasPrinted.current || receipt.status === 'cancelled') return;
     const timer = window.setTimeout(() => {
       window.print();
       hasPrinted.current = true;
@@ -112,6 +118,17 @@ export default function InstallmentReceiptPrintPage() {
           {printTracker.isReprint ? 'Reprint receipt' : 'Print receipt'}
         </button>
       </div>
+      {receipt.status === 'cancelled' && (
+        <div className="mb-5 w-[140mm] rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 print:hidden">
+          <div className="font-bold">This receipt was cancelled{receipt.cancelled_by ? ` by ${receipt.cancelled_by}` : ''}{receipt.cancelled_at ? ` on ${shortDate(receipt.cancelled_at)}` : ''}.</div>
+          {receipt.cancel_reason && <div className="mt-1">Reason: {receipt.cancel_reason}</div>}
+          {receipt.replaced_by_receipt && (
+            <Link href={installmentReceiptPath(receipt.replaced_by_receipt)} className="mt-1 inline-block font-semibold text-indigo-700 underline">
+              Open corrected receipt {receipt.replaced_by_receipt}
+            </Link>
+          )}
+        </div>
+      )}
 
       <article className="receipt-sheet w-[140mm] bg-white p-[6mm] leading-snug shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
         <header className="flex items-start justify-between gap-3 border-b border-black pb-2">
@@ -140,6 +157,14 @@ export default function InstallmentReceiptPrintPage() {
         </div>
         {receipt.status === 'returned' && (
           <div className="mt-2 border-2 border-black py-1 text-center text-[12px] font-black uppercase tracking-widest">Cheque returned · Payment cancelled</div>
+        )}
+        {receipt.status === 'cancelled' && (
+          <div className="mt-2 border-2 border-black py-1 text-center text-[12px] font-black uppercase tracking-widest">
+            Cancelled{receipt.replaced_by_receipt ? ` · Replaced by ${receipt.replaced_by_receipt}` : ''}
+          </div>
+        )}
+        {receipt.replaces_receipt && (
+          <div className="mt-2 text-center text-[11px] font-semibold">Corrected receipt · replaces {receipt.replaces_receipt}</div>
         )}
 
         <section className="mt-3 grid grid-cols-2 gap-4 text-[11.5px]">
