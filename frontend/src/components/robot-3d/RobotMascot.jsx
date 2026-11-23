@@ -34,7 +34,7 @@
  *
  * The background is transparent, so it sits cleanly on top of any section of your site.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 // Named imports, so the build keeps only the parts of three.js the robot uses.
 import {
   ACESFilmicToneMapping, AdditiveBlending, BoxGeometry, CanvasTexture, CircleGeometry, Clock, Color,
@@ -82,14 +82,16 @@ export default function RobotMascot({
   onClick,
 }) {
   const holder = useRef(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!holder.current) return undefined;
+    if (!holder.current || failed) return undefined;
     const robot = startRobot(holder.current, {
       accent, interactive, shadow, autoWave, jetpack, jetColor, control: control && control.current, onClick,
     });
+    if (!robot) setFailed(true);
     return () => robot && robot.dispose();
-  }, [accent, interactive, shadow, autoWave, jetpack, jetColor, control, onClick]);
+  }, [accent, interactive, shadow, autoWave, jetpack, jetColor, control, onClick, failed]);
 
   return (
     <div
@@ -99,18 +101,83 @@ export default function RobotMascot({
       aria-label="Animated robot mascot"
       onClick={onClick}
       style={{ width: size, maxWidth: "100%", aspectRatio: "1 / 1.08", ...style }}
-    />
+    >
+      {failed && <FallbackRobot accent={accent} shadow={shadow} />}
+    </div>
+  );
+}
+
+/* Flat 2D robot shown when WebGL 2 is not available (old PCs, Windows 7,
+ * GPU acceleration off, remote desktop), so the mascot never just disappears. */
+function FallbackRobot({ accent, shadow }) {
+  return (
+    <svg
+      viewBox="0 0 120 130"
+      width="100%"
+      height="100%"
+      style={{ display: "block", cursor: "pointer", overflow: "visible" }}
+      aria-hidden="true"
+    >
+      <style>{`
+        .rm-fb-bob { animation: rm-fb-bob 2.4s ease-in-out infinite; transform-origin: 60px 120px; }
+        .rm-fb-eye { animation: rm-fb-blink 4s infinite; transform-box: fill-box; transform-origin: center; }
+        @keyframes rm-fb-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+        @keyframes rm-fb-blink { 0%,94%,100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
+        @media (prefers-reduced-motion: reduce) { .rm-fb-bob, .rm-fb-eye { animation: none; } }
+      `}</style>
+      {shadow && <ellipse cx="60" cy="124" rx="30" ry="4" fill="rgba(0,0,0,0.18)" />}
+      <g className="rm-fb-bob">
+        {/* wheels */}
+        <circle cx="44" cy="114" r="8" fill="#0c0f0d" />
+        <circle cx="76" cy="114" r="8" fill="#0c0f0d" />
+        <circle cx="44" cy="114" r="2.2" fill={accent} />
+        <circle cx="76" cy="114" r="2.2" fill={accent} />
+        {/* lower body */}
+        <ellipse cx="60" cy="106" rx="18" ry="11" fill="#f3f6f4" stroke="#d5dbd8" />
+        {/* arms */}
+        <ellipse cx="33" cy="86" rx="6" ry="12" fill="#f3f6f4" stroke="#d5dbd8" transform="rotate(14 33 86)" />
+        <ellipse cx="87" cy="86" rx="6" ry="12" fill="#f3f6f4" stroke="#d5dbd8" transform="rotate(-14 87 86)" />
+        <circle cx="30" cy="98" r="4.5" fill="#0c0f0d" />
+        <circle cx="90" cy="98" r="4.5" fill="#0c0f0d" />
+        {/* upper body */}
+        <ellipse cx="60" cy="86" rx="22" ry="17" fill="#f3f6f4" stroke="#d5dbd8" />
+        <circle cx="60" cy="84" r="2.4" fill={accent} />
+        {/* neck */}
+        <rect x="52" y="66" width="16" height="6" rx="2" fill="#0c0f0d" />
+        {/* antenna */}
+        <rect x="58.8" y="14" width="2.4" height="12" fill="#0c0f0d" />
+        <circle cx="60" cy="12" r="9" fill={accent} opacity="0.25" />
+        <circle cx="60" cy="12" r="4.5" fill={accent} />
+        {/* ears */}
+        <rect x="21" y="38" width="8" height="16" rx="3" fill="#0c0f0d" />
+        <rect x="91" y="38" width="8" height="16" rx="3" fill="#0c0f0d" />
+        {/* head */}
+        <ellipse cx="60" cy="46" rx="32" ry="27" fill="#f3f6f4" stroke="#d5dbd8" />
+        {/* visor */}
+        <rect x="35" y="33" width="50" height="27" rx="12" fill={accent} />
+        <rect x="37" y="35" width="46" height="23" rx="10.5" fill="#040706" />
+        {/* eyes */}
+        <circle cx="49" cy="46" r="7" fill={accent} opacity="0.3" />
+        <circle cx="71" cy="46" r="7" fill={accent} opacity="0.3" />
+        <circle className="rm-fb-eye" cx="49" cy="46" r="4" fill={accent} />
+        <circle className="rm-fb-eye" cx="71" cy="46" r="4" fill={accent} />
+      </g>
+    </svg>
   );
 }
 
 /* If 3D can't run on this device, report it (control.failed) and show nothing,
  * instead of throwing and taking the whole page down. */
 function startRobot(container, options) {
-  if (hasWebGL2()) {
+  let ok = false;
+  try { ok = hasWebGL2(); } catch { ok = false; }
+  if (ok) {
     try {
       return mountRobot(container, options);
     } catch (err) {
       console.warn("RobotMascot: 3D is not available here.", err);
+      // remove a half-built canvas so the 2D fallback isn't covered
+      container.querySelectorAll("canvas").forEach((c) => c.remove());
     }
   }
   if (options.control) options.control.failed = true;
