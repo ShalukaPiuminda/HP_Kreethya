@@ -15,6 +15,7 @@ use App\Services\StockService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use App\Support\Features;
 use Tests\TestCase;
 
 class HirePurchaseWorkflowTest extends TestCase
@@ -32,6 +33,7 @@ class HirePurchaseWorkflowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->enableFeatures(Features::HP_EXTRAS, Features::HP_MONTHLY_INTEREST, Features::INSTALLMENT_RECEIPTS, Features::CUSTOM_HP_SCHEME);
 
         $role = Role::create(['name' => Role::SUPER_ADMIN, 'description' => 'Administrator']);
         $this->user = User::create([

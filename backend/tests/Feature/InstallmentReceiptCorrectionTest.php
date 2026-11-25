@@ -18,6 +18,7 @@ use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use App\Support\Features;
 use Tests\TestCase;
 
 class InstallmentReceiptCorrectionTest extends TestCase
@@ -40,6 +41,7 @@ class InstallmentReceiptCorrectionTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->enableFeatures(Features::INSTALLMENT_RECEIPTS, Features::HP_EXTRAS, Features::HP_MONTHLY_INTEREST);
 
         $role = Role::create(['name' => Role::SUPER_ADMIN, 'description' => 'Administrator']);
         $this->admin = User::create([

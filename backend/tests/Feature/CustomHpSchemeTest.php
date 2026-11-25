@@ -14,6 +14,7 @@ use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use App\Support\Features;
 use Tests\TestCase;
 
 class CustomHpSchemeTest extends TestCase
@@ -29,6 +30,7 @@ class CustomHpSchemeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->enableFeatures(Features::CUSTOM_HP_SCHEME, Features::HP_EXTRAS, Features::HP_MONTHLY_INTEREST);
 
         $role = Role::create(['name' => Role::SUPER_ADMIN, 'description' => 'Administrator']);
         $this->user = User::create([

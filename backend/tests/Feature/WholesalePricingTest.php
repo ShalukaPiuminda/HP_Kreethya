@@ -10,6 +10,7 @@ use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use App\Support\Features;
 use Tests\TestCase;
 
 class WholesalePricingTest extends TestCase
@@ -23,6 +24,7 @@ class WholesalePricingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->enableFeatures(Features::WHOLESALE_PRICING);
 
         $role = Role::create(['name' => Role::SUPER_ADMIN, 'description' => 'Test administrator']);
         $user = User::create([

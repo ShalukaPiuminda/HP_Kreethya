@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\Item;
+use App\Support\Features;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -272,11 +273,20 @@ class ItemController extends GeneratedCodeCrudController
             }
         }
 
-        $wholesaleEnabled = array_key_exists('wholesale_enabled', $validated)
-            ? (bool) $validated['wholesale_enabled']
-            : (bool) $model?->getAttribute('wholesale_enabled');
+        if (Features::enabled(Features::WHOLESALE_PRICING)) {
+            $wholesaleEnabled = array_key_exists('wholesale_enabled', $validated)
+                ? (bool) $validated['wholesale_enabled']
+                : (bool) $model?->getAttribute('wholesale_enabled');
 
-        $validated = $this->prepareWholesalePricing($validated, $model, $wholesaleEnabled, $isBatch);
+            $validated = $this->prepareWholesalePricing($validated, $model, $wholesaleEnabled, $isBatch);
+        } else {
+            // Feature switched off for this installation: ignore wholesale input, keep stored values.
+            $wholesaleEnabled = false;
+            unset($validated['wholesale_enabled'], $validated['standard_wholesale_price']);
+            foreach (self::WHOLESALE_TIER_FIELDS as $field) {
+                unset($validated[$field]);
+            }
+        }
 
         $criteriaEnabled = array_key_exists('sales_criteria_enabled', $validated)
             ? (bool) $validated['sales_criteria_enabled']

@@ -29,6 +29,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/logout', [App\Http\Controllers\Api\V1\Auth\AuthController::class, 'logout']);
     Route::get('/v1/user', [App\Http\Controllers\Api\V1\Auth\AuthController::class, 'user']);
     Route::get('/v1/features', [App\Http\Controllers\Api\V1\DeveloperController::class, 'enabledFeatures']);
+    Route::get('/v1/print-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'printSettings']);
 
     // Help desk: support requests forwarded to the vendor's Task Manager
     Route::get('/v1/help-desk/meta', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'meta'])
@@ -46,6 +47,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/v1/developer/features', [App\Http\Controllers\Api\V1\DeveloperController::class, 'features']);
         Route::put('/v1/developer/features/sms/client-setup', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateSmsClientSetup']);
         Route::put('/v1/developer/features/{key}', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateFeature']);
+        Route::put('/v1/developer/print-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updatePrintSettings']);
         Route::get('/v1/developer/sms-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'smsSettings']);
         Route::put('/v1/developer/sms-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateSmsSettings']);
         Route::post('/v1/developer/sms-test', [App\Http\Controllers\Api\V1\DeveloperController::class, 'testSms']);
@@ -428,15 +430,18 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:installments');
     Route::get('/v1/hp/installments/agreements', [App\Http\Controllers\Api\V1\HPController::class, 'installmentAgreements'])
         ->middleware('role.permission:installments');
-    Route::get('/v1/hp/installment-receipts/{receiptNo}', [App\Http\Controllers\Api\V1\HPController::class, 'installmentReceipt'])
-        ->middleware('role.permission:installments');
-    // Receipt corrections: granted per role by Super Admin ('installment-corrections').
-    Route::get('/v1/hp/installment-receipts/{receiptNo}/correction-check', [App\Http\Controllers\Api\V1\HPController::class, 'installmentReceiptCorrectionCheck'])
-        ->middleware('role.permission:installments,can_read');
-    Route::post('/v1/hp/installment-receipts/{receiptNo}/cancel', [App\Http\Controllers\Api\V1\HPController::class, 'cancelInstallmentReceipt'])
-        ->middleware('role.permission:installment-corrections,can_delete');
-    Route::post('/v1/hp/installment-receipts/{receiptNo}/edit', [App\Http\Controllers\Api\V1\HPController::class, 'editInstallmentReceipt'])
-        ->middleware('role.permission:installment-corrections,can_update');
+    // Installment receipts + corrections: switched on per installation by the developer.
+    Route::middleware('feature:installment_receipts')->group(function () {
+        Route::get('/v1/hp/installment-receipts/{receiptNo}', [App\Http\Controllers\Api\V1\HPController::class, 'installmentReceipt'])
+            ->middleware('role.permission:installments');
+        // Receipt corrections: granted per role by Super Admin ('installment-corrections').
+        Route::get('/v1/hp/installment-receipts/{receiptNo}/correction-check', [App\Http\Controllers\Api\V1\HPController::class, 'installmentReceiptCorrectionCheck'])
+            ->middleware('role.permission:installments,can_read');
+        Route::post('/v1/hp/installment-receipts/{receiptNo}/cancel', [App\Http\Controllers\Api\V1\HPController::class, 'cancelInstallmentReceipt'])
+            ->middleware('role.permission:installment-corrections,can_delete');
+        Route::post('/v1/hp/installment-receipts/{receiptNo}/edit', [App\Http\Controllers\Api\V1\HPController::class, 'editInstallmentReceipt'])
+            ->middleware('role.permission:installment-corrections,can_update');
+    });
     Route::get('/v1/hp/installments/agreements/{id}',[App\Http\Controllers\Api\V1\HPController::class, 'installmentStatement'])
         ->whereNumber('id')
         ->middleware('role.permission:installments');

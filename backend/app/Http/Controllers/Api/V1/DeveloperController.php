@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\SystemFeature;
 use App\Services\Sms\SmsService;
 use App\Support\Features;
+use App\Support\PrintSettings;
 use Illuminate\Http\Request;
 
 /**
@@ -33,6 +34,8 @@ class DeveloperController extends BaseController
         return $this->successResponse(collect(Features::ALL)->map(fn ($label, $key) => [
             'key' => $key,
             'label' => $label,
+            'description' => Features::DESCRIPTIONS[$key] ?? null,
+            'premium' => in_array($key, Features::PREMIUM, true),
             'enabled' => (bool) ($stored[$key]->enabled ?? false),
             'enabled_at' => $stored[$key]->enabled_at ?? null,
             'enabled_by' => $stored[$key]->enabled_by ?? null,
@@ -71,6 +74,42 @@ class DeveloperController extends BaseController
         return $this->successResponse(
             $feature,
             Features::ALL[$key].($validated['enabled'] ? ' enabled.' : ' disabled.')
+        );
+    }
+
+    /** Paper size per document, read by every print page. */
+    public function printSettings()
+    {
+        return $this->successResponse(array_values(PrintSettings::all()));
+    }
+
+    public function updatePrintSettings(Request $request)
+    {
+        $validated = $request->validate([
+            'documents' => ['required', 'array'],
+            'documents.*' => ['array'],
+            'documents.*.width_mm' => ['nullable', 'numeric', 'min:30', 'max:1000'],
+            // 0 = continuous roll (height follows the content)
+            'documents.*.height_mm' => ['nullable', 'numeric', 'min:0', 'max:2000'],
+            'documents.*.margin_y_mm' => ['nullable', 'numeric', 'min:0', 'max:50'],
+            'documents.*.margin_x_mm' => ['nullable', 'numeric', 'min:0', 'max:50'],
+        ]);
+
+        $unknown = array_diff(array_keys($validated['documents']), array_keys(PrintSettings::DEFAULTS));
+        if ($unknown !== []) {
+            return $this->errorResponse('Unknown document: '.implode(', ', $unknown), 422);
+        }
+
+        foreach ($validated['documents'] as $doc => $fields) {
+            $height = $fields['height_mm'] ?? null;
+            if ($height !== null && (float) $height > 0 && (float) $height < 30) {
+                return $this->errorResponse("Paper height for {$doc} must be 0 (continuous) or at least 30 mm.", 422);
+            }
+        }
+
+        return $this->successResponse(
+            array_values(PrintSettings::save($validated['documents'], $request->user()->username)),
+            'Print settings saved.'
         );
     }
 
