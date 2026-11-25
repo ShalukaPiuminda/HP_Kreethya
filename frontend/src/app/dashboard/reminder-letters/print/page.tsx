@@ -126,7 +126,7 @@ function ReminderLetterPrint() {
 
       <div className="space-y-6 print:space-y-0">
         {data.letters.map((letter, index) => (
-          <article key={`${letter.invoice_no}-${letter.recipient_type}-${letter.recipient_code}-${index}`} className="letter-page min-h-[1050px] bg-white p-12 text-slate-950 shadow-sm ring-1 ring-slate-200 print:min-h-0 print:p-0 print:shadow-none print:ring-0">
+          <article key={`${letter.invoice_no}-${letter.recipient_type}-${letter.recipient_code}-${index}`} className="paper letter-page min-h-[1050px] bg-white p-12 text-slate-950 shadow-sm ring-1 ring-slate-200 print:min-h-0 print:p-0 print:shadow-none print:ring-0">
             <Letterhead company={company} branch={branch} />
 
             <div className="mt-8 flex items-start justify-between gap-6 text-sm">

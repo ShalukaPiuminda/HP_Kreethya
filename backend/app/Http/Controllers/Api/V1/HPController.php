@@ -75,7 +75,7 @@ class HPController extends BaseController
             $this->validateAgreement($request),
             $request->user()
         );
-        $sms = $this->sms->notifyHpPayment($agreement, (float) $agreement->paid_amount, $request->user());
+        $sms = $this->sms->notifyDownPayment($agreement, (float) $agreement->paid_amount, $request->user());
 
         return $this->successResponse($agreement, 'Hire purchase agreement created.'.SmsService::statusLabel($sms), 201);
     }

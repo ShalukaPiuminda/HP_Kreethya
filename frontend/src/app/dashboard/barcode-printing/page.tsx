@@ -616,7 +616,7 @@ export default function BarcodePrintingPage() {
           {pages.map((cells, pageIndex) => (
             <section
               key={pageIndex}
-              className="mb-6 overflow-hidden bg-white shadow-sm ring-1 ring-slate-200 print:mb-0 print:shadow-none print:ring-0"
+              className="paper mb-6 overflow-hidden bg-white shadow-sm ring-1 ring-slate-200 print:mb-0 print:shadow-none print:ring-0"
               style={{
                 width: '210mm',
                 height: '297mm',
