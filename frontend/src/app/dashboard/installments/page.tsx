@@ -469,6 +469,7 @@ function Installments() {
 
 function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { data: { instalment: HpInstallment; penalty: PenaltyPreview }; suggestion?: CollectSuggestion; options: HpOptions; canPay: boolean; onClose: () => void; onPaid: (message?: string) => void }) {
   const { instalment, penalty } = data;
+  const receiptsEnabled = useAuth().featureEnabled('installment_receipts');
   // From the statement we may collect several installments at once; the excess spills forward server-side.
   const duePrincipal = suggestion ? suggestion.principal : Number(instalment.balance_amount);
   const duePenalty = suggestion ? suggestion.penalty : Number(penalty.penalty_amount);
@@ -493,8 +494,8 @@ function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { 
     event.preventDefault();
     setSaving(true);
     setError(null);
-    // Opened before the request so the browser does not block it as a pop-up.
-    const printWindow = window.open('', '_blank');
+    // Opened before the request so the browser does not block it as a pop-up (receipts feature only).
+    const printWindow = receiptsEnabled ? window.open('', '_blank') : null;
     printWindow?.document.write('<p style="font-family:sans-serif;padding:24px;color:#475569">Preparing receipt...</p>');
     try {
       const res = await api.post<{ receipt_no?: string | null }>(`/v1/installments/${instalment.id}/pay`, {
@@ -520,7 +521,7 @@ function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { 
         printWindow.location.replace(installmentReceiptPath(receiptNo));
       } else {
         printWindow?.close();
-        if (receiptNo) openInstallmentReceipt(receiptNo);
+        if (receiptNo && receiptsEnabled) openInstallmentReceipt(receiptNo);
       }
       onPaid(res.message);
     } catch (submitError) {
@@ -538,7 +539,7 @@ function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { 
         {suggestion
           ? <div className="grid gap-3 sm:grid-cols-3"><OperationMetric label="Principal" value={money(duePrincipal)} help={suggestion.label} /><OperationMetric label="Est. penalty" value={money(duePenalty)} tone={duePenalty ? 'rose' : 'emerald'} help={duePenalty ? 'Across overdue installments' : 'Within grace period'} /><OperationMetric label="Total due" value={money(duePrincipal + duePenalty)} tone="amber" help={`Applied from installment #${instalment.instalment_no} onward`} /></div>
           : <div className="grid gap-3 sm:grid-cols-3"><OperationMetric label="Principal balance" value={money(instalment.balance_amount)} /><OperationMetric label="Current penalty" value={money(penalty.penalty_amount)} tone={penalty.penalty_amount ? 'rose' : 'emerald'} help={penalty.months_overdue ? `${penalty.months_overdue} overdue month(s)` : 'Within grace period'} /><OperationMetric label="Total due" value={money(Number(instalment.balance_amount) + Number(penalty.penalty_amount))} tone="amber" /></div>}
-        {instalment.payments?.length > 0 && <div className="rounded-xl border border-slate-200 p-4"><h3 className="mb-2 text-sm font-bold">Payment history</h3>{instalment.payments.map((payment) => <div key={payment.id} className="flex items-center justify-between gap-3 border-t border-slate-100 py-2 text-sm first:border-0"><span>{shortDate(payment.payment_date)} · {payment.payment_method.replaceAll('_', ' ')}</span><span className="ml-auto font-semibold">{money(payment.total_amount)}</span><button type="button" onClick={() => openInstallmentReceipt(payment.collection_no || payment.payment_no)} title="Print receipt" className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer className="h-3.5 w-3.5" /> Print</button></div>)}</div>}
+        {instalment.payments?.length > 0 && <div className="rounded-xl border border-slate-200 p-4"><h3 className="mb-2 text-sm font-bold">Payment history</h3>{instalment.payments.map((payment) => <div key={payment.id} className="flex items-center justify-between gap-3 border-t border-slate-100 py-2 text-sm first:border-0"><span>{shortDate(payment.payment_date)} · {payment.payment_method.replaceAll('_', ' ')}</span><span className="ml-auto font-semibold">{money(payment.total_amount)}</span>{receiptsEnabled && <button type="button" onClick={() => openInstallmentReceipt(payment.collection_no || payment.payment_no)} title="Print receipt" className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer className="h-3.5 w-3.5" /> Print</button>}</div>)}</div>}
         {canPay ? <>
           <div className="grid gap-4 sm:grid-cols-2">
             <OperationField label="Payment date" required><input type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>

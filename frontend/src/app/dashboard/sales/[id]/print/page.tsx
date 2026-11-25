@@ -10,6 +10,7 @@ import { displayDate, numeric } from '@/lib/purchases';
 import type { SalesInvoice } from '@/lib/sales';
 import { usePrintTracker } from '@/lib/print-tracker';
 import { ReprintBadge } from '@/components/reprint-badge';
+import { isLandscape, printPageCss, sheetVars, usePrintSize } from '@/lib/print-settings';
 
 interface CompanyProfile {
   id: number;
@@ -43,6 +44,10 @@ export default function SalesInvoicePrintPage() {
   const [error, setError] = useState<string | null>(null);
   const hasPrinted = useRef(false);
   const printTracker = usePrintTracker('sales-invoice', params.id);
+  // Paper size is set per installation (Developer > Print Settings).
+  const paper = usePrintSize('sales_invoice');
+  // Landscape continuous forms (e.g. 245 x 140 mm) use the compact, height-saving layout.
+  const compact = isLandscape(paper);
 
   useEffect(() => {
     const timer = window.setTimeout(async () => {
@@ -106,8 +111,7 @@ export default function SalesInvoicePrintPage() {
     <div className="mx-auto w-fit print:w-auto">
       <style>{`
         @media print {
-          @page { size: 245mm 140mm; margin: 0; }
-          .print-sheet { padding: 4mm 8mm !important; }
+          ${printPageCss(paper)}
           .invoice-sheet { display: block !important; }
         }
         .invoice-sheet { font-family: Arial, Helvetica, sans-serif; font-size: 12px; font-weight: 500; }
@@ -141,15 +145,15 @@ export default function SalesInvoicePrintPage() {
         </div>
       </div>
 
-      {/* Invoice sheet: 245 mm wide x 140 mm tall continuous form (landscape). Signatures are the last thing
-          printed (no footer) so a normal invoice fits on one form. Long item lists flow onto the next 140 mm
-          form; the totals + signatures block (.invoice-closing) always stays together on one page. */}
-      <article className="paper invoice-sheet flex w-[245mm] flex-col bg-white p-[8mm] text-[11px] leading-snug text-slate-950 shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
+      {/* Invoice sheet sized from Print Settings. Compact (landscape continuous form): signatures are the last
+          thing printed (no footer) so a normal invoice fits on one form; long item lists flow onto the next
+          form and the totals + signatures block (.invoice-closing) always stays together on one page. */}
+      <article style={sheetVars(paper)} className="paper invoice-sheet flex w-[var(--sheet-w)] flex-col bg-white p-[var(--sheet-pad)] text-[11px] leading-snug text-slate-950 shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
         <header className="grid grid-cols-[1fr_auto] items-start gap-3 border-b border-slate-300 pb-2">
           <div className="flex min-w-0 items-center gap-2.5">
             {company?.logo && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={company.logo} alt="" className="h-[16mm] w-[22mm] shrink-0 object-contain" />
+              <img src={company.logo} alt="" className={`${compact ? 'h-[16mm] w-[22mm]' : 'h-[20mm] w-[24mm]'} shrink-0 object-contain`} />
             )}
             <div className="min-w-0">
               <div className="text-[17px] font-black uppercase leading-tight tracking-tight">
@@ -191,11 +195,12 @@ export default function SalesInvoicePrintPage() {
             <dt className="text-slate-500">Payment status</dt>
             <dd className="text-right font-semibold capitalize">{invoice.payment_status}</dd>
           </dl>
-          <div className="mt-auto pt-1 text-right text-[10px] font-semibold">All amounts in LKR</div>
+          {compact && <div className="mt-auto pt-1 text-right text-[10px] font-semibold">All amounts in LKR</div>}
           </div>
         </section>
 
-        <section className="mt-1">
+        <section className={compact ? 'mt-1' : 'mt-2'}>
+          {!compact && <div className="mb-1 text-right text-[10px] font-semibold">All amounts in LKR</div>}
           <table className="w-full table-fixed text-[10px]">
             <colgroup>
               <col />
@@ -237,7 +242,7 @@ export default function SalesInvoicePrintPage() {
 
         <div className="invoice-closing">
         <section className="mt-2 grid grid-cols-2 gap-4">
-          <div>
+          <div className={compact ? undefined : 'py-1.5'}>
             <h2 className="text-[10px] font-black uppercase tracking-wide">Payment Breakdown</h2>
             <div className="mt-1 grid gap-0.5 text-slate-700">
               <div className="flex justify-between"><span>Cash</span><span className="font-semibold">{formatCurrency(numeric(invoice.Cash_Pay))}</span></div>
@@ -262,13 +267,19 @@ export default function SalesInvoicePrintPage() {
           </dl>
         </section>
 
-        <section className="mt-1 grid grid-cols-3 gap-4 pt-6 text-center">
+        <section className={`${compact ? 'mt-1' : 'mt-2'} grid grid-cols-3 gap-4 pt-6 text-center`}>
           {['Received in good condition (Customer)', 'Cashier', 'Authorized signature'].map((label) => (
             <div key={label} className="border-t border-black pt-1 text-[11px] font-semibold">
               {label}
             </div>
           ))}
         </section>
+
+        {!compact && (
+          <footer className="mt-2 text-center text-[9px] text-slate-400">
+            System generated on {new Date().toLocaleString('en-LK')} · {invoice.Invoice_no}
+          </footer>
+        )}
         </div>
       </article>
     </div>

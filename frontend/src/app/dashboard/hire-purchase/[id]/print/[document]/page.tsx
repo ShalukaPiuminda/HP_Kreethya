@@ -9,6 +9,7 @@ import { type HpAgreement, money, shortDate } from '@/lib/hp';
 import { lineWarranties, warrantySummary } from '@/lib/warranty';
 import { usePrintTracker, type TrackedDocumentType } from '@/lib/print-tracker';
 import { ReprintBadge } from '@/components/reprint-badge';
+import { printPageCss, usePrintSize } from '@/lib/print-settings';
 
 /** Receipts and invoices are print-tracked; the agreement is not. */
 const TRACKED_DOCUMENTS: Record<string, TrackedDocumentType> = {
@@ -41,6 +42,9 @@ export default function HpPrintPage() {
   const params = useParams<{ id: string; document: string }>();
   const [agreement, setAgreement] = useState<HpAgreement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Paper sizes are set per installation (Developer > Print Settings).
+  const documentPaper = usePrintSize('hp_document');
+  const receiptPaper = usePrintSize('hp_downpayment_receipt');
   const printTracker = usePrintTracker(TRACKED_DOCUMENTS[params.document] ?? null, params.id);
 
   useEffect(() => {
@@ -68,8 +72,7 @@ export default function HpPrintPage() {
     <div className="mx-auto max-w-4xl">
       <style>{`
         @media print {
-          @page { size: ${isReceipt ? '210mm 148.5mm' : 'A4 portrait'}; margin: 0; }
-          :root { --print-margin: ${isReceipt ? '8mm' : '10mm'}; }
+          ${printPageCss(isReceipt ? receiptPaper : documentPaper)}
         }
       `}</style>
       <div className="mb-5 flex items-center justify-between print:hidden">

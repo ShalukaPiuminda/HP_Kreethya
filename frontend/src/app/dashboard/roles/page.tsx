@@ -20,6 +20,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import type { FeatureKey } from '@/lib/auth-types';
 import { api, getApiErrorMessage } from '@/lib/api';
 import {
   OperationActions,
@@ -54,6 +55,8 @@ interface ModuleEntry {
   label: string;
   description: string;
   coverage: string[];
+  /** Only listed when the developer has switched this feature on. */
+  feature?: FeatureKey;
 }
 
 interface ModuleCategory {
@@ -249,6 +252,7 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
       },
       {
         module: 'installment-corrections',
+        feature: 'installment_receipts',
         label: 'Edit / Cancel Installment Receipts',
         description: 'Correct or cancel a recorded installment receipt. Update = Edit (re-posts as a new receipt), Delete = Cancel. A reason is required and every change is logged.',
         coverage: ['Latest receipt of an agreement only', 'Closed day-end dates need Super Admin', 'Read / Create are not used'],
@@ -372,7 +376,7 @@ const DEFAULT_EXPANDED = Object.fromEntries(
 ) as Record<string, boolean>;
 
 export default function RolesPage() {
-  const { isSuperAdmin, loading: authLoading } = useAuth();
+  const { isSuperAdmin, loading: authLoading, featureEnabled } = useAuth();
   const router = useRouter();
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<Record<number, Record<string, Permission>>>({});
@@ -622,6 +626,7 @@ export default function RolesPage() {
       MODULE_CATEGORIES.map((category) => ({
         ...category,
         items: category.items.filter((item) => {
+          if (item.feature && !featureEnabled(item.feature)) return false;
           if (!normalizedSearch) return true;
           const target = [
             item.label,
@@ -634,7 +639,7 @@ export default function RolesPage() {
           return target.includes(normalizedSearch);
         }),
       })).filter((category) => category.items.length > 0),
-    [normalizedSearch]
+    [normalizedSearch, featureEnabled]
   );
 
   const accessibleCount = useMemo(() => {

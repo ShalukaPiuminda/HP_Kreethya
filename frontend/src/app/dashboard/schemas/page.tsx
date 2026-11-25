@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
 import type { HpDocumentChargeRange } from '@/lib/hp';
+import { useAuth } from '@/lib/auth-context';
 
 interface SchemeRecord extends CrudRecord {
   SchemaType: string;
@@ -42,6 +43,8 @@ const isOn = (value: unknown) =>
   value === true || value === 1 || value === '1' || value === 'true';
 
 export default function SchemasPage() {
+  // Developer switch: rate is monthly (x installments) or a flat total rate.
+  const monthly = useAuth().featureEnabled('hp_monthly_interest');
   return (
     <CrudWorkspace<SchemeRecord>
       title="Hire Purchase Schemes"
@@ -189,7 +192,7 @@ export default function SchemasPage() {
         { name: 'SchemaType', label: 'Scheme Name' },
         { name: 'DownpaymentRequired', label: 'Down Payment Required', type: 'toggle' },
         { name: 'DownpaymentPrecentage', label: 'Down Payment %', type: 'number' },
-        { name: 'InstallmentRate', label: 'Monthly Interest Rate %', type: 'number' },
+        { name: 'InstallmentRate', label: monthly ? 'Monthly Interest Rate %' : 'Interest Rate %', type: 'number' },
         { name: 'NoOfInstallment', label: 'Installments', type: 'number' },
         { name: 'DocumentChargeType', label: 'Document Charge Type' },
         { name: 'DocumentCharagePrecentage', label: 'Document Charge %', type: 'number' },
@@ -215,7 +218,7 @@ export default function SchemasPage() {
                 </span>
               )}
               <div className="text-xs text-slate-500">
-                {isOn(record.is_custom) ? 'Defaults: ' : ''}{record.NoOfInstallment} months @ {record.InstallmentRate}% interest per month
+                {isOn(record.is_custom) ? 'Defaults: ' : ''}{record.NoOfInstallment} months @ {record.InstallmentRate}% interest{monthly ? ' per month' : ''}
               </div>
             </div>
           ),
@@ -236,8 +239,8 @@ export default function SchemasPage() {
         },
         {
           key: 'InstallmentRate',
-          label: 'Monthly Interest',
-          render: (record) => `${record.InstallmentRate}% / month`,
+          label: monthly ? 'Monthly Interest' : 'Interest Rate',
+          render: (record) => (monthly ? `${record.InstallmentRate}% / month` : `${record.InstallmentRate}%`),
         },
         {
           key: 'NoOfInstallment',
@@ -328,6 +331,7 @@ function SchemeCustomForm({
   saving: boolean;
   onCancel: () => void;
 }) {
+  const monthly = useAuth().featureEnabled('hp_monthly_interest');
   const update = (key: string, val: string) =>
     setValues((prev) => ({ ...prev, [key]: val }));
 
@@ -417,7 +421,7 @@ function SchemeCustomForm({
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Monthly Interest Rate <span className="text-rose-500">*</span>
+                    {monthly ? 'Monthly Interest Rate' : 'Interest Rate'} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
                     <input
@@ -825,7 +829,7 @@ function SchemeCustomForm({
             </span>
             <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200">
               <Percent className="h-3.5 w-3.5 text-indigo-600" />
-              {values.InstallmentRate || 0}% Interest / month
+              {values.InstallmentRate || 0}% Interest{monthly ? ' / month' : ''}
             </span>
             <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200">
               <Coins className="h-3.5 w-3.5 text-emerald-600" />

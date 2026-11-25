@@ -9,6 +9,7 @@ import { OperationNotice } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { type LetterStage, type RenderedLetter, STAGE_LABELS } from '@/lib/reminder-letters';
+import { printPageCss, usePrintSize } from '@/lib/print-settings';
 
 type RenderResponse = {
   letters: RenderedLetter[];
@@ -33,6 +34,7 @@ function ReminderLetterPrint() {
   const idsKey = invoiceNos.join(',');
   const [data, setData] = useState<RenderResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const paper = usePrintSize('reminder_letter');
   const [printed, setPrinted] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recorded, setRecorded] = useState<string | null>(null);
@@ -87,8 +89,7 @@ function ReminderLetterPrint() {
     <div className="mx-auto max-w-4xl">
       <style>{`
         @media print {
-          @page { size: A4 portrait; margin: 0; }
-          :root { --print-margin: 15mm; }
+          ${printPageCss(paper)}
           .letter-page { display: block; margin: 0 !important; break-inside: avoid; }
           .letter-page + .letter-page { break-before: page; page-break-before: always; }
         }

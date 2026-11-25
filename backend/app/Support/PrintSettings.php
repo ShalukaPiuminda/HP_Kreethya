@@ -26,7 +26,7 @@ class PrintSettings
         'hp_document' => ['label' => 'HP agreement / invoice / statement', 'width_mm' => 210, 'height_mm' => 297, 'margin_y_mm' => 10, 'margin_x_mm' => 10],
         'hp_downpayment_receipt' => ['label' => 'HP down payment receipt', 'width_mm' => 210, 'height_mm' => 148.5, 'margin_y_mm' => 8, 'margin_x_mm' => 8],
         'hp_delivery_order' => ['label' => 'HP delivery order', 'width_mm' => 210, 'height_mm' => 297, 'margin_y_mm' => 12, 'margin_x_mm' => 12],
-        'installment_receipt' => ['label' => 'Installment receipt', 'width_mm' => 140, 'height_mm' => 0, 'margin_y_mm' => 6, 'margin_x_mm' => 6],
+        'installment_receipt' => ['label' => 'Installment receipt', 'width_mm' => 140, 'height_mm' => 0, 'margin_y_mm' => 18, 'margin_x_mm' => 18],
         'after_sales_receipt' => ['label' => 'Service / warranty receipt', 'width_mm' => 245, 'height_mm' => 140, 'margin_y_mm' => 8, 'margin_x_mm' => 8],
         'reminder_letter' => ['label' => 'Reminder letter', 'width_mm' => 210, 'height_mm' => 297, 'margin_y_mm' => 15, 'margin_x_mm' => 15],
     ];

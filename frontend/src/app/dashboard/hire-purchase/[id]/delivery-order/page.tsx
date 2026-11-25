@@ -6,11 +6,13 @@ import { ArrowLeft, Printer } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { type HpAgreement, shortDate } from '@/lib/hp';
+import { printPageCss, usePrintSize } from '@/lib/print-settings';
 
 export default function HpDeliveryOrderPage() {
   const params = useParams<{ id: string }>();
   const [agreement, setAgreement] = useState<HpAgreement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const paper = usePrintSize('hp_delivery_order');
   const hasPrinted = useRef(false);
 
   useEffect(() => {
@@ -41,6 +43,7 @@ export default function HpDeliveryOrderPage() {
 
   return (
     <div className="mx-auto max-w-4xl">
+      <style>{`@media print { ${printPageCss(paper)} }`}</style>
       <div className="mb-5 flex items-center justify-between print:hidden">
         <Link href="/dashboard/hire-purchase" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600"><ArrowLeft className="h-4 w-4" /> Agreements</Link>
         <button onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white"><Printer className="h-4 w-4" /> Print / Save PDF</button>

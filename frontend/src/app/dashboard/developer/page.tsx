@@ -5,6 +5,7 @@ import { KeyRound, LoaderCircle, ShieldAlert } from 'lucide-react';
 import { OperationHeader, OperationNotice } from '@/components/operation-ui';
 import { FEATURE_INFO } from '@/components/feature-gate';
 import { SmsSettingsForm } from '@/components/sms-settings-form';
+import { PrintSettingsCard } from '@/components/print-settings-card';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import type { FeatureKey } from '@/lib/auth-types';
@@ -13,6 +14,9 @@ import { useConfirm } from '@/components/confirm-dialog';
 interface FeatureRow {
   key: FeatureKey;
   label: string;
+  description?: string | null;
+  /** Paid add-on (shown locked to clients). Others are hidden while off. */
+  premium?: boolean;
   enabled: boolean;
   enabled_at: string | null;
   enabled_by: string | null;
@@ -111,7 +115,7 @@ export default function DeveloperPage() {
       <OperationHeader
         eyebrow="Developer"
         title="Feature Control"
-        description="Enable the paid features this client has bought. Client users (including Super Admin) see locked features but cannot use them until you enable them here."
+        description="Switch features on for this client. Paid add-ons show as locked to client users until enabled; optional modules stay hidden until enabled. Everything is off by default, so this system works like the original release until you turn something on."
         icon={KeyRound}
       />
 
@@ -127,12 +131,17 @@ export default function DeveloperPage() {
             <div key={feature.key} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <h2 className="font-bold text-slate-950">{feature.label}</h2>
-                  <p className="mt-1 text-sm text-slate-500">{FEATURE_INFO[feature.key]?.description}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-bold text-slate-950">{feature.label}</h2>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${feature.premium ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
+                      {feature.premium ? 'Paid add-on' : 'Optional module'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-500">{FEATURE_INFO[feature.key]?.description ?? feature.description}</p>
                   <p className="mt-2 text-xs text-slate-400">
                     {feature.enabled
                       ? `Enabled${feature.enabled_by ? ` by ${feature.enabled_by}` : ''}${feature.enabled_at ? ` on ${new Date(feature.enabled_at).toLocaleString()}` : ''}`
-                      : 'Locked for this system'}
+                      : feature.premium ? 'Locked for this system' : 'Off (hidden from users)'}
                   </p>
                 </div>
                 <Switch
@@ -163,6 +172,8 @@ export default function DeveloperPage() {
           ))
         )}
       </section>
+
+      <PrintSettingsCard />
 
       <SmsSettingsForm settingsUrl="/v1/developer/sms-settings" testUrl="/v1/developer/sms-test" showEnvHint />
     </div>

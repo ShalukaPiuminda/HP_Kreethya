@@ -7,6 +7,7 @@ import { displayDate } from '@/lib/purchases';
 import { formatDate } from '@/lib/warranty';
 import { usePrintTracker, type TrackedDocumentType } from '@/lib/print-tracker';
 import { ReprintBadge } from '@/components/reprint-badge';
+import { printPageCss, sheetVars, usePrintSize } from '@/lib/print-settings';
 
 export interface ReceiptCompany {
   name: string;
@@ -79,6 +80,8 @@ export function AfterSalesReceipt({
 }) {
   const hasPrinted = useRef(false);
   const printTracker = usePrintTracker(printType, printKey);
+  // Paper size is set per installation (Developer > Print Settings).
+  const paper = usePrintSize('after_sales_receipt');
 
   useEffect(() => {
     if (hasPrinted.current || !printTracker.ready) return;
@@ -97,8 +100,7 @@ export function AfterSalesReceipt({
     <div className="mx-auto w-fit print:w-auto">
       <style>{`
         @media print {
-          @page { size: 245mm 140mm; margin: 0; }
-          :root { --print-margin: 8mm; }
+          ${printPageCss(paper)}
         }
         .receipt-sheet, .receipt-sheet * { color: #000 !important; }
       `}</style>
@@ -115,8 +117,8 @@ export function AfterSalesReceipt({
       </div>
 
       <article
-        style={{ fontFamily: PRINT_FONT, letterSpacing: '0.02em' }}
-        className="paper receipt-sheet flex min-h-[140mm] w-[245mm] flex-col bg-white p-[8mm] text-[12px] leading-snug text-black shadow-sm ring-1 ring-slate-200 print:min-h-0 print:w-full print:p-0 print:shadow-none print:ring-0"
+        style={{ ...sheetVars(paper), fontFamily: PRINT_FONT, letterSpacing: '0.02em' }}
+        className="paper receipt-sheet flex min-h-[var(--sheet-h)] w-[var(--sheet-w)] flex-col bg-white p-[var(--sheet-pad)] text-[12px] leading-snug text-black shadow-sm ring-1 ring-slate-200 print:min-h-0 print:w-full print:p-0 print:shadow-none print:ring-0"
       >
         <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 border-b-2 border-black pb-1.5">
           <div className="flex min-w-0 items-center gap-3">

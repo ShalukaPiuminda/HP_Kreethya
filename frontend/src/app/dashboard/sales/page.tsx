@@ -460,7 +460,9 @@ function openPendingPrintWindow() {
 const INVOICES_PER_PAGE = 25;
 
 export default function SalesPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, featureEnabled } = useAuth();
+  // Discount range hints belong to the wholesale pricing feature (developer switch).
+  const discountHints = featureEnabled('wholesale_pricing');
   const confirm = useConfirm();
   const canRead = hasPermission('sales', 'can_read');
   const canCreate = hasPermission('sales', 'can_create');
@@ -1307,7 +1309,7 @@ export default function SalesPage() {
                   const lineGross = numeric(line.qty) * numeric(line.unit_price);
                   const lineNet = Math.max(0, lineGross - discountAmount(lineGross, line.discount, line.discount_type));
                   // Discount allowed before the price drops below the item's minimum (shown as a tooltip).
-                  const lineDiscountRange = item && line.unit_price !== ''
+                  const lineDiscountRange = discountHints && item && line.unit_price !== ''
                     ? discountRange(item, line.price_type, numeric(line.unit_price), numeric(line.qty), numeric(line.discount), line.discount_type, batch)
                     : null;
 

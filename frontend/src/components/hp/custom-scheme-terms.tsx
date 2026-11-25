@@ -3,6 +3,7 @@
 import { AlertTriangle, Banknote, CalendarClock, FileText, Percent, SlidersHorizontal, Timer } from 'lucide-react';
 import { Field, IconSlot, iconInputClass } from '@/components/invoice-form-ui';
 import type { HpSchemeTerms } from '@/lib/hp';
+import { useAuth } from '@/lib/auth-context';
 
 /**
  * Editable terms for the built-in Custom scheme. Starts with the scheme's saved
@@ -19,6 +20,7 @@ export function CustomSchemeTerms({
   error?: string | null;
   className?: string;
 }) {
+  const monthly = useAuth().featureEnabled('hp_monthly_interest');
   const set = <K extends keyof HpSchemeTerms>(key: K, value: HpSchemeTerms[K]) => onChange({ ...terms, [key]: value });
   const numberInput = (key: keyof HpSchemeTerms, props: { min?: string; max?: string; step?: string } = {}) => (
     <input
@@ -47,7 +49,7 @@ export function CustomSchemeTerms({
         <Field label="Installments" required>
           <IconSlot icon={CalendarClock}>{numberInput('NoOfInstallment', { min: '1', max: '120', step: '1' })}</IconSlot>
         </Field>
-        <Field label="Monthly interest rate %" required>
+        <Field label={monthly ? 'Monthly interest rate %' : 'Interest rate %'} required>
           <IconSlot icon={Percent}>{numberInput('InstallmentRate', { max: '100' })}</IconSlot>
         </Field>
         <Field label="Penalty %">

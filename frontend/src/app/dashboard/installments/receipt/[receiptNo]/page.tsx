@@ -8,6 +8,8 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import { installmentReceiptPath, money, shortDate } from '@/lib/hp';
 import { usePrintTracker } from '@/lib/print-tracker';
 import { ReprintBadge } from '@/components/reprint-badge';
+import { FeatureGate } from '@/components/feature-gate';
+import { printPageCss, sheetVars, usePrintSize } from '@/lib/print-settings';
 
 type ReceiptLine = {
   payment_no: string;
@@ -61,12 +63,22 @@ type InstallmentReceipt = {
 };
 
 export default function InstallmentReceiptPrintPage() {
+  return (
+    <FeatureGate feature="installment_receipts">
+      <InstallmentReceiptView />
+    </FeatureGate>
+  );
+}
+
+function InstallmentReceiptView() {
   const params = useParams<{ receiptNo: string }>();
   const receiptNo = decodeURIComponent(params.receiptNo);
   const [receipt, setReceipt] = useState<InstallmentReceipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hasPrinted = useRef(false);
   const printTracker = usePrintTracker('hp-installment-receipt', receiptNo);
+  // Paper size is set per installation (Developer > Print Settings).
+  const paper = usePrintSize('installment_receipt');
 
   useEffect(() => {
     const timer = window.setTimeout(async () => {
@@ -101,7 +113,7 @@ export default function InstallmentReceiptPrintPage() {
     <div className="mx-auto w-fit print:w-auto">
       <style>{`
         @media print {
-          @page { size: 140mm auto; margin: 6mm; }
+          ${printPageCss(paper)}
         }
         .receipt-sheet { font-family: Arial, Helvetica, sans-serif; font-size: 12px; }
         .receipt-sheet, .receipt-sheet * { color: #000 !important; }
@@ -119,7 +131,7 @@ export default function InstallmentReceiptPrintPage() {
         </button>
       </div>
       {receipt.status === 'cancelled' && (
-        <div className="mb-5 w-[140mm] rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 print:hidden">
+        <div style={sheetVars(paper)} className="mb-5 w-[var(--sheet-w)] rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 print:hidden">
           <div className="font-bold">This receipt was cancelled{receipt.cancelled_by ? ` by ${receipt.cancelled_by}` : ''}{receipt.cancelled_at ? ` on ${shortDate(receipt.cancelled_at)}` : ''}.</div>
           {receipt.cancel_reason && <div className="mt-1">Reason: {receipt.cancel_reason}</div>}
           {receipt.replaced_by_receipt && (
@@ -130,7 +142,7 @@ export default function InstallmentReceiptPrintPage() {
         </div>
       )}
 
-      <article className="receipt-sheet w-[140mm] bg-white p-[6mm] leading-snug shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
+      <article style={sheetVars(paper)} className="receipt-sheet w-[var(--sheet-w)] bg-white p-[var(--sheet-pad)] leading-snug shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
         <header className="flex items-start justify-between gap-3 border-b border-black pb-2">
           <div className="flex min-w-0 items-center gap-2.5">
             {company?.logo && (

@@ -7,6 +7,7 @@ import { useParams } from 'next/navigation';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { displayDate } from '@/lib/purchases';
 import type { SalesInvoice } from '@/lib/sales';
+import { printPageCss, usePrintSize } from '@/lib/print-settings';
 
 interface CompanyProfile {
   id: number;
@@ -34,6 +35,7 @@ export default function SalesDeliveryOrderPage() {
   const params = useParams<{ id: string }>();
   const [payload, setPayload] = useState<InvoicePrintPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const paper = usePrintSize('sales_delivery_order');
   const hasPrinted = useRef(false);
 
   useEffect(() => {
@@ -75,6 +77,7 @@ export default function SalesDeliveryOrderPage() {
 
   return (
     <div className="mx-auto max-w-5xl">
+      <style>{`@media print { ${printPageCss(paper)} }`}</style>
       <div className="mb-5 flex items-center justify-between print:hidden">
         <Link href="/dashboard/sales" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600">
           <ArrowLeft className="h-4 w-4" />
