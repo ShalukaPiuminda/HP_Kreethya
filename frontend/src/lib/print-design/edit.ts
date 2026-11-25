@@ -64,13 +64,15 @@ export function alignElement(
 ): PrintTemplate {
   const target = template.elements.find((element) => element.id === id);
   if (!target) return template;
-  let targetX = 0;
+  const ml = template.paper.margin_left_mm ?? template.paper.margin_x_mm ?? 0;
+  const mr = template.paper.margin_right_mm ?? template.paper.margin_x_mm ?? 0;
+  let targetX = ml;
   if (alignment === 'left') {
-    targetX = 0;
+    targetX = ml;
   } else if (alignment === 'center') {
-    targetX = Math.max(0, (template.paper.width_mm - target.w) / 2);
+    targetX = ml + Math.max(0, (template.paper.width_mm - ml - mr - target.w) / 2);
   } else if (alignment === 'right') {
-    targetX = Math.max(0, template.paper.width_mm - target.w);
+    targetX = Math.max(ml, template.paper.width_mm - mr - target.w);
   }
   return moveElement(template, id, round(targetX), target.y);
 }

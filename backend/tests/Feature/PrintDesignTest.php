@@ -119,4 +119,24 @@ class PrintDesignTest extends TestCase
         $this->save($extra)->assertOk();
         $this->assertArrayNotHasKey('onclick', $this->getJson('/api/v1/print-designs/sales_invoice')->json('data.template.elements.0'));
     }
+
+    public function test_paper_margins_are_saved_and_retrieved(): void
+    {
+        $this->actingAs($this->developer);
+
+        $template = $this->template();
+        $template['paper']['margin_x_mm'] = 12;
+        $template['paper']['margin_y_mm'] = 15;
+        $template['paper']['margin_top_mm'] = 15;
+        $template['paper']['margin_bottom_mm'] = 10;
+        $template['paper']['margin_left_mm'] = 12;
+        $template['paper']['margin_right_mm'] = 12;
+
+        $this->save($template, true)->assertOk();
+
+        $response = $this->getJson('/api/v1/developer/print-designs/sales_invoice')->assertOk();
+        $this->assertEquals(12, $response->json('data.template.paper.margin_x_mm'));
+        $this->assertEquals(15, $response->json('data.template.paper.margin_y_mm'));
+        $this->assertEquals(10, $response->json('data.template.paper.margin_bottom_mm'));
+    }
 }

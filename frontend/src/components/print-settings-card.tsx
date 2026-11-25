@@ -48,7 +48,11 @@ function PaperPreview({ size }: { size: PrintSize }) {
   );
 }
 
-export function PrintSettingsCard() {
+export interface PrintSettingsCardProps {
+  onOpenDesigner?: (documentKey?: string) => void;
+}
+
+export function PrintSettingsCard({ onOpenDesigner }: PrintSettingsCardProps = {}) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saved, setSaved] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -140,9 +144,19 @@ export function PrintSettingsCard() {
             printer paper / continuous form in millimetres. Height 0 = receipt roll (length follows the content).
             These sizes apply to the standard layouts and are the starting size for new designs.
           </p>
-          <Link href="/dashboard/developer/print-designer" className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 hover:text-indigo-800">
-            <LayoutTemplate className="h-4 w-4" /> Open Print Designer to move blocks around, with a live preview
-          </Link>
+          {onOpenDesigner ? (
+            <button
+              type="button"
+              onClick={() => onOpenDesigner()}
+              className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 hover:text-indigo-800"
+            >
+              <LayoutTemplate className="h-4 w-4" /> Open Print Designer to move blocks around, with a live preview
+            </button>
+          ) : (
+            <Link href="/dashboard/developer/print-designer" className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 hover:text-indigo-800">
+              <LayoutTemplate className="h-4 w-4" /> Open Print Designer to move blocks around, with a live preview
+            </Link>
+          )}
         </div>
         <button
           type="button"
@@ -191,9 +205,19 @@ export function PrintSettingsCard() {
                 {DOCUMENTS.filter((item) => item.paperKey === doc.key && designed.includes(item.key)).map((item) => (
                   <p key={item.key} className="mt-1.5 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">
                     {item.label} prints with your design, so this size does not apply to it.{' '}
-                    <Link href={`/dashboard/developer/print-designer?document=${item.key}`} className="font-bold underline">
-                      Change its size in the designer
-                    </Link>
+                    {onOpenDesigner ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDesigner(item.key)}
+                        className="font-bold underline"
+                      >
+                        Change its size in the designer
+                      </button>
+                    ) : (
+                      <Link href={`/dashboard/developer/print-designer?document=${item.key}`} className="font-bold underline">
+                        Change its size in the designer
+                      </Link>
+                    )}
                   </p>
                 ))}
               </div>

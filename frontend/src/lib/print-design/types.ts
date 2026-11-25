@@ -60,10 +60,21 @@ export interface DesignElement {
   table?: TableConfig | null;
 }
 
+export interface PrintPaper {
+  width_mm: number;
+  /** height_mm = 0 means a continuous roll. */
+  height_mm: number;
+  margin_x_mm?: number;
+  margin_y_mm?: number;
+  margin_top_mm?: number;
+  margin_bottom_mm?: number;
+  margin_left_mm?: number;
+  margin_right_mm?: number;
+}
+
 export interface PrintTemplate {
   version: 1;
-  /** height_mm = 0 means a continuous roll. */
-  paper: { width_mm: number; height_mm: number };
+  paper: PrintPaper;
   font: { family: string; size: number };
   elements: DesignElement[];
 }

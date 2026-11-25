@@ -106,6 +106,12 @@ class PrintDesignController extends BaseController
             'template.paper.width_mm' => ['required', 'numeric', 'min:30', 'max:1000'],
             // 0 = continuous roll
             'template.paper.height_mm' => ['required', 'numeric', 'min:0', 'max:2000'],
+            'template.paper.margin_x_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
+            'template.paper.margin_y_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
+            'template.paper.margin_top_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
+            'template.paper.margin_bottom_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
+            'template.paper.margin_left_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
+            'template.paper.margin_right_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
             'template.font' => ['required', 'array'],
             'template.font.family' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9 ,\'\-]+$/'],
             'template.font.size' => ['required', 'numeric', 'min:4', 'max:40'],

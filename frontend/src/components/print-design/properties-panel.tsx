@@ -82,16 +82,31 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
 
 /** Paper size of the design; shown in the designer toolbar in both design and preview. */
 export function PaperSizeControls({ paper, onChange }: { paper: PrintTemplate['paper']; onChange: (paper: PrintTemplate['paper']) => void }) {
+  const [individualMargins, setIndividualMargins] = useState(() => {
+    const mt = paper.margin_top_mm;
+    const mb = paper.margin_bottom_mm;
+    const ml = paper.margin_left_mm;
+    const mr = paper.margin_right_mm;
+    return (mt !== undefined && mb !== undefined && mt !== mb) || (ml !== undefined && mr !== undefined && ml !== mr);
+  });
+
+  const my = paper.margin_y_mm ?? paper.margin_top_mm ?? 0;
+  const mx = paper.margin_x_mm ?? paper.margin_left_mm ?? 0;
+  const mt = paper.margin_top_mm ?? paper.margin_y_mm ?? 0;
+  const mb = paper.margin_bottom_mm ?? paper.margin_y_mm ?? 0;
+  const ml = paper.margin_left_mm ?? paper.margin_x_mm ?? 0;
+  const mr = paper.margin_right_mm ?? paper.margin_x_mm ?? 0;
+
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <div className="min-w-[240px]">
+      <div className="min-w-[200px]">
         <Label text="Paper size">
           <select
             className={input}
             value={presetFor(paper)}
             onChange={(event) => {
               const preset = PAPER_PRESETS.find((p) => p.id === event.target.value);
-              if (preset) onChange({ width_mm: preset.width_mm, height_mm: preset.height_mm });
+              if (preset) onChange({ ...paper, width_mm: preset.width_mm, height_mm: preset.height_mm });
             }}
           >
             {PAPER_PRESETS.map((preset) => (
@@ -101,33 +116,158 @@ export function PaperSizeControls({ paper, onChange }: { paper: PrintTemplate['p
           </select>
         </Label>
       </div>
-      <div className="w-28">
+      <div className="w-24">
         <Label text="Width (mm)"><NumberInput value={paper.width_mm} min={30} max={1000} onChange={(width_mm) => onChange({ ...paper, width_mm })} /></Label>
       </div>
-      <div className="w-32">
+      <div className="w-28">
         {/* 1-29 mm is not a usable sheet, so those are only applied once typing is finished. */}
         <Label text="Height (0 = roll)">
           <NumberInput value={paper.height_mm} onChange={(height_mm) => onChange({ ...paper, height_mm: height_mm > 0 ? Math.max(30, height_mm) : 0 })} min={0} />
         </Label>
       </div>
+
+      {!individualMargins ? (
+        <>
+          <div className="w-28">
+            <Label text="Top/bottom (mm)">
+              <NumberInput
+                value={my}
+                min={0}
+                max={150}
+                onChange={(val) =>
+                  onChange({ ...paper, margin_y_mm: val, margin_top_mm: val, margin_bottom_mm: val })
+                }
+              />
+            </Label>
+          </div>
+          <div className="w-28">
+            <Label text="Left/right (mm)">
+              <NumberInput
+                value={mx}
+                min={0}
+                max={150}
+                onChange={(val) =>
+                  onChange({ ...paper, margin_x_mm: val, margin_left_mm: val, margin_right_mm: val })
+                }
+              />
+            </Label>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="w-20">
+            <Label text="Top (mm)">
+              <NumberInput
+                value={mt}
+                min={0}
+                max={150}
+                onChange={(top) => onChange({ ...paper, margin_top_mm: top, margin_y_mm: top })}
+              />
+            </Label>
+          </div>
+          <div className="w-20">
+            <Label text="Bottom (mm)">
+              <NumberInput
+                value={mb}
+                min={0}
+                max={150}
+                onChange={(bottom) => onChange({ ...paper, margin_bottom_mm: bottom })}
+              />
+            </Label>
+          </div>
+          <div className="w-20">
+            <Label text="Left (mm)">
+              <NumberInput
+                value={ml}
+                min={0}
+                max={150}
+                onChange={(left) => onChange({ ...paper, margin_left_mm: left, margin_x_mm: left })}
+              />
+            </Label>
+          </div>
+          <div className="w-20">
+            <Label text="Right (mm)">
+              <NumberInput
+                value={mr}
+                min={0}
+                max={150}
+                onChange={(right) => onChange({ ...paper, margin_right_mm: right })}
+              />
+            </Label>
+          </div>
+        </>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setIndividualMargins(!individualMargins)}
+        className="mb-1 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+        title={individualMargins ? 'Switch to Top/bottom & Left/right margins' : 'Set separate margins for all 4 sides'}
+      >
+        {individualMargins ? '2 sides' : '4 sides'}
+      </button>
     </div>
   );
 }
 
 function PageSettings({ template, onChange }: { template: PrintTemplate; onChange: (template: PrintTemplate) => void }) {
-  const { font } = template;
+  const { font, paper } = template;
+  const mt = paper.margin_top_mm ?? paper.margin_y_mm ?? 0;
+  const mb = paper.margin_bottom_mm ?? paper.margin_y_mm ?? 0;
+  const ml = paper.margin_left_mm ?? paper.margin_x_mm ?? 0;
+  const mr = paper.margin_right_mm ?? paper.margin_x_mm ?? 0;
 
   return (
-    <div className="space-y-3">
-      <h3 className="text-sm font-bold text-slate-900">Page text</h3>
-      <Label text="Font">
-        <select className={input} value={font.family} onChange={(event) => onChange({ ...template, font: { ...font, family: event.target.value } })}>
-          {FONTS.map((item) => (
-            <option key={item.value} value={item.value}>{item.label}</option>
-          ))}
-        </select>
-      </Label>
-      <Label text="Base text size (pt)"><NumberInput value={font.size} min={4} max={40} onChange={(size) => onChange({ ...template, font: { ...font, size } })} /></Label>
+    <div className="space-y-4">
+      <div className="space-y-3">
+        <h3 className="text-sm font-bold text-slate-900">Page margins (mm)</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <Label text="Top">
+            <NumberInput
+              value={mt}
+              min={0}
+              max={150}
+              onChange={(top) => onChange({ ...template, paper: { ...paper, margin_top_mm: top, margin_y_mm: top } })}
+            />
+          </Label>
+          <Label text="Bottom">
+            <NumberInput
+              value={mb}
+              min={0}
+              max={150}
+              onChange={(bottom) => onChange({ ...template, paper: { ...paper, margin_bottom_mm: bottom } })}
+            />
+          </Label>
+          <Label text="Left">
+            <NumberInput
+              value={ml}
+              min={0}
+              max={150}
+              onChange={(left) => onChange({ ...template, paper: { ...paper, margin_left_mm: left, margin_x_mm: left } })}
+            />
+          </Label>
+          <Label text="Right">
+            <NumberInput
+              value={mr}
+              min={0}
+              max={150}
+              onChange={(right) => onChange({ ...template, paper: { ...paper, margin_right_mm: right } })}
+            />
+          </Label>
+        </div>
+      </div>
+
+      <div className="space-y-3 border-t border-slate-100 pt-3">
+        <h3 className="text-sm font-bold text-slate-900">Page text</h3>
+        <Label text="Font">
+          <select className={input} value={font.family} onChange={(event) => onChange({ ...template, font: { ...font, family: event.target.value } })}>
+            {FONTS.map((item) => (
+              <option key={item.value} value={item.value}>{item.label}</option>
+            ))}
+          </select>
+        </Label>
+        <Label text="Base text size (pt)"><NumberInput value={font.size} min={4} max={40} onChange={(size) => onChange({ ...template, font: { ...font, size } })} /></Label>
+      </div>
     </div>
   );
 }

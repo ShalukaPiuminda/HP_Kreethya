@@ -5,7 +5,6 @@ import { KeyRound, LoaderCircle, ShieldAlert } from 'lucide-react';
 import { OperationHeader, OperationNotice } from '@/components/operation-ui';
 import { FEATURE_INFO } from '@/components/feature-gate';
 import { SmsSettingsForm } from '@/components/sms-settings-form';
-import { PrintSettingsCard } from '@/components/print-settings-card';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import type { FeatureKey } from '@/lib/auth-types';
@@ -172,8 +171,6 @@ export default function DeveloperPage() {
           ))
         )}
       </section>
-
-      <PrintSettingsCard />
 
       <SmsSettingsForm settingsUrl="/v1/developer/sms-settings" testUrl="/v1/developer/sms-test" showEnvHint />
     </div>

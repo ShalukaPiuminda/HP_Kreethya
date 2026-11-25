@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, Eye, ImagePlus, LayoutTemplate, LoaderCircle, PenTool, Printer, Redo2, RotateCcw, Save, ShieldAlert, Square, Minus, Table2, Type, Undo2, Image as ImageIcon, X } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, Eye, ImagePlus, LayoutTemplate, LoaderCircle, PenTool, Printer, Redo2, RotateCcw, Ruler, Save, ShieldAlert, Square, Minus, Table2, Type, Undo2, Image as ImageIcon, X } from 'lucide-react';
 import { useConfirm } from '@/components/confirm-dialog';
-import { OperationHeader, OperationNotice } from '@/components/operation-ui';
+import { OperationNotice } from '@/components/operation-ui';
+import { PrintSettingsCard } from '@/components/print-settings-card';
 import { withCommonFields, type PrintParty } from '@/components/print-design/custom-print';
 import { DesignedDocument } from '@/components/print-design/designed-document';
 import { DesignerCanvas } from '@/components/print-design/designer-canvas';
@@ -56,8 +57,15 @@ async function standardDesign(key: DesignDocumentKey, paper?: PrintTemplate['pap
 
 /** Print Settings links here with ?document=... */
 function requestedDocument(): DesignDocumentKey {
+  if (typeof window === 'undefined') return 'sales_invoice';
   const key = new URLSearchParams(window.location.search).get('document');
   return key && key in DOCUMENT_MAP ? (key as DesignDocumentKey) : 'sales_invoice';
+}
+
+/** Print Designer or Print Settings tab */
+function requestedTab(): 'designer' | 'settings' {
+  if (typeof window === 'undefined') return 'designer';
+  return new URLSearchParams(window.location.search).get('tab') === 'settings' ? 'settings' : 'designer';
 }
 
 export default function PrintDesignerPage() {
@@ -77,6 +85,7 @@ export default function PrintDesignerPage() {
 
 function PrintDesigner() {
   const confirm = useConfirm();
+  const [activeTab, setActiveTab] = useState<'designer' | 'settings'>(requestedTab);
   const [docKey, setDocKey] = useState<DesignDocumentKey>(requestedDocument);
   // The latest paper-size change; only offered while no other edit has happened since.
   const [paperChange, setPaperChange] = useState<{ from: PrintTemplate['paper']; result: PrintTemplate } | null>(null);
@@ -88,6 +97,7 @@ function PrintDesigner() {
   const [snap, setSnap] = useState(1);
   const [sampleRows, setSampleRows] = useState(3);
   const [background, setBackground] = useState<{ url: string; opacity: number } | null>(null);
+  const [showRulers, setShowRulers] = useState(true);
   const [printRequested, setPrintRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
@@ -219,7 +229,10 @@ function PrintDesigner() {
   const changePaper = (paper: PrintTemplate['paper']) => {
     if (!template) return;
     const next = { ...template, paper };
-    setPaperChange({ from: resized ?? template.paper, result: next });
+    const dimensionChanged = template.paper.width_mm !== paper.width_mm || template.paper.height_mm !== paper.height_mm;
+    if (dimensionChanged) {
+      setPaperChange({ from: resized ?? template.paper, result: next });
+    }
     apply(next);
   };
   const rebuildForPaper = async () => {
@@ -344,16 +357,62 @@ function PrintDesigner() {
   return (
     <div className="space-y-4 print:space-y-0">
       <div className="space-y-4 print:hidden">
-        <Link href="/dashboard/developer" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600">
-          <ArrowLeft className="h-4 w-4" /> Feature Control
-        </Link>
-        <OperationHeader
-          eyebrow="Developer"
-          title="Print Designer"
-          description="Drag every block of a printed document where you want it. Preview with sample data, make a test print, then switch the design on. Documents without a design keep the standard layout."
-          icon={LayoutTemplate}
-        />
-        {notice && <OperationNotice type={notice.type}>{notice.text}</OperationNotice>}
+        <div className="flex items-center gap-2.5">
+          <Link
+            href="/dashboard/developer"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Feature Control
+          </Link>
+          <span className="text-slate-300">/</span>
+          <h1 className="text-base font-bold text-slate-900">Print Designer</h1>
+        </div>
+
+        <nav className="border-b border-slate-200" aria-label="Print configuration sections">
+          <div className="-mb-px flex gap-2 overflow-x-auto" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'designer'}
+              onClick={() => setActiveTab('designer')}
+              className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-semibold transition ${
+                activeTab === 'designer'
+                  ? 'border-indigo-600 text-indigo-700'
+                  : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800'
+              }`}
+            >
+              <LayoutTemplate className="h-4 w-4" aria-hidden />
+              Print Designer
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'settings'}
+              onClick={() => setActiveTab('settings')}
+              className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-semibold transition ${
+                activeTab === 'settings'
+                  ? 'border-indigo-600 text-indigo-700'
+                  : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800'
+              }`}
+            >
+              <Printer className="h-4 w-4" aria-hidden />
+              Print Settings
+            </button>
+          </div>
+        </nav>
+
+        {activeTab === 'settings' ? (
+          <PrintSettingsCard
+            onOpenDesigner={(key) => {
+              if (key && key in DOCUMENT_MAP) {
+                void changeDocument(key as DesignDocumentKey);
+              }
+              setActiveTab('designer');
+            }}
+          />
+        ) : (
+          <>
+            {notice && <OperationNotice type={notice.type}>{notice.text}</OperationNotice>}
 
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
           <select className={select} value={docKey} aria-label="Document" onChange={(event) => void changeDocument(event.target.value as DesignDocumentKey)}>
@@ -456,6 +515,14 @@ function PrintDesigner() {
                 <option value={1}>Snap 1 mm</option>
                 <option value={5}>Snap 5 mm</option>
               </select>
+              <button
+                type="button"
+                className={`${button} ${showRulers ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : ''}`}
+                onClick={() => setShowRulers(!showRulers)}
+                title={showRulers ? 'Hide millimeter rulers' : 'Show millimeter rulers'}
+              >
+                <Ruler className="h-4 w-4" /> Rulers
+              </button>
               <button type="button" className={button} disabled={!ready} onClick={() => void startOver()}>
                 <RotateCcw className="h-4 w-4" /> Start again
               </button>
@@ -583,45 +650,50 @@ function PrintDesigner() {
             </div>
           </div>
         )}
+          </>
+        )}
       </div>
 
-      {!template ? (
-        <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-16 text-sm text-slate-400 print:hidden">
-          <LoaderCircle className="h-4 w-4 animate-spin" /> Loading design...
-        </div>
-      ) : mode === 'design' ? (
-        <div className="grid gap-4 print:hidden xl:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="max-h-[80vh] overflow-auto rounded-2xl border border-slate-200 bg-slate-100 p-6">
-            <DesignerCanvas
-              template={template}
-              data={data}
-              selectedId={selectedId}
-              zoom={zoom}
-              snap={snap}
-              background={background}
-              onSelect={setSelectedId}
-              onChange={preview}
-              onCommit={commit}
-            />
+      {activeTab === 'designer' && (
+        !template ? (
+          <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-16 text-sm text-slate-400 print:hidden">
+            <LoaderCircle className="h-4 w-4 animate-spin" /> Loading design...
           </div>
-          <aside className="max-h-[80vh] overflow-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <PropertiesPanel
-              template={template}
-              info={info}
-              selected={selected}
-              onChange={apply}
-              onDuplicate={duplicate}
-              onDelete={remove}
-              onReorder={(direction) => selected && apply(reorderElement(template, selected.id, direction))}
-            />
-          </aside>
-        </div>
-      ) : (
-        <div className="overflow-auto rounded-2xl border border-slate-200 bg-slate-100 p-6 print:overflow-visible print:rounded-none print:border-0 print:bg-white print:p-0">
-          <div className="mx-auto w-fit [zoom:var(--preview-zoom)] print:m-0 print:w-auto print:[zoom:1]" style={{ '--preview-zoom': zoom } as React.CSSProperties}>
-            <DesignedDocument template={template} data={data} />
+        ) : mode === 'design' ? (
+          <div className="grid gap-4 print:hidden xl:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="max-h-[80vh] overflow-auto rounded-2xl border border-slate-200 bg-slate-100 p-6">
+              <DesignerCanvas
+                template={template}
+                data={data}
+                selectedId={selectedId}
+                zoom={zoom}
+                snap={snap}
+                background={background}
+                showRulers={showRulers}
+                onSelect={setSelectedId}
+                onChange={preview}
+                onCommit={commit}
+              />
+            </div>
+            <aside className="max-h-[80vh] overflow-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <PropertiesPanel
+                template={template}
+                info={info}
+                selected={selected}
+                onChange={apply}
+                onDuplicate={duplicate}
+                onDelete={remove}
+                onReorder={(direction) => selected && apply(reorderElement(template, selected.id, direction))}
+              />
+            </aside>
           </div>
-        </div>
+        ) : (
+          <div className="overflow-auto rounded-2xl border border-slate-200 bg-slate-100 p-6 print:overflow-visible print:rounded-none print:border-0 print:bg-white print:p-0">
+            <div className="mx-auto w-fit [zoom:var(--preview-zoom)] print:m-0 print:w-auto print:[zoom:1]" style={{ '--preview-zoom': zoom } as React.CSSProperties}>
+              <DesignedDocument template={template} data={data} />
+            </div>
+          </div>
+        )
       )}
     </div>
   );

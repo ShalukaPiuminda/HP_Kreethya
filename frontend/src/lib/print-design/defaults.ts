@@ -8,7 +8,7 @@ import type { DesignDocumentKey, DesignElement, PrintTemplate, TableColumn } fro
 
 type Extra = Partial<DesignElement>;
 
-export function defaultTemplate(key: DesignDocumentKey, paper: PrintSize): PrintTemplate {
+export function defaultTemplate(key: DesignDocumentKey, paper: PrintSize & Partial<PrintTemplate['paper']>): PrintTemplate {
   const roll = paper.height_mm <= 0;
   const W = paper.width_mm;
   const H = paper.height_mm;
@@ -203,7 +203,16 @@ export function defaultTemplate(key: DesignDocumentKey, paper: PrintSize): Print
 
   return {
     version: 1,
-    paper: { width_mm: W, height_mm: H },
+    paper: {
+      width_mm: W,
+      height_mm: H,
+      margin_x_mm: paper.margin_x_mm ?? mx,
+      margin_y_mm: paper.margin_y_mm ?? my,
+      margin_top_mm: paper.margin_top_mm ?? paper.margin_y_mm ?? my,
+      margin_bottom_mm: paper.margin_bottom_mm ?? paper.margin_y_mm ?? my,
+      margin_left_mm: paper.margin_left_mm ?? paper.margin_x_mm ?? mx,
+      margin_right_mm: paper.margin_right_mm ?? paper.margin_x_mm ?? mx,
+    },
     font: { family: 'Arial, Helvetica, sans-serif', size: font },
     elements,
   };
