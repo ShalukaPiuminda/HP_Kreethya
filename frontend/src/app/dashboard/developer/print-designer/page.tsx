@@ -1,20 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, Eye, ImagePlus, LayoutTemplate, LoaderCircle, PenTool, Printer, Redo2, RotateCcw, Ruler, Save, ShieldAlert, Square, Minus, Table2, Type, Undo2, Image as ImageIcon, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Eye, ImagePlus, LayoutTemplate, LoaderCircle, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PenTool, Printer, Redo2, RotateCcw, Ruler, Save, ShieldAlert, Square, Minus, Table2, Type, Undo2, Image as ImageIcon, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useConfirm } from '@/components/confirm-dialog';
 import { OperationNotice } from '@/components/operation-ui';
 import { PrintSettingsCard } from '@/components/print-settings-card';
 import { withCommonFields, type PrintParty } from '@/components/print-design/custom-print';
 import { DesignedDocument } from '@/components/print-design/designed-document';
 import { DesignerCanvas } from '@/components/print-design/designer-canvas';
-import { PaperSizeControls, PropertiesPanel } from '@/components/print-design/properties-panel';
+import { PropertiesPanel } from '@/components/print-design/properties-panel';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { DOCUMENTS, DOCUMENT_MAP, sampleData } from '@/lib/print-design/catalog';
 import { defaultTemplate } from '@/lib/print-design/defaults';
-import { alignElement, canStretch, createElement, moveElement, newId, offPageCount, removeElement, reorderElement, scaleToPaper, updateElement } from '@/lib/print-design/edit';
+import { createElement, moveElement, newId, offPageCount, removeElement, reorderElement, scaleToPaper } from '@/lib/print-design/edit';
 import type { DesignDocumentKey, ElementType, PrintTemplate } from '@/lib/print-design/types';
 import { DEFAULT_PRINT_SIZES, fetchPrintSettings } from '@/lib/print-settings';
 
@@ -44,8 +44,6 @@ interface Session {
 }
 
 const HISTORY_LIMIT = 60;
-const button = 'inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40';
-const select = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700';
 
 /** The starting design for a document, on the Print Settings paper unless another size is given. */
 async function standardDesign(key: DesignDocumentKey, paper?: PrintTemplate['paper']): Promise<PrintTemplate> {
@@ -98,10 +96,30 @@ function PrintDesigner() {
   const [sampleRows, setSampleRows] = useState(3);
   const [background, setBackground] = useState<{ url: string; opacity: number } | null>(null);
   const [showRulers, setShowRulers] = useState(true);
+  const [showLeftTools, setShowLeftTools] = useState(true);
+  const [showRightInspector, setShowRightInspector] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const [printRequested, setPrintRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) {
+      void document.documentElement.requestFullscreen().catch(() => {});
+      setIsFullscreen(true);
+    } else {
+      if (document.exitFullscreen) void document.exitFullscreen().catch(() => {});
+      setIsFullscreen(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleFsChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -188,6 +206,20 @@ function PrintDesigner() {
     setSelectedId(null);
   }, [template, selected, apply]);
 
+  const fitToScreen = useCallback(() => {
+    if (!viewportRef.current || !ready) return;
+    const rect = viewportRef.current.getBoundingClientRect();
+    const availableWidth = rect.width - 64;
+    const availableHeight = rect.height - 64;
+    const paperWidthPx = (ready.history.present.paper.width_mm * 96) / 25.4;
+    const hMm = ready.history.present.paper.height_mm > 0 ? ready.history.present.paper.height_mm : 160;
+    const paperHeightPx = (hMm * 96) / 25.4;
+    const scaleX = availableWidth / paperWidthPx;
+    const scaleY = availableHeight / paperHeightPx;
+    const fit = Math.min(scaleX, scaleY, 2);
+    setZoom(Math.max(0.25, Math.round(fit * 20) / 20));
+  }, [ready]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
@@ -244,7 +276,6 @@ function PrintDesigner() {
       setNotice({ type: 'error', text: getApiErrorMessage(error) });
     }
   };
-  const sizeName = (paper: PrintTemplate['paper']) => `${paper.width_mm} × ${paper.height_mm || 'roll'} mm`;
 
   // ----- leaving / printing -----
   useEffect(() => {
@@ -355,53 +386,297 @@ function PrintDesigner() {
   }, [background?.url]);
 
   return (
-    <div className="space-y-4 print:space-y-0">
-      <div className="space-y-4 print:hidden">
-        <div className="flex items-center gap-2.5">
+    <div className={`flex flex-col h-full w-full bg-white overflow-hidden print:h-auto print:min-h-0 print:border-none print:shadow-none print:bg-white print:overflow-visible ${isFullscreen ? 'fixed inset-0 z-50' : ''}`}>
+      {/* 1. TOP STUDIO APP BAR (Unified command header) */}
+      <header className="h-14 shrink-0 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-2 z-30 select-none print:hidden overflow-x-auto no-scrollbar">
+        {/* Left Section: Back link, Document selector, status, tabs */}
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
           <Link
             href="/dashboard/developer"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            title="Back to Feature Control"
           >
-            <ArrowLeft className="h-3.5 w-3.5" /> Feature Control
+            <ArrowLeft className="h-4 w-4" />
           </Link>
-          <span className="text-slate-300">/</span>
-          <h1 className="text-base font-bold text-slate-900">Print Designer</h1>
-        </div>
+          <span className="text-sm font-bold text-slate-800 shrink-0 hidden sm:inline">Print Designer</span>
+          <div className="h-4 w-px bg-slate-200 hidden sm:block" />
+          <select
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-2xs focus:border-indigo-500 focus:outline-none"
+            value={docKey}
+            aria-label="Document"
+            onChange={(event) => void changeDocument(event.target.value as DesignDocumentKey)}
+          >
+            {DOCUMENTS.map((document) => (
+              <option key={document.key} value={document.key}>
+                {activeKeys.includes(document.key) ? '● ' : ''}{document.label}
+              </option>
+            ))}
+          </select>
+          <span
+            className={`hidden sm:inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              ready?.active
+                ? 'bg-emerald-100 text-emerald-700'
+                : ready?.stored
+                ? 'bg-amber-100 text-amber-700'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {ready?.active ? '● Live' : ready?.stored ? '● Draft' : 'Standard'}
+          </span>
+          {dirty && (
+            <span className="hidden sm:inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+              Unsaved
+            </span>
+          )}
 
-        <nav className="border-b border-slate-200" aria-label="Print configuration sections">
-          <div className="-mb-px flex gap-2 overflow-x-auto" role="tablist">
+          <div className="h-4 w-px bg-slate-200 hidden md:block" />
+
+          {/* Section Tabs */}
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === 'designer'}
               onClick={() => setActiveTab('designer')}
-              className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                 activeTab === 'designer'
-                  ? 'border-indigo-600 text-indigo-700'
-                  : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800'
+                  ? 'bg-white text-indigo-700 shadow-2xs font-bold'
+                  : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <LayoutTemplate className="h-4 w-4" aria-hidden />
-              Print Designer
+              <LayoutTemplate className="h-3.5 w-3.5" />
+              <span>Designer</span>
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === 'settings'}
               onClick={() => setActiveTab('settings')}
-              className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                 activeTab === 'settings'
-                  ? 'border-indigo-600 text-indigo-700'
-                  : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800'
+                  ? 'bg-white text-indigo-700 shadow-2xs font-bold'
+                  : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <Printer className="h-4 w-4" aria-hidden />
-              Print Settings
+              <Printer className="h-3.5 w-3.5" />
+              <span>Print Settings</span>
             </button>
           </div>
-        </nav>
+        </div>
 
-        {activeTab === 'settings' ? (
+        {/* Center Section: View Mode, History, Zoom, Snap, Rulers */}
+        {activeTab === 'designer' && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+              {(['design', 'preview'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setMode(value)}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold capitalize transition ${
+                    mode === value ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {value === 'design' ? <PenTool className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  <span>{value}</span>
+                </button>
+              ))}
+            </div>
+
+            {mode === 'design' && (
+              <div className="flex items-center gap-0.5 border-l border-slate-200 pl-1.5">
+                <button
+                  type="button"
+                  className="rounded-lg p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                  disabled={!ready?.history.past.length}
+                  onClick={undo}
+                  title="Undo (Ctrl+Z)"
+                >
+                  <Undo2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  className="rounded-lg p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                  disabled={!ready?.history.future.length}
+                  onClick={redo}
+                  title="Redo (Ctrl+Y)"
+                >
+                  <Redo2 className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1 border-l border-slate-200 pl-1.5">
+              <button
+                type="button"
+                className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50"
+                title="Zoom out"
+                onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.1) * 10) / 10))}
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <select
+                className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs"
+                value={zoom}
+                aria-label="Zoom"
+                onChange={(event) => setZoom(Number(event.target.value))}
+              >
+                {[0.3, 0.5, 0.75, 1, 1.25, 1.5, 2].map((value) => (
+                  <option key={value} value={value}>{Math.round(value * 100)}%</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50"
+                title="Zoom in"
+                onClick={() => setZoom((z) => Math.min(2.5, Math.round((z + 0.1) * 10) / 10))}
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                title="Fit paper to visible canvas"
+                onClick={fitToScreen}
+              >
+                Fit
+              </button>
+            </div>
+
+            {mode === 'design' && (
+              <div className="hidden lg:flex items-center gap-1 border-l border-slate-200 pl-1.5">
+                <select
+                  className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs"
+                  value={snap}
+                  aria-label="Snap to grid"
+                  onChange={(event) => setSnap(Number(event.target.value))}
+                >
+                  <option value={0}>No snap</option>
+                  <option value={0.5}>0.5 mm</option>
+                  <option value={1}>1 mm</option>
+                  <option value={5}>5 mm</option>
+                </select>
+
+                <button
+                  type="button"
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition ${
+                    showRulers
+                      ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                  onClick={() => setShowRulers(!showRulers)}
+                  title={showRulers ? 'Hide rulers' : 'Show horizontal and vertical millimeter rulers'}
+                >
+                  <Ruler className="h-3.5 w-3.5" />
+                  <span className="hidden xl:inline">Rulers</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Right Section: Panel Toggles, Fullscreen, Actions */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {activeTab === 'designer' && mode === 'design' && (
+            <div className="flex items-center gap-1 border-r border-slate-200 pr-1.5">
+              <button
+                type="button"
+                className={`rounded-lg border p-1.5 text-xs font-semibold transition ${
+                  showLeftTools
+                    ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+                onClick={() => setShowLeftTools(!showLeftTools)}
+                title={showLeftTools ? 'Hide tool palette (gives more canvas space)' : 'Show tool palette'}
+              >
+                {showLeftTools ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                className={`rounded-lg border p-1.5 text-xs font-semibold transition ${
+                  showRightInspector
+                    ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+                onClick={() => setShowRightInspector(!showRightInspector)}
+                title={showRightInspector ? 'Hide inspector (gives more canvas space)' : 'Show inspector'}
+              >
+                {showRightInspector ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                className={`rounded-lg border p-1.5 text-xs font-semibold transition ${
+                  isFullscreen
+                    ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+                onClick={toggleFullscreen}
+                title={isFullscreen ? 'Exit full screen' : 'Expand editor to full page (maximum canvas space)'}
+              >
+                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'designer' && (
+            <>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 disabled:opacity-40"
+                disabled={!ready}
+                onClick={() => {
+                  setMode('preview');
+                  setPrintRequested(true);
+                }}
+                title="Test print document"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">Test print</span>
+              </button>
+
+              {ready?.stored && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                  disabled={busy}
+                  onClick={() => void removeDesign()}
+                  title="Delete custom design"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">Delete</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 disabled:opacity-40"
+                disabled={!ready || busy}
+                onClick={() => void save(false)}
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{ready?.active ? 'Draft' : 'Save draft'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!ready || busy || (ready.active && !dirty)}
+                onClick={() => void save(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-40"
+              >
+                {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
+                <span>{ready?.active ? 'Save changes' : 'Save & use'}</span>
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* Floating Notice */}
+      {notice && (
+        <div className="shrink-0 p-2 bg-indigo-50/80 border-b border-indigo-100 print:hidden">
+          <OperationNotice type={notice.type}>{notice.text}</OperationNotice>
+        </div>
+      )}
+
+      {/* 2. STUDIO BODY */}
+      {activeTab === 'settings' ? (
+        <div className="flex-1 overflow-auto bg-slate-50/60 p-6 print:hidden">
           <PrintSettingsCard
             onOpenDesigner={(key) => {
               if (key && key in DOCUMENT_MAP) {
@@ -410,258 +685,123 @@ function PrintDesigner() {
               setActiveTab('designer');
             }}
           />
-        ) : (
-          <>
-            {notice && <OperationNotice type={notice.type}>{notice.text}</OperationNotice>}
-
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-          <select className={select} value={docKey} aria-label="Document" onChange={(event) => void changeDocument(event.target.value as DesignDocumentKey)}>
-            {DOCUMENTS.map((document) => (
-              <option key={document.key} value={document.key}>
-                {activeKeys.includes(document.key) ? '● ' : ''}{document.label}
-              </option>
-            ))}
-          </select>
-          <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${ready?.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-            {ready?.active ? 'Printing: your design' : ready?.stored ? 'Printing: standard (draft saved)' : 'Printing: standard'}
-          </span>
-          {dirty && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-700">Unsaved changes</span>}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {ready?.stored && (
-              <button type="button" className={button} disabled={busy} onClick={() => void removeDesign()}>
-                <X className="h-4 w-4" /> Delete design
-              </button>
-            )}
-            <button type="button" className={button} disabled={!ready || busy} onClick={() => void save(false)}>
-              <Save className="h-4 w-4" /> {ready?.active ? 'Switch off (keep draft)' : 'Save draft'}
-            </button>
-            <button
-              type="button"
-              disabled={!ready || busy || (ready.active && !dirty)}
-              onClick={() => void save(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
-            >
-              {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
-              {ready?.active ? 'Save changes' : 'Save & use for printing'}
-            </button>
-          </div>
         </div>
+      ) : (
+        <div className="flex-1 flex overflow-hidden min-h-0 print:block print:overflow-visible">
+          {/* 2A. LEFT TOOL PALETTE (Insert elements & Tracing) */}
+          {mode === 'design' && showLeftTools && (
+            <aside className="w-44 shrink-0 border-r border-slate-200 bg-white p-3 flex flex-col justify-between overflow-y-auto content-scrollbar print:hidden">
+              <div className="space-y-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Add Element</div>
 
-        {template && (
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-            <PaperSizeControls key={docKey} paper={template.paper} onChange={changePaper} />
-            {(resized || offPage > 0) && (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                <span className="mr-auto">
-                  {resized ? `Paper changed from ${sizeName(resized)} to ${sizeName(template.paper)}. ` : ''}
-                  {offPage > 0 ? `${offPage} block${offPage === 1 ? ' is' : 's are'} off the page.` : 'Fit the blocks to the new size?'}
-                </span>
-                {resized && canStretch(resized, template.paper) && (
-                  <button type="button" className={button} onClick={() => apply(scaleToPaper(template, resized))}>
-                    Stretch my blocks to fit
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => add('text')}
+                  className="flex items-center gap-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-indigo-300"
+                >
+                  <Type className="h-4 w-4 text-indigo-600" />
+                  <span>Text block</span>
+                </button>
+
+                <div className="space-y-1">
+                  <select
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700"
+                    value=""
+                    aria-label="Add a data field"
+                    onChange={(event) => {
+                      const field = info.fields.find((item) => item.key === event.target.value);
+                      if (field) add('text', { text: `${field.label.replace(/ \(.*\)$/, '')}: {{${field.key}}}` });
+                    }}
+                  >
+                    <option value="">+ Data field…</option>
+                    {info.fields.map((field) => (
+                      <option key={field.key} value={field.key}>{field.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => add('logo')}
+                  className="flex items-center gap-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-indigo-300"
+                >
+                  <ImageIcon className="h-4 w-4 text-indigo-600" />
+                  <span>Company logo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => add('line')}
+                  className="flex items-center gap-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-indigo-300"
+                >
+                  <Minus className="h-4 w-4 text-indigo-600" />
+                  <span>Divider line</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => add('box')}
+                  className="flex items-center gap-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-indigo-300"
+                >
+                  <Square className="h-4 w-4 text-indigo-600" />
+                  <span>Rectangle box</span>
+                </button>
+
+                {info.tables.length > 0 && (
+                  <div className="space-y-1 pt-2 border-t border-slate-100">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tables</div>
+                    {info.tables.map((table) => (
+                      <button
+                        key={table.source}
+                        type="button"
+                        onClick={() => add('table', { source: table.source })}
+                        className="flex items-center gap-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-indigo-300"
+                      >
+                        <Table2 className="h-4 w-4 text-indigo-600" />
+                        <span className="truncate">{table.label}</span>
+                      </button>
+                    ))}
+                  </div>
                 )}
-                <button type="button" className={button} onClick={() => void rebuildForPaper()}>
-                  Arrange the standard layout for this size
+
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Form Scan</div>
+                  <label className="flex items-center gap-2 w-full rounded-lg border border-dashed border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-600 cursor-pointer hover:bg-slate-50" title="Trace a scan of a pre-printed form">
+                    <ImagePlus className="h-4 w-4 text-slate-500" />
+                    <span className="truncate">{background ? 'Change scan' : 'Trace scan'}</span>
+                    <input type="file" accept="image/*" className="hidden" onChange={(event) => { chooseBackground(event.target.files?.[0]); event.target.value = ''; }} />
+                  </label>
+                  {background && (
+                    <div className="flex items-center gap-1.5">
+                      <input type="range" min={0.1} max={1} step={0.1} value={background.opacity} aria-label="Scan strength" onChange={(event) => setBackground({ ...background, opacity: Number(event.target.value) })} className="w-full" />
+                      <button type="button" className="rounded p-1 text-slate-500 hover:bg-slate-100" onClick={() => setBackground(null)} title="Remove scan"><X className="h-3.5 w-3.5" /></button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  className="flex items-center justify-center gap-1.5 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200"
+                  disabled={!ready}
+                  onClick={() => void startOver()}
+                  title="Reset to default standard design"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Reset layout</span>
                 </button>
               </div>
-            )}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
-            {(['design', 'preview'] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setMode(value)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold capitalize ${mode === value ? 'bg-slate-950 text-white' : 'text-slate-600'}`}
-              >
-                {value === 'design' ? <PenTool className="h-4 w-4" /> : <Eye className="h-4 w-4" />} {value}
-              </button>
-            ))}
-          </div>
-          <select className={select} value={zoom} aria-label="Zoom" onChange={(event) => setZoom(Number(event.target.value))}>
-            {[0.5, 0.75, 1, 1.25, 1.5, 2].map((value) => (
-              <option key={value} value={value}>{value * 100}%</option>
-            ))}
-          </select>
-          {info.tables.length > 0 && (
-            <select className={select} value={sampleRows} aria-label="Sample rows" onChange={(event) => setSampleRows(Number(event.target.value))}>
-              {[1, 3, 8, 15, 40].map((value) => (
-                <option key={value} value={value}>{value} sample row{value === 1 ? '' : 's'}</option>
-              ))}
-            </select>
+            </aside>
           )}
-          <button
-            type="button"
-            className={button}
-            disabled={!ready}
-            onClick={() => {
-              setMode('preview');
-              setPrintRequested(true);
-            }}
-          >
-            <Printer className="h-4 w-4" /> Test print
-          </button>
-          {mode === 'design' && (
-            <>
-              <button type="button" className={button} disabled={!ready?.history.past.length} onClick={undo} title="Undo (Ctrl+Z)"><Undo2 className="h-4 w-4" /></button>
-              <button type="button" className={button} disabled={!ready?.history.future.length} onClick={redo} title="Redo (Ctrl+Y)"><Redo2 className="h-4 w-4" /></button>
-              <select className={select} value={snap} aria-label="Snap to grid" onChange={(event) => setSnap(Number(event.target.value))}>
-                <option value={0}>No snap</option>
-                <option value={0.5}>Snap 0.5 mm</option>
-                <option value={1}>Snap 1 mm</option>
-                <option value={5}>Snap 5 mm</option>
-              </select>
-              <button
-                type="button"
-                className={`${button} ${showRulers ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : ''}`}
-                onClick={() => setShowRulers(!showRulers)}
-                title={showRulers ? 'Hide millimeter rulers' : 'Show millimeter rulers'}
-              >
-                <Ruler className="h-4 w-4" /> Rulers
-              </button>
-              <button type="button" className={button} disabled={!ready} onClick={() => void startOver()}>
-                <RotateCcw className="h-4 w-4" /> Start again
-              </button>
-            </>
-          )}
-        </div>
 
-        {mode === 'design' && ready && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Add</span>
-            <button type="button" className={button} onClick={() => add('text')}><Type className="h-4 w-4" /> Text</button>
-            <select
-              className={select}
-              value=""
-              aria-label="Add a data field"
-              onChange={(event) => {
-                const field = info.fields.find((item) => item.key === event.target.value);
-                if (field) add('text', { text: `${field.label.replace(/ \(.*\)$/, '')}: {{${field.key}}}` });
-              }}
-            >
-              <option value="">Data field…</option>
-              {info.fields.map((field) => (
-                <option key={field.key} value={field.key}>{field.label}</option>
-              ))}
-            </select>
-            <button type="button" className={button} onClick={() => add('logo')}><ImageIcon className="h-4 w-4" /> Logo</button>
-            <button type="button" className={button} onClick={() => add('line')}><Minus className="h-4 w-4" /> Line</button>
-            <button type="button" className={button} onClick={() => add('box')}><Square className="h-4 w-4" /> Box</button>
-            {info.tables.map((table) => (
-              <button key={table.source} type="button" className={button} onClick={() => add('table', { source: table.source })}>
-                <Table2 className="h-4 w-4" /> {table.label}
-              </button>
-            ))}
-            <span className="ml-auto flex items-center gap-2">
-              <label className={`${button} cursor-pointer`} title="Show a scan of a pre-printed form behind the page while designing. It is not printed or saved.">
-                <ImagePlus className="h-4 w-4" /> {background ? 'Change form scan' : 'Trace a form scan'}
-                <input type="file" accept="image/*" className="hidden" onChange={(event) => { chooseBackground(event.target.files?.[0]); event.target.value = ''; }} />
-              </label>
-              {background && (
-                <>
-                  <input type="range" min={0.1} max={1} step={0.1} value={background.opacity} aria-label="Scan strength" onChange={(event) => setBackground({ ...background, opacity: Number(event.target.value) })} />
-                  <button type="button" className={button} onClick={() => setBackground(null)} title="Remove scan"><X className="h-4 w-4" /></button>
-                </>
-              )}
-            </span>
-          </div>
-        )}
-
-        {mode === 'design' && ready && template && selected && (
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-2.5 shadow-xs">
-            <span className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-white">
-              {selected.type === 'table' ? (info.tables.find((t) => t.source === selected.table?.source)?.label ?? 'Table') : selected.type}
-            </span>
-            <span className="text-xs font-bold text-slate-600">Align:</span>
-            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-2xs">
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                onClick={() => apply(alignElement(template, selected.id, 'left'))}
-                title="Align element to left edge (x = 0)"
-              >
-                <AlignLeft className="h-3.5 w-3.5" /> Left
-              </button>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                onClick={() => apply(alignElement(template, selected.id, 'center'))}
-                title="Center element horizontally on page"
-              >
-                <AlignCenter className="h-3.5 w-3.5" /> Center
-              </button>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                onClick={() => apply(alignElement(template, selected.id, 'right'))}
-                title="Align element to right edge"
-              >
-                <AlignRight className="h-3.5 w-3.5" /> Right
-              </button>
-            </div>
-
-            {(selected.type === 'text' || selected.type === 'logo') && (
-              <>
-                <div className="mx-1 h-5 w-px bg-slate-300" />
-                <span className="text-xs font-bold text-slate-600">{selected.type === 'text' ? 'Text:' : 'Content:'}</span>
-                <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-2xs">
-                  <button
-                    type="button"
-                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                      (selected.align ?? 'left') === 'left' ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                    onClick={() => apply(updateElement(template, selected.id, { align: 'left' }))}
-                    title="Align text left"
-                  >
-                    <AlignLeft className="h-3.5 w-3.5" /> Left
-                  </button>
-                  <button
-                    type="button"
-                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                      selected.align === 'center' ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                    onClick={() => apply(updateElement(template, selected.id, { align: 'center' }))}
-                    title="Align text center"
-                  >
-                    <AlignCenter className="h-3.5 w-3.5" /> Center
-                  </button>
-                  <button
-                    type="button"
-                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                      selected.align === 'right' ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                    onClick={() => apply(updateElement(template, selected.id, { align: 'right' }))}
-                    title="Align text right"
-                  >
-                    <AlignRight className="h-3.5 w-3.5" /> Right
-                  </button>
-                </div>
-              </>
-            )}
-
-            <div className="ml-auto flex items-center gap-2 text-xs text-slate-500">
-              <span>Position: <strong className="font-semibold text-slate-700">{selected.x} × {selected.y}</strong> mm</span>
-              <span>·</span>
-              <span>Size: <strong className="font-semibold text-slate-700">{selected.w} × {selected.h}</strong> mm</span>
-            </div>
-          </div>
-        )}
-          </>
-        )}
-      </div>
-
-      {activeTab === 'designer' && (
-        !template ? (
-          <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-16 text-sm text-slate-400 print:hidden">
-            <LoaderCircle className="h-4 w-4 animate-spin" /> Loading design...
-          </div>
-        ) : mode === 'design' ? (
-          <div className="grid gap-4 print:hidden xl:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="max-h-[80vh] overflow-auto rounded-2xl border border-slate-200 bg-slate-100 p-6">
+          {/* 2B. CENTER CANVAS VIEWPORT */}
+          <main ref={viewportRef} className="flex-1 overflow-auto bg-slate-100/90 flex items-start justify-center p-4 sm:p-6 relative content-scrollbar print:p-0 print:bg-white print:overflow-visible">
+            {!template ? (
+              <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-16 text-sm text-slate-400 print:hidden">
+                <LoaderCircle className="h-4 w-4 animate-spin" /> Loading design...
+              </div>
+            ) : mode === 'design' ? (
               <DesignerCanvas
                 template={template}
                 data={data}
@@ -670,30 +810,44 @@ function PrintDesigner() {
                 snap={snap}
                 background={background}
                 showRulers={showRulers}
-                onSelect={setSelectedId}
+                onSelect={(id) => {
+                  setSelectedId(id);
+                  if (id && !showRightInspector) setShowRightInspector(true);
+                }}
                 onChange={preview}
                 onCommit={commit}
               />
-            </div>
-            <aside className="max-h-[80vh] overflow-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            ) : (
+              <div className="overflow-auto print:overflow-visible print:p-0">
+                <div className="mx-auto w-fit [zoom:var(--preview-zoom)] print:m-0 print:w-auto print:[zoom:1]" style={{ '--preview-zoom': zoom } as React.CSSProperties}>
+                  <DesignedDocument template={template} data={data} />
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* 2C. RIGHT INSPECTOR PANEL (Docked Properties & Paper Settings) */}
+          {mode === 'design' && template && showRightInspector && (
+            <aside className="w-80 shrink-0 border-l border-slate-200 bg-white flex flex-col overflow-hidden print:hidden">
               <PropertiesPanel
                 template={template}
                 info={info}
                 selected={selected}
                 onChange={apply}
+                onPaperChange={changePaper}
                 onDuplicate={duplicate}
                 onDelete={remove}
                 onReorder={(direction) => selected && apply(reorderElement(template, selected.id, direction))}
+                sampleRows={sampleRows}
+                onSampleRowsChange={setSampleRows}
+                resized={resized}
+                offPage={offPage}
+                onScaleToPaper={() => resized && apply(scaleToPaper(template, resized))}
+                onRebuildForPaper={rebuildForPaper}
               />
             </aside>
-          </div>
-        ) : (
-          <div className="overflow-auto rounded-2xl border border-slate-200 bg-slate-100 p-6 print:overflow-visible print:rounded-none print:border-0 print:bg-white print:p-0">
-            <div className="mx-auto w-fit [zoom:var(--preview-zoom)] print:m-0 print:w-auto print:[zoom:1]" style={{ '--preview-zoom': zoom } as React.CSSProperties}>
-              <DesignedDocument template={template} data={data} />
-            </div>
-          </div>
-        )
+          )}
+        </div>
       )}
     </div>
   );

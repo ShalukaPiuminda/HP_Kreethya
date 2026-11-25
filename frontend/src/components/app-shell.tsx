@@ -249,6 +249,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const isPrintDesigner = pathname?.startsWith('/dashboard/developer/print-designer');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -335,8 +336,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex shrink-0 p-3 transition-all duration-300 print:hidden lg:absolute lg:inset-y-0 lg:left-0 lg:translate-x-0 ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed inset-y-0 left-0 z-50 flex shrink-0 p-3 transition-all duration-300 print:hidden lg:absolute lg:inset-y-0 lg:left-0 ${
+          isPrintDesigner
+            ? '-translate-x-full lg:-translate-x-full'
+            : mobileOpen
+            ? 'translate-x-0'
+            : '-translate-x-full lg:translate-x-0'
         } ${collapsed ? 'w-[100px]' : 'w-[296px]'}`}
       >
         <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_8px_30px_-12px_rgba(15,23,42,0.15)]">
@@ -554,7 +559,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden print:block print:h-auto print:overflow-visible">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur print:hidden lg:hidden">
+        <header className={`sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur print:hidden lg:hidden ${isPrintDesigner ? 'hidden' : ''}`}>
           <button
             type="button"
             aria-label="Open navigation"
@@ -578,36 +583,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* On desktop the floating sidebar overlays the left of <main>; this padding keeps
               content clear of it while full-bleed backgrounds can run underneath. */}
           <div
-            className={`flex min-h-full flex-col transition-[padding] duration-300 print:block print:pl-0 ${collapsed ? 'lg:pl-[100px]' : 'lg:pl-[296px]'}`}
+            className={`flex min-h-full flex-col transition-[padding] duration-300 print:block print:pl-0 ${
+              isPrintDesigner
+                ? 'h-screen overflow-hidden lg:pl-0'
+                : collapsed
+                ? 'lg:pl-[100px]'
+                : 'lg:pl-[296px]'
+            }`}
           >
-            <div className="mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-6 lg:p-8 print-sheet print:max-w-none">
+            <div
+              className={
+                isPrintDesigner
+                  ? 'h-full w-full flex-1 p-0 print-sheet overflow-hidden flex flex-col'
+                  : 'mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-6 lg:p-8 print-sheet print:max-w-none'
+              }
+            >
               {children}
             </div>
-            <footer className="mx-auto flex w-full max-w-[1600px] items-center justify-center gap-2.5 border-t border-slate-200/80 px-4 py-3 text-xs font-medium text-slate-500 sm:px-6 lg:px-8 print:hidden">
-              Developed by
-              <a
-                href="https://www.kreethya.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Kreethya — visit www.kreethya.com"
-                title="www.kreethya.com"
-                className="group rounded-md px-1 py-0.5 transition hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-              >
-                {/* Soft glow keeps the dark-green wordmark legible on the dark theme. */}
-                <Image
-                  src="/kreethya-logo.webp"
-                  alt="Kreethya"
-                  width={1520}
-                  height={378}
-                  className="brand-glow h-5 w-auto"
-                />
-              </a>
-            </footer>
+            {!isPrintDesigner && (
+              <footer className="mx-auto flex w-full max-w-[1600px] items-center justify-center gap-2.5 border-t border-slate-200/80 px-4 py-3 text-xs font-medium text-slate-500 sm:px-6 lg:px-8 print:hidden">
+                Developed by
+                <a
+                  href="https://www.kreethya.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Kreethya — visit www.kreethya.com"
+                  title="www.kreethya.com"
+                  className="group rounded-md px-1 py-0.5 transition hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                >
+                  {/* Soft glow keeps the dark-green wordmark legible on the dark theme. */}
+                  <Image
+                    src="/kreethya-logo.webp"
+                    alt="Kreethya"
+                    width={1520}
+                    height={378}
+                    className="brand-glow h-5 w-auto"
+                  />
+                </a>
+              </footer>
+            )}
           </div>
         </main>
       </div>
 
-      <HelpDeskRobotCompanion />
+      {!isPrintDesigner && <HelpDeskRobotCompanion />}
     </div>
   );
 }

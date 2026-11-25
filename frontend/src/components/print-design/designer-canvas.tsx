@@ -183,19 +183,19 @@ export function DesignerCanvas({
       {selected && (
         <div aria-hidden className="pointer-events-none absolute inset-0 z-10">
           <div
-            className="absolute left-0 right-0 border-t border-dashed border-indigo-500/50"
+            className="absolute left-0 right-0 border-t border-dashed border-indigo-400/25"
             style={{ top: `${selected.y}mm` }}
           />
           <div
-            className="absolute left-0 right-0 border-t border-dashed border-indigo-500/50"
+            className="absolute left-0 right-0 border-t border-dashed border-indigo-400/25"
             style={{ top: `${selected.y + selected.h}mm` }}
           />
           <div
-            className="absolute bottom-0 top-0 border-l border-dashed border-indigo-500/50"
+            className="absolute bottom-0 top-0 border-l border-dashed border-indigo-400/25"
             style={{ left: `${selected.x}mm` }}
           />
           <div
-            className="absolute bottom-0 top-0 border-l border-dashed border-indigo-500/50"
+            className="absolute bottom-0 top-0 border-l border-dashed border-indigo-400/25"
             style={{ left: `${selected.x + selected.w}mm` }}
           />
         </div>
@@ -215,7 +215,7 @@ export function DesignerCanvas({
               removeGuideX(gx);
             }}
             title={`Vertical guide at ${gx}mm. Click to remove.`}
-            className="pointer-events-auto absolute -top-3.5 -translate-x-1/2 rounded bg-cyan-600 px-1 py-0.5 text-[5pt] font-bold text-white shadow-xs hover:bg-rose-600"
+            className="pointer-events-auto absolute top-1 -translate-x-1/2 rounded bg-cyan-600/90 px-1 py-0.5 text-[5pt] font-bold text-white shadow-xs hover:bg-rose-600"
           >
             {gx} ×
           </button>
@@ -235,7 +235,7 @@ export function DesignerCanvas({
               removeGuideY(gy);
             }}
             title={`Horizontal guide at ${gy}mm. Click to remove.`}
-            className="pointer-events-auto absolute -left-3.5 -translate-y-1/2 rounded bg-cyan-600 px-1 py-0.5 text-[5pt] font-bold text-white shadow-xs hover:bg-rose-600"
+            className="pointer-events-auto absolute left-1 -translate-y-1/2 rounded bg-cyan-600/90 px-1 py-0.5 text-[5pt] font-bold text-white shadow-xs hover:bg-rose-600"
           >
             {gy} ×
           </button>
@@ -309,7 +309,7 @@ export function DesignerCanvas({
                   ? 'bg-cyan-100 text-cyan-800 hover:bg-rose-100 hover:text-rose-700'
                   : 'bg-slate-200 text-slate-500'
               }`}
-              style={{ width: '6mm', height: '6mm' }}
+              style={{ width: '7mm', height: '6mm' }}
               title={
                 guides.x.length > 0 || guides.y.length > 0
                   ? `Clear all ${guides.x.length + guides.y.length} guide lines`
@@ -337,7 +337,7 @@ export function DesignerCanvas({
           <div className="flex">
             <div
               className="relative shrink-0 cursor-crosshair overflow-hidden border-r border-slate-300 bg-slate-100 hover:bg-slate-200/80"
-              style={{ width: '6mm', height: `${height}mm` }}
+              style={{ width: '7mm', height: `${height}mm` }}
               onClick={handleLeftRulerClick}
               title="Click vertical ruler to place a horizontal guide line"
             >
@@ -438,9 +438,9 @@ function VerticalRuler({
       if (i % 10 === 0) {
         items.push(
           <g key={`v-maj-${i}`}>
-            <line x1={2.2} y1={i} x2={6} y2={i} stroke="#64748b" strokeWidth={0.16} />
+            <line x1={3.8} y1={i} x2={7} y2={i} stroke="#64748b" strokeWidth={0.16} />
             <text
-              x={1.8}
+              x={3.4}
               y={i === 0 ? 1.8 : i + 0.6}
               textAnchor="end"
               fill="#475569"
@@ -453,9 +453,9 @@ function VerticalRuler({
           </g>
         );
       } else if (i % 5 === 0) {
-        items.push(<line key={`v-med-${i}`} x1={3.6} y1={i} x2={6} y2={i} stroke="#94a3b8" strokeWidth={0.14} />);
+        items.push(<line key={`v-med-${i}`} x1={4.8} y1={i} x2={7} y2={i} stroke="#94a3b8" strokeWidth={0.14} />);
       } else {
-        items.push(<line key={`v-min-${i}`} x1={4.7} y1={i} x2={6} y2={i} stroke="#cbd5e1" strokeWidth={0.1} />);
+        items.push(<line key={`v-min-${i}`} x1={5.8} y1={i} x2={7} y2={i} stroke="#cbd5e1" strokeWidth={0.1} />);
       }
     }
     return items;
@@ -465,18 +465,18 @@ function VerticalRuler({
   const hasMarginBottom = margins.bottom > 0 && height - margins.bottom > margins.top;
 
   return (
-    <svg className="block h-full w-full select-none" viewBox={`0 0 6 ${height}`} preserveAspectRatio="none" aria-hidden>
+    <svg className="block h-full w-full select-none" viewBox={`0 0 7 ${height}`} preserveAspectRatio="none" aria-hidden>
       {ticks}
-      {hasMarginTop && <line x1={0} y1={margins.top} x2={6} y2={margins.top} stroke="#6366f1" strokeWidth={0.25} strokeDasharray="0.8,0.5" />}
-      {hasMarginBottom && <line x1={0} y1={height - margins.bottom} x2={6} y2={height - margins.bottom} stroke="#6366f1" strokeWidth={0.25} strokeDasharray="0.8,0.5" />}
+      {hasMarginTop && <line x1={0} y1={margins.top} x2={7} y2={margins.top} stroke="#6366f1" strokeWidth={0.25} strokeDasharray="0.8,0.5" />}
+      {hasMarginBottom && <line x1={0} y1={height - margins.bottom} x2={7} y2={height - margins.bottom} stroke="#6366f1" strokeWidth={0.25} strokeDasharray="0.8,0.5" />}
       {guides.map((gy) => (
-        <line key={`ruler-gy-${gy}`} x1={0} y1={gy} x2={6} y2={gy} stroke="#06b6d4" strokeWidth={0.35} />
+        <line key={`ruler-gy-${gy}`} x1={0} y1={gy} x2={7} y2={gy} stroke="#06b6d4" strokeWidth={0.35} />
       ))}
       {selected && (
         <g>
-          <rect x={0} y={selected.y} width={6} height={selected.h} fill="#6366f1" fillOpacity={0.25} />
-          <line x1={0} y1={selected.y} x2={6} y2={selected.y} stroke="#4f46e5" strokeWidth={0.3} />
-          <line x1={0} y1={selected.y + selected.h} x2={6} y2={selected.y + selected.h} stroke="#4f46e5" strokeWidth={0.3} />
+          <rect x={0} y={selected.y} width={7} height={selected.h} fill="#6366f1" fillOpacity={0.25} />
+          <line x1={0} y1={selected.y} x2={7} y2={selected.y} stroke="#4f46e5" strokeWidth={0.3} />
+          <line x1={0} y1={selected.y + selected.h} x2={7} y2={selected.y + selected.h} stroke="#4f46e5" strokeWidth={0.3} />
         </g>
       )}
     </svg>
