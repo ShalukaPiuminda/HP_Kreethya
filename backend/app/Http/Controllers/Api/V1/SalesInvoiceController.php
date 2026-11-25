@@ -6,13 +6,16 @@ use App\Models\BranchDel;
 use App\Models\Company;
 use App\Models\TInvoiceSum;
 use App\Services\SalesService;
+use App\Services\Sms\SmsService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class SalesInvoiceController extends BaseController
 {
-    public function __construct(private readonly SalesService $salesService)
-    {
+    public function __construct(
+        private readonly SalesService $salesService,
+        private readonly SmsService $sms,
+    ) {
     }
 
     public function index(Request $request)
@@ -59,8 +62,10 @@ class SalesInvoiceController extends BaseController
             $this->validateInvoice($request),
             $request->user()
         );
+        // Sent after the invoice transaction commits; failures are only logged.
+        $sms = $this->sms->notifySalesInvoice($invoice, $request->user());
 
-        return $this->successResponse($invoice, 'Sales invoice posted successfully.', 201);
+        return $this->successResponse($invoice, 'Sales invoice posted successfully.'.SmsService::statusLabel($sms), 201);
     }
 
     public function show(Request $request, int $salesInvoice)

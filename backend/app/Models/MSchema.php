@@ -62,6 +62,17 @@ class MSchema extends Model
         'CollectFirstInstallment',
     ];
 
+    public static function customEnabled(): bool
+    {
+        return \App\Support\Features::enabled(\App\Support\Features::CUSTOM_HP_SCHEME);
+    }
+
+    /** Schemes users may pick: hides the built-in Custom scheme while that feature is off. */
+    public function scopeAvailableForHp($query)
+    {
+        return self::customEnabled() ? $query : $query->where('is_custom', false);
+    }
+
     /**
      * The built-in Custom scheme of a branch, created on first use. Scheme
      * names are unique across branches, so branches other than HQ get a suffix;

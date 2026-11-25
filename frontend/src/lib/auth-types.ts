@@ -14,8 +14,23 @@ export interface Permission {
   can_delete: boolean;
 }
 
-/** Paid add-on features, enabled per installation by the developer account. */
-export type FeatureKey = 'sms';
+/**
+ * Features switched on per installation by the developer account (all default off).
+ * 'sms' is a paid add-on (shown locked); the rest are hidden while off.
+ */
+export type FeatureKey =
+  | 'sms'
+  | 'wholesale_pricing'
+  | 'custom_hp_scheme'
+  | 'split_down_payment'
+  | 'optional_guarantors'
+  | 'paid_interest_on_pay_at_once'
+  | 'customers_as_guarantors'
+  | 'installment_receipts'
+  | 'installment_corrections'
+  | 'hp_monthly_interest'
+  | 'sell_above_max_price'
+  | 'hp_extras';
 
 export type FeatureMap = Partial<Record<FeatureKey, boolean>> & {
   /** Developer has allowed client users to open the SMS setup page. */

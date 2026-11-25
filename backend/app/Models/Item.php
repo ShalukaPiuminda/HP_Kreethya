@@ -38,6 +38,15 @@ class Item extends Model
         'standard_sales_price' => 'decimal:2',
     ];
     
+    /**
+     * Wholesale pricing only applies when the developer has enabled the feature for this
+     * installation. While it is off every item behaves as retail-only (stored values are kept).
+     */
+    public function getWholesaleEnabledAttribute($value): bool
+    {
+        return (bool) $value && \App\Support\Features::enabled(\App\Support\Features::WHOLESALE_PRICING);
+    }
+
     public function category()
     {
         return $this->belongsTo(Category::class);

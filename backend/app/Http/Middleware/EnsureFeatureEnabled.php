@@ -19,10 +19,13 @@ class EnsureFeatureEnabled
         }
 
         $label = Features::ALL[$feature] ?? $feature;
+        $message = in_array($feature, Features::PREMIUM, true)
+            ? "{$label} is a premium feature that is not activated for this system. Please contact the system provider to enable it."
+            : "{$label} is not enabled for this system.";
 
         return response()->json([
             'success' => false,
-            'message' => "{$label} is a premium feature that is not activated for this system. Please contact the system provider to enable it.",
+            'message' => $message,
             'feature_locked' => true,
             'feature' => $feature,
         ], 403);

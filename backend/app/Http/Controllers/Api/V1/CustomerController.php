@@ -77,6 +77,11 @@ class CustomerController extends GeneratedCodeCrudController
     /** The "is_guarantor" toggle from the request: null when it was not sent. */
     private function guarantorToggle(): ?bool
     {
+        // "Customer is also a guarantor" belongs to the customers as guarantors feature.
+        if (! \App\Support\Features::enabled(\App\Support\Features::CUSTOMERS_AS_GUARANTORS)) {
+            return null;
+        }
+
         return request()->input('is_guarantor') !== null
             ? request()->boolean('is_guarantor')
             : null;

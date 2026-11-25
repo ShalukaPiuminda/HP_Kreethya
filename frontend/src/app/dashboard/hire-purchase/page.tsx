@@ -735,6 +735,12 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
 }
 
 function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; onClose: () => void; onCreated: (agreement: HpAgreement, message?: string) => void }) {
+  const { featureEnabled } = useAuth();
+  // Developer switches: optional guarantors, split down payment, discount hints (wholesale).
+  const optionalGuarantors = featureEnabled('optional_guarantors');
+  const splitDownPayment = featureEnabled('split_down_payment');
+  const discountHints = featureEnabled('wholesale_pricing');
+  const allowAboveMax = featureEnabled('sell_above_max_price');
   const [form, setForm] = useState(emptyForm);
   const [lines, setLines] = useState<LineForm[]>([emptyLine()]);
   const [customers, setCustomers] = useState(options.customers);
@@ -980,7 +986,9 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const totalUnits = lines.reduce((sum, line) => sum + Number(line.qty || 0), 0);
   const blockReason = !form.customer_code
     ? 'Select a customer to continue.'
-    // Guarantors are optional.
+    // Guarantors are optional only with the optional guarantors feature.
+    : !optionalGuarantors && !form.guarantor_1_code
+      ? 'Select the primary guarantor.'
     : !form.store_id
         ? 'Select the store the stock is issued from.'
         : !form.schema_type
@@ -1067,10 +1075,10 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
 
         <FormSection icon={ShieldCheck} title="Guarantors & Scheme" subtitle="Who backs the contract and how it is repaid.">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-12">
-            <Field label="Primary Guarantor" hint="Optional" className="md:col-span-2 xl:col-span-4">
+            <Field label="Primary Guarantor" hint={optionalGuarantors ? 'Optional' : undefined} required={!optionalGuarantors} className="md:col-span-2 xl:col-span-4">
               <div className="flex gap-2">
                 <IconSlot icon={UserCheck} className="flex-1">
-                  <SearchSelect value={form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_1_code: value, guarantor_2_code: !value || form.guarantor_2_code === value ? '' : form.guarantor_2_code })} options={guarantors.map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} placeholder="No guarantor" emptyOption="No guarantor" searchPlaceholder="Search by name or NIC..." className={iconInputClass} />
+                  <SearchSelect value={form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_1_code: value, guarantor_2_code: !value || form.guarantor_2_code === value ? '' : form.guarantor_2_code })} options={guarantors.map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} placeholder={optionalGuarantors ? 'No guarantor' : 'Select primary guarantor'} emptyOption={optionalGuarantors ? 'No guarantor' : undefined} searchPlaceholder="Search by name or NIC..." className={iconInputClass} required={!optionalGuarantors} />
                 </IconSlot>
                 <NewPersonButton onClick={() => { setQuickAddTarget('guarantor'); setQuickAddForm(emptyPersonQuickAdd()); }} title="Add a new guarantor" />
               </div>
@@ -1120,7 +1128,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
           {selectedSchema && !customTerms && (
             <div className="mt-4 flex flex-wrap gap-2">
               <Badge icon={CalendarClock} tone="indigo">{selectedSchema.NoOfInstallment} installments</Badge>
-              <Badge icon={Percent}>Rate {Number(selectedSchema.InstallmentRate)}% / month</Badge>
+              <Badge icon={Percent}>Rate {Number(selectedSchema.InstallmentRate)}%{featureEnabled('hp_monthly_interest') ? ' / month' : ''}</Badge>
               <Badge icon={Banknote}>{dpRequired ? `Down payment ${Number(selectedSchema.DownpaymentPrecentage)}%` : 'No down payment'}</Badge>
               <Badge icon={FileText}>
                 Document charge{' '}
@@ -1195,7 +1203,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               const lineGross = price * Number(line.qty || 0);
               const lineNet = Math.max(0, lineGross - discountAmount(lineGross, line.discount, line.discount_type));
               // Discount allowed before the price drops below the item's minimum (shown as a tooltip).
-              const lineDiscountRange = item && price > 0
+              const lineDiscountRange = discountHints && item && price > 0
                 ? discountRange(item, line.price_type, price, Number(line.qty || 0), Number(line.discount || 0), line.discount_type, batch)
                 : null;
 
@@ -1280,7 +1288,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                         item={item}
                         value={line.price_type}
                         onChange={(value) => updateLine(index, { price_type: value, unit_price: '' })}
-                        issue={tierIssue(item, line.price_type, Number(line.qty || 0), price, batch)}
+                        issue={tierIssue(item, line.price_type, Number(line.qty || 0), price, batch, allowAboveMax)}
                         batch={batch}
                       />
                       {stockKnown && (
@@ -1401,6 +1409,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                         </button>
                       )}
                     </Field>
+                    {splitDownPayment && (
                     <Field label="Customer Paid Today" required className="lg:col-span-2">
                       <div role="radiogroup" className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-white p-1">
                         {DOWN_PAYMENT_MODES.map((mode) => (
@@ -1419,6 +1428,7 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                         ))}
                       </div>
                     </Field>
+                    )}
                     {form.down_payment_mode === 'partial' ? (
                       <Field label="Amount Received Now" required>
                         <MoneyInput icon={Wallet} value={form.down_payment_received} max={downPayment} onChange={(value) => setForm({ ...form, down_payment_received: value })} required />
@@ -1701,6 +1711,7 @@ function AgreementDetail({ agreement, canUpdate, onClose, onAction }: { agreemen
 }
 
 function AgreementActionModal({ agreement, action, options, onClose, onSaved }: { agreement: HpAgreement; action: 'convert' | 'return'; options: HpOptions; onClose: () => void; onSaved: (agreement: HpAgreement, message?: string) => void }) {
+  const showPaidInterest = useAuth().featureEnabled('paid_interest_on_pay_at_once');
   const [date, setDate] = useState(today());
   const [discount, setDiscount] = useState('0');
   const installmentOutstanding = Number(agreement.outstanding_amount || 0);
@@ -1786,7 +1797,7 @@ function AgreementActionModal({ agreement, action, options, onClose, onSaved }: 
             <p className="-mt-2 text-xs text-rose-600">Includes down payment balance of {money(downPaymentDue)}.</p>
           )}
           <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
-            {!agreement.is_opening && (
+            {showPaidInterest && !agreement.is_opening && (
               <div className="mb-2 space-y-1 border-b border-indigo-100 pb-2 text-xs text-slate-600">
                 <div className="flex items-center justify-between gap-3">
                   <span>Total interest</span>

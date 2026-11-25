@@ -8,6 +8,7 @@ use App\Models\SmsLog;
 use App\Models\SystemFeature;
 use App\Models\THirePurchaseSum;
 use App\Models\TInstalment;
+use App\Models\TInvoiceSum;
 use App\Models\User;
 use App\Support\Features;
 use Illuminate\Support\Carbon;
@@ -25,9 +26,15 @@ class SmsService
         'send_payment' => true,
         'send_arrears' => true,
         'send_reminder' => true,
+        'send_sale' => true,
+        'send_credit_sale' => true,
+        'send_down_payment' => true,
         'reminder_days_before' => 3,
         'arrears_repeat_days' => 7,
         'templates' => [
+            'sale' => 'Dear {customer_name}, thank you for your purchase. Invoice {invoice_no} amount Rs.{amount} paid. - {company_name}',
+            'credit_sale' => 'Dear {customer_name}, invoice {invoice_no} Rs.{amount}. Paid Rs.{paid_amount}, credit balance Rs.{balance}. - {company_name}',
+            'down_payment' => 'Dear {customer_name}, down payment Rs.{paid_amount} received for agreement {invoice_no}. Balance Rs.{balance}. - {company_name}',
             'payment' => 'Dear {customer_name}, we received Rs.{paid_amount} for {invoice_no}. Balance: Rs.{balance}. Thank you - {company_name}',
             'invoice_payment' => 'Dear {customer_name}, we received Rs.{paid_amount} for {invoice_no}. Outstanding balance: Rs.{balance}. Thank you - {company_name}',
             'advance' => 'Dear {customer_name}, we received an advance payment of Rs.{paid_amount} (Ref {invoice_no}). Thank you - {company_name}',
@@ -65,6 +72,9 @@ class SmsService
             'send_payment' => ['required', 'boolean'],
             'send_arrears' => ['required', 'boolean'],
             'send_reminder' => ['required', 'boolean'],
+            'send_sale' => ['sometimes', 'boolean'],
+            'send_credit_sale' => ['sometimes', 'boolean'],
+            'send_down_payment' => ['sometimes', 'boolean'],
             'reminder_days_before' => ['required', 'integer', 'between:1,30'],
             'arrears_repeat_days' => ['required', 'integer', 'between:1,60'],
             'templates' => ['required', 'array'],
@@ -185,6 +195,73 @@ class SmsService
                 'customer_code' => $agreement->customer_code,
                 'customer_name' => $agreement->customer_name,
                 'BC' => $agreement->BC,
+            ], $user);
+        });
+    }
+
+    /**
+     * Down payment receipt when an HP agreement is created.
+     */
+    public function notifyDownPayment(THirePurchaseSum $agreement, float $paidAmount, User $user): string
+    {
+        return $this->guard(function () use ($agreement, $paidAmount, $user) {
+            $settings = $this->settings();
+            if (!$settings['send_down_payment'] || $paidAmount <= 0) {
+                return 'disabled';
+            }
+
+            $message = $this->render($settings['templates']['down_payment'], [
+                'customer_name' => $agreement->customer_name,
+                'invoice_no' => $agreement->agreement_no ?: $agreement->invoice_no,
+                'paid_amount' => $paidAmount,
+                'amount' => $paidAmount,
+                // A split down payment's unpaid part is still owed on top of the installments.
+                'balance' => (float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding,
+            ]);
+
+            return $this->send('down_payment',$this->hpPhone($agreement), $message, [
+                'invoice_no' => $agreement->invoice_no,
+                'customer_code' => $agreement->customer_code,
+                'customer_name' => $agreement->customer_name,
+                'BC' => $agreement->BC,
+            ], $user);
+        });
+    }
+
+    /**
+     * New sales invoice: "sale" when fully paid, "credit_sale" when a credit balance remains.
+     */
+    public function notifySalesInvoice(TInvoiceSum $invoice, User $user): string
+    {
+        return $this->guard(function () use ($invoice, $user) {
+            $settings = $this->settings();
+            $credit = round((float) $invoice->Credite, 2);
+            $template = $credit > 0.009 ? 'credit_sale' : 'sale';
+            if (!$settings['send_'.$template]) {
+                return 'disabled';
+            }
+
+            $phone = $invoice->Customer_Phone;
+            if (!NotifyLkClient::normalisePhone($phone) && $invoice->customer_code) {
+                $phone = Customer::query()
+                    ->where('Code', $invoice->customer_code)
+                    ->where('BC', $invoice->BC)
+                    ->value('phone');
+            }
+
+            $message = $this->render($settings['templates'][$template], [
+                'customer_name' => (string) $invoice->Customer_Name,
+                'invoice_no' => (string) $invoice->Invoice_no,
+                'amount' => (float) $invoice->Net_Amount,
+                'paid_amount' => (float) $invoice->paid_amount,
+                'balance' => $credit,
+            ]);
+
+            return $this->send($template, $phone, $message, [
+                'invoice_no' => $invoice->Invoice_no,
+                'customer_code' => $invoice->customer_code,
+                'customer_name' => $invoice->Customer_Name,
+                'BC' => $invoice->BC,
             ], $user);
         });
     }

@@ -6,15 +6,62 @@ use App\Models\SystemFeature;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Paid add-on features. Only the developer account can switch these on or off.
+ * Per-installation feature switches. Only the developer account can switch these on or off.
+ *
+ * - Paid add-ons (PREMIUM) stay visible to client users with a "premium" lock badge.
+ * - Optional modules are simply hidden until the developer enables them, so one codebase
+ *   can serve every client (e.g. Stylo keeps the original HP flow while others get the new one).
+ *
+ * Every flag defaults to OFF. Reads are one cached query (see all()), so checks are cheap.
  */
 class Features
 {
     public const SMS = 'sms';
+    public const WHOLESALE_PRICING = 'wholesale_pricing';
+    public const CUSTOM_HP_SCHEME = 'custom_hp_scheme';
+    public const SPLIT_DOWN_PAYMENT = 'split_down_payment';
+    public const OPTIONAL_GUARANTORS = 'optional_guarantors';
+    public const PAID_INTEREST_ON_PAY_AT_ONCE = 'paid_interest_on_pay_at_once';
+    public const CUSTOMERS_AS_GUARANTORS = 'customers_as_guarantors';
+    public const INSTALLMENT_RECEIPTS = 'installment_receipts';
+    public const INSTALLMENT_CORRECTIONS = 'installment_corrections';
+    public const HP_MONTHLY_INTEREST = 'hp_monthly_interest';
+    public const SELL_ABOVE_MAX_PRICE = 'sell_above_max_price';
+
+    /** Legacy combined switch for the four HP extra features above. */
+    public const HP_EXTRAS = 'hp_extras';
 
     public const ALL = [
         self::SMS => 'SMS Notifications',
+        self::WHOLESALE_PRICING => 'Wholesale Pricing',
+        self::CUSTOM_HP_SCHEME => 'Custom HP Scheme',
+        self::SPLIT_DOWN_PAYMENT => 'Split Down Payment',
+        self::OPTIONAL_GUARANTORS => 'Optional Guarantors',
+        self::PAID_INTEREST_ON_PAY_AT_ONCE => 'Paid Interest on Pay-at-Once',
+        self::CUSTOMERS_AS_GUARANTORS => 'Customers Available as Guarantors',
+        self::INSTALLMENT_RECEIPTS => 'Printable Installment Receipts',
+        self::INSTALLMENT_CORRECTIONS => 'Receipt Corrections',
+        self::HP_MONTHLY_INTEREST => 'Monthly HP Interest Rate',
+        self::SELL_ABOVE_MAX_PRICE => 'Sell Above Maximum Price',
     ];
+
+    public const DESCRIPTIONS = [
+        self::SMS => 'Text customers on payments, due-date reminders and arrears.',
+        self::WHOLESALE_PRICING => 'Wholesale and retail prices per item and batch, wholesale ranges on GRN, price-type toggle on sales and hire purchase, discount range hints.',
+        self::CUSTOM_HP_SCHEME => 'Enter custom scheme terms on a hire purchase agreement instead of only picking a saved scheme.',
+        self::SPLIT_DOWN_PAYMENT => 'Accept partial down payments on hire purchase agreements, leaving the balance to collect later.',
+        self::OPTIONAL_GUARANTORS => 'Allow creating hire purchase agreements without requiring a primary guarantor.',
+        self::PAID_INTEREST_ON_PAY_AT_ONCE => 'Show total interest and paid interest breakdown when paying off an agreement at once.',
+        self::CUSTOMERS_AS_GUARANTORS => 'Allow customers with a valid NIC to automatically be available and registered as guarantors.',
+        self::HP_EXTRAS => 'Split down payment, optional guarantors, paid interest on pay-at-once, and customers available as guarantors.',
+        self::INSTALLMENT_RECEIPTS => 'Printable installment receipts on payment collection and reprint from the agreement statement.',
+        self::INSTALLMENT_CORRECTIONS => 'Correct or cancel recorded installment receipts with reason and audit log (granted per role).',
+        self::HP_MONTHLY_INTEREST => 'ON: scheme rate is monthly (interest = principal x rate x installments). OFF: rate is a flat total (interest = principal x rate).',
+        self::SELL_ABOVE_MAX_PRICE => 'Allow sales invoices and hire purchase agreements to sell items at unit prices above their configured maximum price.',
+    ];
+
+    /** Paid add-ons: shown locked to client users. All other features are hidden while off. */
+    public const PREMIUM = [self::SMS];
 
     private const CACHE_KEY = 'system_features.enabled';
 
@@ -31,9 +78,28 @@ class Features
             ->map(fn ($enabled) => (bool) $enabled)
             ->all());
 
-        return collect(self::ALL)
+        $legacyHpExtras = (bool) ($stored[self::HP_EXTRAS] ?? false);
+
+        $result = collect(self::ALL)
             ->map(fn ($label, $key) => (bool) ($stored[$key] ?? false))
             ->all();
+
+        // If legacy hp_extras was switched on, all 4 sub-features are treated as on.
+        if ($legacyHpExtras) {
+            $result[self::SPLIT_DOWN_PAYMENT] = true;
+            $result[self::OPTIONAL_GUARANTORS] = true;
+            $result[self::PAID_INTEREST_ON_PAY_AT_ONCE] = true;
+            $result[self::CUSTOMERS_AS_GUARANTORS] = true;
+        }
+
+        // Expose hp_extras in the enabled map for any existing/legacy consumer.
+        $result[self::HP_EXTRAS] = $legacyHpExtras
+            || (! empty($result[self::SPLIT_DOWN_PAYMENT])
+                && ! empty($result[self::OPTIONAL_GUARANTORS])
+                && ! empty($result[self::PAID_INTEREST_ON_PAY_AT_ONCE])
+                && ! empty($result[self::CUSTOMERS_AS_GUARANTORS]));
+
+        return $result;
     }
 
     public static function settings(string $key): array

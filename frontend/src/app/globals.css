@@ -135,13 +135,25 @@ a {
 }
 
 /*
- * Printing: a zero page margin leaves the browser no room for its own header and
- * footer (date, title, URL, page number). The page spacing is restored by padding
- * the content, repeated on every printed page. Print pages can set --print-margin.
+ * Printing: hide the browser's own header and footer (date, title, URL, page number)
+ * on every printout. Two things are needed together, including when the paper chosen
+ * in the print window differs from the document's size:
+ *  - blank page margin boxes, which replace the browser's header and footer;
+ *  - a page margin that is tiny but NOT zero (with 0 Chrome ignores the boxes).
+ * Any other @page rule in the app must use the same 0.01mm margin, never 0.
+ * The page spacing is restored by padding the content, repeated on every printed
+ * page. Print pages can set --print-margin.
  */
 @media print {
   @page {
-    margin: 0;
+    margin: 0.01mm;
+
+    @top-left { content: " "; }
+    @top-center { content: " "; }
+    @top-right { content: " "; }
+    @bottom-left { content: " "; }
+    @bottom-center { content: " "; }
+    @bottom-right { content: " "; }
   }
 
   html,

@@ -227,9 +227,16 @@ class SchemaController extends BranchScopedCrudController
     /** Make sure the branch's built-in Custom scheme exists before listing. */
     public function index(Request $request): JsonResponse
     {
-        MSchema::ensureCustom($this->branchCode(), auth()->user()?->username);
+        if (MSchema::customEnabled()) {
+            MSchema::ensureCustom($this->branchCode(), auth()->user()?->username);
+        }
 
         return parent::index($request);
+    }
+
+    protected function query(): \Illuminate\Database\Eloquent\Builder
+    {
+        return parent::query()->availableForHp();
     }
 
     protected function beforeDelete(Model $model): ?JsonResponse

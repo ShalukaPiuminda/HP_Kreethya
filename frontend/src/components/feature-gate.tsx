@@ -4,11 +4,59 @@ import { LockKeyhole, Phone, Mail, Sparkles } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import type { FeatureKey } from '@/lib/auth-types';
 
-export const FEATURE_INFO: Record<FeatureKey, { label: string; description: string }> = {
+export const FEATURE_INFO: Record<FeatureKey, { label: string; description: string; premium?: boolean }> = {
   sms: {
     label: 'SMS Notifications',
     description:
       'Automatically text customers when they pay an installment or invoice, remind them before the due date, and alert them about arrears.',
+    premium: true,
+  },
+  wholesale_pricing: {
+    label: 'Wholesale Pricing',
+    description:
+      'Wholesale and retail prices per item and batch, wholesale ranges on GRN, a price-type toggle on sales and hire purchase, and discount range hints.',
+  },
+  custom_hp_scheme: {
+    label: 'Custom HP Scheme',
+    description: 'Enter custom scheme terms (installments, rate, charges) on a hire purchase agreement instead of only picking a saved scheme.',
+  },
+  split_down_payment: {
+    label: 'Split Down Payment',
+    description: 'Accept partial down payments on hire purchase agreements, leaving the balance to collect later.',
+  },
+  optional_guarantors: {
+    label: 'Optional Guarantors',
+    description: 'Allow creating hire purchase agreements without requiring a primary guarantor.',
+  },
+  paid_interest_on_pay_at_once: {
+    label: 'Paid Interest on Pay-at-Once',
+    description: 'Show total interest and paid interest breakdown when paying off an agreement at once.',
+  },
+  customers_as_guarantors: {
+    label: 'Customers Available as Guarantors',
+    description: 'Allow customers with a valid NIC to automatically be available and registered as guarantors.',
+  },
+  installment_receipts: {
+    label: 'Printable Installment Receipts',
+    description: 'Printable installment receipts on payment collection and reprint from the agreement statement.',
+  },
+  installment_corrections: {
+    label: 'Receipt Corrections',
+    description: 'Correct or cancel recorded installment receipts with reason and audit log (granted per role).',
+  },
+  hp_monthly_interest: {
+    label: 'Monthly HP Interest Rate',
+    description:
+      'ON: a scheme rate is monthly (interest = principal × rate × installments). OFF: the rate is a flat total (interest = principal × rate).',
+  },
+  sell_above_max_price: {
+    label: 'Sell Above Maximum Price',
+    description:
+      'Allow sales invoices and hire purchase agreements to sell items at unit prices above their configured maximum price.',
+  },
+  hp_extras: {
+    label: 'Hire Purchase Extras',
+    description: 'Split down payment, optional guarantors, paid interest on pay-at-once, and customers available as guarantors.',
   },
 };
 
@@ -62,6 +110,14 @@ export function FeatureGate({ feature, children }: { feature: FeatureKey; childr
   const { featureEnabled } = useAuth();
 
   if (!featureEnabled(feature)) {
+    if (!FEATURE_INFO[feature]?.premium) {
+      return (
+        <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          <LockKeyhole className="mx-auto mb-3 h-7 w-7 text-slate-300" />
+          {FEATURE_INFO[feature]?.label ?? 'This feature'} is not enabled for this system.
+        </div>
+      );
+    }
     return <FeatureLockedPanel feature={feature} />;
   }
 

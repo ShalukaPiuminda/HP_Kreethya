@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use App\Support\Features;
 use Tests\TestCase;
 
 class CustomerGuarantorToggleTest extends TestCase
@@ -17,6 +18,7 @@ class CustomerGuarantorToggleTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->enableFeatures(Features::CUSTOMERS_AS_GUARANTORS);
         $role = Role::create(['name' => Role::SUPER_ADMIN, 'description' => 'Test admin']);
         Sanctum::actingAs(User::create([
             'username' => 'guarantor-admin', 'email' => 'guarantor@example.com',

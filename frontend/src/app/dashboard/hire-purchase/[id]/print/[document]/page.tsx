@@ -9,6 +9,9 @@ import { type HpAgreement, money, shortDate } from '@/lib/hp';
 import { lineWarranties, warrantySummary } from '@/lib/warranty';
 import { usePrintTracker, type TrackedDocumentType } from '@/lib/print-tracker';
 import { ReprintBadge } from '@/components/reprint-badge';
+import { printPageCss, usePrintSize } from '@/lib/print-settings';
+import { CustomPrint, usePrintDesign } from '@/components/print-design/custom-print';
+import { hpData } from '@/lib/print-design/data';
 
 /** Receipts and invoices are print-tracked; the agreement is not. */
 const TRACKED_DOCUMENTS: Record<string, TrackedDocumentType> = {
@@ -41,7 +44,13 @@ export default function HpPrintPage() {
   const params = useParams<{ id: string; document: string }>();
   const [agreement, setAgreement] = useState<HpAgreement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Paper sizes are set per installation (Developer > Print Settings).
+  const documentPaper = usePrintSize('hp_document');
+  const receiptPaper = usePrintSize('hp_downpayment_receipt');
   const printTracker = usePrintTracker(TRACKED_DOCUMENTS[params.document] ?? null, params.id);
+  const design = usePrintDesign(
+    params.document === 'downpayment' ? 'hp_downpayment_receipt' : params.document === 'invoice' ? 'hp_invoice' : 'hp_agreement'
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(async () => {
@@ -65,11 +74,10 @@ export default function HpPrintPage() {
   const downPaymentReceived = Math.max(0, Number(agreement.down_payment || 0) - downPaymentDue);
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-4xl print:max-w-none">
       <style>{`
         @media print {
-          @page { size: ${isReceipt ? '210mm 148.5mm' : 'A4 portrait'}; margin: 0; }
-          :root { --print-margin: ${isReceipt ? '8mm' : '10mm'}; }
+          ${printPageCss(isReceipt ? receiptPaper : documentPaper)}
         }
       `}</style>
       <div className="mb-5 flex items-center justify-between print:hidden">
@@ -77,7 +85,8 @@ export default function HpPrintPage() {
         <button onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white"><Printer className="h-4 w-4" /> Print / Save PDF</button>
       </div>
 
-      <article className="min-h-[1050px] bg-white p-10 text-slate-950 shadow-sm ring-1 ring-slate-200 print:min-h-0 print:p-0 print:shadow-none print:ring-0">
+      <CustomPrint state={design} printCount={printTracker.printCount} documents={() => [hpData(agreement)]}>
+      <article className="paper min-h-[1050px] bg-white p-10 text-slate-950 shadow-sm ring-1 ring-slate-200 print:min-h-0 print:p-0 print:shadow-none print:ring-0">
         <header className="flex items-start justify-between border-b-2 border-slate-900 pb-6">
           <div>
             <div className="text-2xl font-black tracking-tight">HP-KREETHYA</div>
@@ -134,6 +143,7 @@ export default function HpPrintPage() {
 
         <footer className="mt-12 border-t border-slate-300 pt-4 text-center text-[10px] text-slate-500">System generated on {new Date().toLocaleString('en-LK')} · {agreement.agreement_no}</footer>
       </article>
+      </CustomPrint>
     </div>
   );
 }

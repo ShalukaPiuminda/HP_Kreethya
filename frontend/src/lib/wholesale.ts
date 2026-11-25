@@ -125,7 +125,7 @@ export function discountRange(
 }
 
 /** First rule the line breaks for its selected tier, or null. */
-export function tierIssue(item: StockItem, type: PriceType, qty: number, unitPrice: number, batch?: StockBatch): string | null {
+export function tierIssue(item: StockItem, type: PriceType, qty: number, unitPrice: number, batch?: StockBatch, allowAboveMax = false): string | null {
   if (!item.wholesale_enabled) return null;
 
   const label = PRICE_TYPE_LABELS[effectivePriceType(item, type)].toLowerCase();
@@ -134,6 +134,6 @@ export function tierIssue(item: StockItem, type: PriceType, qty: number, unitPri
   if (range.minQty !== null && qty < range.minQty) return `Minimum ${label} quantity is ${range.minQty}.`;
   if (range.maxQty !== null && qty > range.maxQty) return `Maximum ${label} quantity is ${range.maxQty}.`;
   if (range.minPrice !== null && unitPrice < range.minPrice) return `Minimum ${label} price is ${range.minPrice.toFixed(2)}.`;
-  if (range.maxPrice !== null && unitPrice > range.maxPrice) return `Maximum ${label} price is ${range.maxPrice.toFixed(2)}.`;
+  if (!allowAboveMax && range.maxPrice !== null && unitPrice > range.maxPrice) return `Maximum ${label} price is ${range.maxPrice.toFixed(2)}.`;
   return null;
 }

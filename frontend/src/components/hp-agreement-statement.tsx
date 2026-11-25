@@ -5,6 +5,7 @@ import { CalendarClock, CircleDollarSign, FileText, HandCoins, LoaderCircle, Mes
 import { ReceiptCorrectionsSection } from '@/components/installment-receipt-corrections';
 import { OperationMetric, OperationModal, OperationNotice, StatusPill } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import { type HpAgreementStatement, type HpInstallment, money, openInstallmentReceipt, paymentReceiptNo, shortDate, today } from '@/lib/hp';
 
 /** What the cashier is about to collect, used to pre-fill the payment form. */
@@ -51,6 +52,10 @@ export function AgreementStatementModal({
   const [smsState, setSmsState] = useState<{ sending: boolean; message?: string }>({ sending: false });
   const [localKey, setLocalKey] = useState(0);
   const [correctionNotice, setCorrectionNotice] = useState<string | null>(null);
+  // Receipt printing and receipt corrections are separate developer-switched features.
+  const { featureEnabled } = useAuth();
+  const receipts = featureEnabled('installment_receipts');
+  const corrections = featureEnabled('installment_corrections');
 
   useEffect(() => {
     let active = true;
@@ -149,7 +154,7 @@ export function AgreementStatementModal({
             <section>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold text-slate-900">Installments &amp; payments</h3>
-                <span className="text-xs text-slate-500">Payments are listed under the installment they paid. Use Print to reprint a receipt.</span>
+                <span className="text-xs text-slate-500">Payments are listed under the installment they paid.{receipts ? ' Use Print to reprint a receipt.' : ''}</span>
               </div>
               <div className="content-scrollbar max-h-[60vh] overflow-auto rounded-xl border border-slate-200">
                 <table className="w-full text-sm">
@@ -165,7 +170,7 @@ export function AgreementStatementModal({
                       <th className="px-4 py-3 text-right">Est. penalty</th>
                       <th className="px-4 py-3 text-right">Balance</th>
                       <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-center">Receipt</th>
+                      {receipts && <th className="px-4 py-3 text-center">Receipt</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -200,6 +205,7 @@ export function AgreementStatementModal({
                           <td className={`px-4 py-3 text-right ${penalty > 0 ? 'font-semibold text-rose-700' : 'text-slate-400'}`}>{penalty > 0 ? money(penalty) : '—'}</td>
                           <td className="px-4 py-3 text-right font-semibold">{money(row.balance_amount)}</td>
                           <td className="px-4 py-3"><ScheduleStatus row={row} /></td>
+                          {receipts && (
                           <td className="px-4 py-2.5">
                             {rowPayments.length === 0 ? (
                               <div className="text-center text-slate-400">—</div>
@@ -217,6 +223,7 @@ export function AgreementStatementModal({
                               </div>
                             )}
                           </td>
+                          )}
                         </tr>
                     );
                   })}
@@ -238,6 +245,7 @@ export function AgreementStatementModal({
             </section>
 
             {correctionNotice && <OperationNotice type="success">{correctionNotice}</OperationNotice>}
+            {corrections && (
             <ReceiptCorrectionsSection
               instalments={agreement.instalments}
               agreementOpen={agreement.status === 'active' || agreement.status === 'completed'}
@@ -247,6 +255,7 @@ export function AgreementStatementModal({
                 onChanged?.();
               }}
             />
+            )}
 
             <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">
               {smsState.message && <span className="mr-auto text-sm text-slate-500">{smsState.message}</span>}

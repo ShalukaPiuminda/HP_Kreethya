@@ -28,6 +28,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use App\Support\Features;
 use App\Support\Nic;
 
 class HPService
@@ -46,6 +47,7 @@ class HPService
             ->with('documentChargeRanges')
             ->where('SchemaType', $data['schema_type'])
             ->where('BC', $branchCode)
+            ->availableForHp()
             ->firstOrFail()
             // Custom scheme: the agreement's own terms from the HP form.
             ->withOverrides($data['scheme'] ?? null);
@@ -63,8 +65,10 @@ class HPService
 
         $principal = round($netAmount - $downPayment, 2);
         $installmentCount = max(1, (int) $schema->NoOfInstallment);
-        // InstallmentRate is a monthly rate: one month's interest times the number of installments.
-        $interestAmount = round($principal * (float) $schema->InstallmentRate * $installmentCount / 100, 2);
+        // Monthly-rate installations: one month's interest times the number of installments.
+        // Otherwise (feature off) InstallmentRate is a flat rate on the principal for the whole agreement.
+        $interestMonths = Features::enabled(Features::HP_MONTHLY_INTEREST) ? $installmentCount : 1;
+        $interestAmount = round($principal * (float) $schema->InstallmentRate * $interestMonths / 100, 2);
 
         $docChargeType = $schema->DocumentChargeType ?? 'percentage';
         $appliedRate = 0.0;
@@ -197,7 +201,9 @@ class HPService
             }
             // The customer may pay only part of the agreed down payment today;
             // the rest stays on the agreement as down_payment_outstanding.
-            $downPaymentReceived = isset($data['down_payment_received']) && $data['down_payment_received'] !== ''
+            // Split down payment is part of the "split down payment" feature; otherwise it is paid in full.
+            $downPaymentReceived = Features::enabled(Features::SPLIT_DOWN_PAYMENT)
+                && isset($data['down_payment_received']) && $data['down_payment_received'] !== ''
                 ? round(min(max((float) $data['down_payment_received'], 0), $downPayment), 2)
                 : $downPayment;
             $downPaymentOutstanding = round($downPayment - $downPaymentReceived, 2);
@@ -459,6 +465,7 @@ class HPService
             $schema = MSchema::query()
                 ->where('SchemaType', $data['schema_type'])
                 ->where('BC', $user->BC)
+                ->availableForHp()
                 ->firstOrFail();
             $items = Item::query()
                 ->where('BC', $user->BC)
@@ -1853,12 +1860,14 @@ class HPService
 
     public function options(User $user): array
     {
-        MSchema::ensureCustom($user->BC, $user->username);
+        if (MSchema::customEnabled()) {
+            MSchema::ensureCustom($user->BC, $user->username);
+        }
 
         return [
             'customers' => Customer::query()->where('BC', $user->BC)->orderBy('name')->get(),
             'guarantors' => MGuarantor::query()->where('BC', $user->BC)->orderBy('name')->get(),
-            'schemas' => MSchema::query()->with('documentChargeRanges')->where('BC', $user->BC)->orderBy('SchemaType')->get(),
+            'schemas' => MSchema::query()->with('documentChargeRanges')->where('BC', $user->BC)->availableForHp()->orderBy('SchemaType')->get(),
             'stores' => Store::query()->where('BC', $user->BC)->orderBy('name')->get(),
             'items' => $this->stockService->getInventorySnapshot($user->BC),
             'bank_accounts' => BankDetail::query()->where('BC', $user->BC)->orderBy('bank_name')->get(),
@@ -1944,9 +1953,11 @@ class HPService
                 }
 
                 if ($item->max_sales_price !== null && $unitPrice > (float) $item->max_sales_price) {
-                    throw ValidationException::withMessages([
-                        "items.{$index}.unit_price" => "Maximum sales price for {$item->item_description} is {$item->max_sales_price}.",
-                    ]);
+                    if (! Features::enabled(Features::SELL_ABOVE_MAX_PRICE)) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.unit_price" => "Maximum sales price for {$item->item_description} is {$item->max_sales_price}.",
+                        ]);
+                    }
                 }
             }
 

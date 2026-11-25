@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Barcode, Boxes, Plus, ShieldCheck, Tags, type LucideIcon } from 'lucide-react';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import { normalizeBarcode } from '@/lib/barcode';
 import {
   OperationActions,
@@ -486,6 +487,8 @@ export function ItemFormModal({
   const [form, setForm] = useState<ItemFormState>(() =>
     item ? itemToForm(item) : { ...DEFAULT_FORM, ...initialValues }
   );
+  // Wholesale pricing is switched on per installation by the developer.
+  const wholesaleFeature = useAuth().featureEnabled('wholesale_pricing');
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [makes, setMakes] = useState<Make[]>([]);
@@ -1066,6 +1069,7 @@ export function ItemFormModal({
               )}
             </section>
 
+            {wholesaleFeature && (
             <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-3">
@@ -1145,6 +1149,7 @@ export function ItemFormModal({
                 </div>
               )}
             </section>
+            )}
 
             {!form.wholesale_enabled && (
             <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4">

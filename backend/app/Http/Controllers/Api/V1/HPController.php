@@ -7,6 +7,7 @@ use App\Models\TInstalment;
 use App\Services\HPDashboardService;
 use App\Services\HPService;
 use App\Services\Sms\SmsService;
+use App\Support\Features;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -75,7 +76,7 @@ class HPController extends BaseController
             $this->validateAgreement($request),
             $request->user()
         );
-        $sms = $this->sms->notifyHpPayment($agreement, (float) $agreement->paid_amount, $request->user());
+        $sms = $this->sms->notifyDownPayment($agreement, (float) $agreement->paid_amount, $request->user());
 
         return $this->successResponse($agreement, 'Hire purchase agreement created.'.SmsService::statusLabel($sms), 201);
     }
@@ -634,7 +635,8 @@ class HPController extends BaseController
             'invoice_date' => ['required', 'date'],
             'reference_no' => ['nullable', 'string', 'max:50'],
             'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')->where('BC', $branchCode)],
-            'guarantor_1_code' => ['nullable', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
+            // Guarantors are optional only with the "optional guarantors" feature.
+            'guarantor_1_code' => [Features::enabled(Features::OPTIONAL_GUARANTORS) ? 'nullable' : 'required', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
             'guarantor_2_code' => ['nullable', 'string', 'different:guarantor_1_code', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
             'schema_type' => ['required', 'string', Rule::exists('m_schemas', 'SchemaType')->where('BC', $branchCode)],
             'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('BC', $branchCode)],

@@ -30,7 +30,9 @@ function changingLockedNic(editing: CustomerRecord | null, nic: unknown) {
 }
 
 export default function CustomersPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, featureEnabled } = useAuth();
+  // "Customers available as guarantors" developer switch.
+  const customersAsGuarantors = featureEnabled('customers_as_guarantors');
   const canEditLockedNic = hasPermission('customer-nic', 'can_update');
   const nicHooks = nicFormHooks<CustomerRecord>({ updatesLinkedRecords: true, optional: true });
 
@@ -50,8 +52,10 @@ export default function CustomersPage() {
         const prepared: Record<string, unknown> = nicHooks.preparePayload(payload);
         // The "Also a guarantor" toggle is hidden for now: every new customer
         // with a NIC is added to Guarantors automatically (a guarantor needs a NIC).
-        if (!editing && normalizeNic(String(prepared.NIC ?? '')) !== '') {
+        if (customersAsGuarantors && !editing && normalizeNic(String(prepared.NIC ?? '')) !== '') {
           prepared.is_guarantor = true;
+        } else if (!customersAsGuarantors) {
+          delete prepared.is_guarantor;
         }
         return prepared;
       }}
