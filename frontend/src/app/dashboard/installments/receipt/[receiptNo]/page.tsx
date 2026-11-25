@@ -10,6 +10,8 @@ import { usePrintTracker } from '@/lib/print-tracker';
 import { ReprintBadge } from '@/components/reprint-badge';
 import { FeatureGate } from '@/components/feature-gate';
 import { printPageCss, sheetVars, usePrintSize } from '@/lib/print-settings';
+import { CustomPrint, usePrintDesign } from '@/components/print-design/custom-print';
+import { installmentReceiptData } from '@/lib/print-design/data';
 
 type ReceiptLine = {
   payment_no: string;
@@ -79,6 +81,7 @@ function InstallmentReceiptView() {
   const printTracker = usePrintTracker('hp-installment-receipt', receiptNo);
   // Paper size is set per installation (Developer > Print Settings).
   const paper = usePrintSize('installment_receipt');
+  const design = usePrintDesign('installment_receipt');
 
   useEffect(() => {
     const timer = window.setTimeout(async () => {
@@ -94,13 +97,13 @@ function InstallmentReceiptView() {
 
   useEffect(() => {
     // A cancelled receipt is opened to look at, not to hand out: no automatic print.
-    if (!receipt || !printTracker.ready || hasPrinted.current || receipt.status === 'cancelled') return;
+    if (!receipt || !printTracker.ready || !design.canPrint || hasPrinted.current || receipt.status === 'cancelled') return;
     const timer = window.setTimeout(() => {
       window.print();
       hasPrinted.current = true;
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [receipt, printTracker.ready]);
+  }, [receipt, printTracker.ready, design.canPrint]);
 
   if (error) return <div className="rounded-xl bg-rose-50 p-5 text-rose-700">{error}</div>;
   if (!receipt) return <div className="p-12 text-center text-slate-400">Preparing receipt...</div>;
@@ -142,6 +145,7 @@ function InstallmentReceiptView() {
         </div>
       )}
 
+      <CustomPrint state={design} printCount={printTracker.printCount} documents={() => [installmentReceiptData(receipt)]}>
       <article style={sheetVars(paper)} className="receipt-sheet w-[var(--sheet-w)] bg-white p-[var(--sheet-pad)] leading-snug shadow-sm ring-1 ring-slate-200 print:w-full print:p-0 print:shadow-none print:ring-0">
         <header className="flex items-start justify-between gap-3 border-b border-black pb-2">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -248,6 +252,7 @@ function InstallmentReceiptView() {
           Thank you for your payment · System generated on {new Date().toLocaleString('en-LK')}
         </footer>
       </article>
+      </CustomPrint>
     </div>
   );
 }

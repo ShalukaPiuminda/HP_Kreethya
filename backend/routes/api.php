@@ -30,6 +30,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/user', [App\Http\Controllers\Api\V1\Auth\AuthController::class, 'user']);
     Route::get('/v1/features', [App\Http\Controllers\Api\V1\DeveloperController::class, 'enabledFeatures']);
     Route::get('/v1/print-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'printSettings']);
+    Route::get('/v1/print-designs/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'active']);
 
     // Help desk: support requests forwarded to the vendor's Task Manager
     Route::get('/v1/help-desk/meta', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'meta'])
@@ -48,6 +49,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/v1/developer/features/sms/client-setup', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateSmsClientSetup']);
         Route::put('/v1/developer/features/{key}', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateFeature']);
         Route::put('/v1/developer/print-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updatePrintSettings']);
+        Route::get('/v1/developer/print-designs', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'index']);
+        Route::get('/v1/developer/print-designs/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'show']);
+        Route::put('/v1/developer/print-designs/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'update']);
+        Route::delete('/v1/developer/print-designs/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'destroy']);
         Route::get('/v1/developer/sms-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'smsSettings']);
         Route::put('/v1/developer/sms-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateSmsSettings']);
         Route::post('/v1/developer/sms-test', [App\Http\Controllers\Api\V1\DeveloperController::class, 'testSms']);

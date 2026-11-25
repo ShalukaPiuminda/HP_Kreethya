@@ -10,6 +10,8 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { type LetterStage, type RenderedLetter, STAGE_LABELS } from '@/lib/reminder-letters';
 import { printPageCss, usePrintSize } from '@/lib/print-settings';
+import { CustomPrint, usePrintDesign } from '@/components/print-design/custom-print';
+import { reminderLetterData } from '@/lib/print-design/data';
 
 type RenderResponse = {
   letters: RenderedLetter[];
@@ -35,6 +37,7 @@ function ReminderLetterPrint() {
   const [data, setData] = useState<RenderResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const paper = usePrintSize('reminder_letter');
+  const design = usePrintDesign('reminder_letter');
   const [printed, setPrinted] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recorded, setRecorded] = useState<string | null>(null);
@@ -86,7 +89,7 @@ function ReminderLetterPrint() {
   const branch = data.branch;
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-4xl print:max-w-none">
       <style>{`
         @media print {
           ${printPageCss(paper)}
@@ -100,7 +103,7 @@ function ReminderLetterPrint() {
           <Link href="/dashboard/reminder-letters" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600"><ArrowLeft className="h-4 w-4" /> Reminder letters</Link>
           <div className="flex items-center gap-3">
             <span className="text-sm text-slate-500">{STAGE_LABELS[stage]} · {data.letters.length} page{data.letters.length === 1 ? '' : 's'}</span>
-            <button onClick={print} disabled={data.letters.length === 0} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white disabled:bg-slate-300"><Printer className="h-4 w-4" /> Print / Save PDF</button>
+            <button onClick={print} disabled={data.letters.length === 0 || design.status === 'loading'} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white disabled:bg-slate-300"><Printer className="h-4 w-4" /> Print / Save PDF</button>
           </div>
         </div>
         {error && <OperationNotice type="error">{error}</OperationNotice>}
@@ -125,6 +128,7 @@ function ReminderLetterPrint() {
         )}
       </div>
 
+      <CustomPrint state={design} documents={() => data.letters.map(reminderLetterData)}>
       <div className="space-y-6 print:space-y-0">
         {data.letters.map((letter, index) => (
           <article key={`${letter.invoice_no}-${letter.recipient_type}-${letter.recipient_code}-${index}`} className="paper letter-page min-h-[1050px] bg-white p-12 text-slate-950 shadow-sm ring-1 ring-slate-200 print:min-h-0 print:p-0 print:shadow-none print:ring-0">
@@ -146,6 +150,7 @@ function ReminderLetterPrint() {
           </article>
         ))}
       </div>
+      </CustomPrint>
     </div>
   );
 }

@@ -70,12 +70,12 @@ export function isLandscape(size: PrintSize): boolean {
 }
 
 /**
- * CSS for inside `@media print { ... }`: the page size, a zero page margin (no browser
- * header/footer) and the margins applied as padding on .print-sheet (see globals.css).
+ * CSS for inside `@media print { ... }`: the page size and the margins applied as padding
+ * on .print-sheet. The 0.01mm page margin keeps the browser header/footer off (see globals.css).
  */
 export function printPageCss(size: PrintSize): string {
   const paper = size.height_mm > 0 ? `${size.width_mm}mm ${size.height_mm}mm` : `${size.width_mm}mm auto`;
-  return `@page { size: ${paper}; margin: 0; }
+  return `@page { size: ${paper}; margin: 0.01mm; }
           :root { --print-margin: ${size.margin_y_mm}mm ${size.margin_x_mm}mm; }`;
 }
 

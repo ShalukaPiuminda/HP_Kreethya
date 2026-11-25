@@ -1,9 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { LoaderCircle, Printer, RotateCcw, Save } from 'lucide-react';
+import { LayoutTemplate, LoaderCircle, Printer, RotateCcw, Save } from 'lucide-react';
 import { OperationNotice } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { DOCUMENTS } from '@/lib/print-design/catalog';
 import {
   DEFAULT_PRINT_SIZES,
   PAPER_PRESETS,
@@ -64,6 +66,15 @@ export function PrintSettingsCard() {
   useEffect(() => {
     void fetchPrintSettings(true).then(apply);
   }, [apply]);
+
+  // Documents that print with a Print Designer layout take their size from the design.
+  const [designed, setDesigned] = useState<string[]>([]);
+  useEffect(() => {
+    api
+      .get<{ document_key: string; active: boolean }[]>('/v1/developer/print-designs')
+      .then((res) => setDesigned((res.data ?? []).filter((row) => row.active).map((row) => row.document_key)))
+      .catch(() => setDesigned([]));
+  }, []);
 
   if (!draft || !saved) {
     return (
@@ -127,7 +138,11 @@ export function PrintSettingsCard() {
           <p className="mt-1 text-sm text-slate-500">
             Paper size for each printed document on this system. Pick a preset or type the size of this client&apos;s
             printer paper / continuous form in millimetres. Height 0 = receipt roll (length follows the content).
+            These sizes apply to the standard layouts and are the starting size for new designs.
           </p>
+          <Link href="/dashboard/developer/print-designer" className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 hover:text-indigo-800">
+            <LayoutTemplate className="h-4 w-4" /> Open Print Designer to move blocks around, with a live preview
+          </Link>
         </div>
         <button
           type="button"
@@ -169,8 +184,18 @@ export function PrintSettingsCard() {
                       {p.label}
                     </option>
                   ))}
-                  <option value="custom">Custom size</option>
+                  <option value="custom" disabled>
+                    Custom size (type width and height)
+                  </option>
                 </select>
+                {DOCUMENTS.filter((item) => item.paperKey === doc.key && designed.includes(item.key)).map((item) => (
+                  <p key={item.key} className="mt-1.5 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                    {item.label} prints with your design, so this size does not apply to it.{' '}
+                    <Link href={`/dashboard/developer/print-designer?document=${item.key}`} className="font-bold underline">
+                      Change its size in the designer
+                    </Link>
+                  </p>
+                ))}
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {FIELDS.map((field) => (

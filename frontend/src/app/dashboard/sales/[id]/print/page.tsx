@@ -11,6 +11,8 @@ import type { SalesInvoice } from '@/lib/sales';
 import { usePrintTracker } from '@/lib/print-tracker';
 import { ReprintBadge } from '@/components/reprint-badge';
 import { isLandscape, printPageCss, sheetVars, usePrintSize } from '@/lib/print-settings';
+import { CustomPrint, usePrintDesign } from '@/components/print-design/custom-print';
+import { salesData } from '@/lib/print-design/data';
 
 interface CompanyProfile {
   id: number;
@@ -48,6 +50,7 @@ export default function SalesInvoicePrintPage() {
   const paper = usePrintSize('sales_invoice');
   // Landscape continuous forms (e.g. 245 x 140 mm) use the compact, height-saving layout.
   const compact = isLandscape(paper);
+  const design = usePrintDesign('sales_invoice');
 
   useEffect(() => {
     const timer = window.setTimeout(async () => {
@@ -65,7 +68,7 @@ export default function SalesInvoicePrintPage() {
   }, [params.id]);
 
   useEffect(() => {
-    if (!payload || !printTracker.ready || hasPrinted.current) return;
+    if (!payload || !printTracker.ready || !design.canPrint || hasPrinted.current) return;
 
     const timer = window.setTimeout(() => {
       window.print();
@@ -73,7 +76,7 @@ export default function SalesInvoicePrintPage() {
     }, 350);
 
     return () => window.clearTimeout(timer);
-  }, [payload, printTracker.ready]);
+  }, [payload, printTracker.ready, design.canPrint]);
 
   const summary = useMemo(() => {
     const invoice = payload?.invoice;
@@ -145,6 +148,7 @@ export default function SalesInvoicePrintPage() {
         </div>
       </div>
 
+      <CustomPrint state={design} printCount={printTracker.printCount} documents={() => [salesData(invoice)]}>
       {/* Invoice sheet sized from Print Settings. Compact (landscape continuous form): signatures are the last
           thing printed (no footer) so a normal invoice fits on one form; long item lists flow onto the next
           form and the totals + signatures block (.invoice-closing) always stays together on one page. */}
@@ -282,6 +286,7 @@ export default function SalesInvoicePrintPage() {
         )}
         </div>
       </article>
+      </CustomPrint>
     </div>
   );
 }

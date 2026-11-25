@@ -7,12 +7,15 @@ import { useParams } from 'next/navigation';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { type HpAgreement, shortDate } from '@/lib/hp';
 import { printPageCss, usePrintSize } from '@/lib/print-settings';
+import { CustomPrint, usePrintDesign } from '@/components/print-design/custom-print';
+import { hpData } from '@/lib/print-design/data';
 
 export default function HpDeliveryOrderPage() {
   const params = useParams<{ id: string }>();
   const [agreement, setAgreement] = useState<HpAgreement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const paper = usePrintSize('hp_delivery_order');
+  const design = usePrintDesign('hp_delivery_order');
   const hasPrinted = useRef(false);
 
   useEffect(() => {
@@ -28,13 +31,13 @@ export default function HpDeliveryOrderPage() {
   }, [params.id]);
 
   useEffect(() => {
-    if (!agreement || hasPrinted.current) return;
+    if (!agreement || !design.canPrint || hasPrinted.current) return;
     const timer = window.setTimeout(() => {
       window.print();
       hasPrinted.current = true;
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [agreement]);
+  }, [agreement, design.canPrint]);
 
   if (error) return <div className="rounded-xl bg-rose-50 p-5 text-rose-700">{error}</div>;
   if (!agreement) return <div className="p-12 text-center text-slate-400">Preparing delivery order...</div>;
@@ -42,13 +45,14 @@ export default function HpDeliveryOrderPage() {
   const totalQty = agreement.details.reduce((sum, detail) => sum + Number(detail.qty || 0), 0);
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-4xl print:max-w-none">
       <style>{`@media print { ${printPageCss(paper)} }`}</style>
       <div className="mb-5 flex items-center justify-between print:hidden">
         <Link href="/dashboard/hire-purchase" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600"><ArrowLeft className="h-4 w-4" /> Agreements</Link>
         <button onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white"><Printer className="h-4 w-4" /> Print / Save PDF</button>
       </div>
 
+      <CustomPrint state={design} documents={() => [hpData(agreement)]}>
       <article className="paper min-h-[1050px] bg-white p-10 text-slate-950 shadow-sm ring-1 ring-slate-200 print:min-h-0 print:p-0 print:shadow-none print:ring-0">
         <header className="flex items-start justify-between border-b-2 border-slate-900 pb-6">
           <div>
@@ -112,6 +116,7 @@ export default function HpDeliveryOrderPage() {
 
         <footer className="mt-12 border-t border-slate-300 pt-4 text-center text-[10px] text-slate-500">System generated on {new Date().toLocaleString('en-LK')} · {agreement.agreement_no}</footer>
       </article>
+      </CustomPrint>
     </div>
   );
 }

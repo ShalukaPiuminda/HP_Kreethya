@@ -222,7 +222,7 @@ export default function BarcodePrintingPage() {
     <div>
       <style>{`
         @media print {
-          @page { size: A4; margin: 0; }
+          @page { size: A4; margin: 0.01mm; }
           :root { --print-margin: 0; }
         }
       `}</style>
@@ -619,7 +619,8 @@ export default function BarcodePrintingPage() {
               className="paper mb-6 overflow-hidden bg-white shadow-sm ring-1 ring-slate-200 print:mb-0 print:shadow-none print:ring-0"
               style={{
                 width: '210mm',
-                height: '297mm',
+                // Just under A4 so the 0.01mm page margin cannot spill onto a blank page.
+                height: '296.8mm',
                 paddingTop: `${preset.marginTop}mm`,
                 paddingLeft: `${preset.marginLeft}mm`,
                 breakAfter: pageIndex < pages.length - 1 ? 'page' : 'auto',

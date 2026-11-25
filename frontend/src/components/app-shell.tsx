@@ -64,6 +64,7 @@ import {
   MessageSquareText,
   SlidersHorizontal,
   Target,
+  Printer,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
@@ -221,7 +222,8 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Developer',
     icon: KeyRound,
     items: [
-      { label: 'Feature Control', href: '/dashboard/developer', icon: KeyRound, developerOnly: true },
+      { label: 'Feature Control', href: '/dashboard/developer', icon: KeyRound, developerOnly: true, exact: true },
+      { label: 'Print Designer', href: '/dashboard/developer/print-designer', icon: Printer, developerOnly: true },
     ],
   },
 ];
