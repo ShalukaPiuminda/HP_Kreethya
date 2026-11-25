@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Item;
 use App\Models\ItemBatch;
+use App\Support\Features;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -80,9 +81,11 @@ class ItemPricingService
         }
 
         if ($maxPrice !== null && $unitPrice > (float) $maxPrice) {
-            throw ValidationException::withMessages([
-                "items.{$index}.unit_price" => "Maximum {$label} price for {$item->item_description} is {$maxPrice}.",
-            ]);
+            if (! Features::enabled(Features::SELL_ABOVE_MAX_PRICE)) {
+                throw ValidationException::withMessages([
+                    "items.{$index}.unit_price" => "Maximum {$label} price for {$item->item_description} is {$maxPrice}.",
+                ]);
+            }
         }
     }
 }

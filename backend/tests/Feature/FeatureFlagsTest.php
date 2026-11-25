@@ -105,26 +105,26 @@ class FeatureFlagsTest extends TestCase
             ->assertJsonPath('data.interest_amount', 12596.4);
     }
 
-    public function test_guarantor_is_required_unless_hp_extras_is_enabled(): void
+    public function test_guarantor_is_required_unless_optional_guarantors_is_enabled(): void
     {
         $this->postJson('/api/v1/hp', $this->agreementPayload(['guarantor_1_code' => null]))
             ->assertUnprocessable()
             ->assertJsonValidationErrors('guarantor_1_code');
 
-        $this->enableFeatures(Features::HP_EXTRAS);
+        $this->enableFeatures(Features::OPTIONAL_GUARANTORS);
 
         $this->postJson('/api/v1/hp', $this->agreementPayload(['guarantor_1_code' => null]))
             ->assertCreated();
     }
 
-    public function test_split_down_payment_is_ignored_unless_hp_extras_is_enabled(): void
+    public function test_split_down_payment_is_ignored_unless_split_down_payment_is_enabled(): void
     {
         $this->postJson('/api/v1/hp', $this->agreementPayload(['down_payment_received' => 5000]))
             ->assertCreated();
 
         $this->assertEqualsWithDelta(0, (float) THirePurchaseSum::query()->latest('id')->value('down_payment_outstanding'), 0.001);
 
-        $this->enableFeatures(Features::HP_EXTRAS);
+        $this->enableFeatures(Features::SPLIT_DOWN_PAYMENT);
 
         $this->postJson('/api/v1/hp', $this->agreementPayload(['down_payment_received' => 5000]))
             ->assertCreated();
@@ -147,7 +147,7 @@ class FeatureFlagsTest extends TestCase
         $this->getJson('/api/v1/schemas')->assertOk()->assertJsonFragment(['SchemaType' => $custom->SchemaType]);
     }
 
-    public function test_customer_guarantor_toggle_is_ignored_unless_hp_extras_is_enabled(): void
+    public function test_customer_guarantor_toggle_is_ignored_unless_customers_as_guarantors_is_enabled(): void
     {
         $this->putJson("/api/v1/customers/{$this->customer->id}", [
             'name' => $this->customer->name,
@@ -158,6 +158,33 @@ class FeatureFlagsTest extends TestCase
         ])->assertOk();
 
         $this->assertFalse(MGuarantor::query()->where('customer_code', $this->customer->Code)->exists());
+
+        $this->enableFeatures(Features::CUSTOMERS_AS_GUARANTORS);
+
+        $this->putJson("/api/v1/customers/{$this->customer->id}", [
+            'name' => $this->customer->name,
+            'NIC' => $this->customer->NIC,
+            'phone' => $this->customer->phone,
+            'address' => $this->customer->address,
+            'is_guarantor' => true,
+        ])->assertOk();
+
+        $this->assertTrue(MGuarantor::query()->where('customer_code', $this->customer->Code)->exists());
+    }
+
+    public function test_legacy_hp_extras_enables_all_subfeatures(): void
+    {
+        $this->assertFalse(Features::enabled(Features::SPLIT_DOWN_PAYMENT));
+        $this->assertFalse(Features::enabled(Features::OPTIONAL_GUARANTORS));
+        $this->assertFalse(Features::enabled(Features::PAID_INTEREST_ON_PAY_AT_ONCE));
+        $this->assertFalse(Features::enabled(Features::CUSTOMERS_AS_GUARANTORS));
+
+        $this->enableFeatures(Features::HP_EXTRAS);
+
+        $this->assertTrue(Features::enabled(Features::SPLIT_DOWN_PAYMENT));
+        $this->assertTrue(Features::enabled(Features::OPTIONAL_GUARANTORS));
+        $this->assertTrue(Features::enabled(Features::PAID_INTEREST_ON_PAY_AT_ONCE));
+        $this->assertTrue(Features::enabled(Features::CUSTOMERS_AS_GUARANTORS));
     }
 
     public function test_installment_receipt_routes_are_locked_unless_enabled(): void
@@ -169,7 +196,8 @@ class FeatureFlagsTest extends TestCase
 
         $this->postJson('/api/v1/hp/installment-receipts/RCPT-1/cancel', ['reason' => 'x'])
             ->assertForbidden()
-            ->assertJsonPath('feature_locked', true);
+            ->assertJsonPath('feature_locked', true)
+            ->assertJsonPath('feature', Features::INSTALLMENT_CORRECTIONS);
     }
 
     public function test_wholesale_items_price_as_retail_unless_enabled(): void
@@ -199,9 +227,91 @@ class FeatureFlagsTest extends TestCase
         $this->assertEqualsWithDelta(50000, (float) $fresh->standard_wholesale_price, 0.001);
     }
 
+    public function test_selling_above_max_price_is_blocked_unless_feature_is_enabled(): void
+    {
+        $this->item->forceFill([
+            'sales_criteria_enabled' => true,
+            'max_sales_price' => 55000,
+        ])->save();
+
+        // 1. In Sales invoice: unit_price 60000 > 55000 fails when feature is off
+        $salePayload = [
+            'invoice_date' => '2026-01-01',
+            'customer_code' => $this->customer->Code,
+            'store_id' => $this->store->id,
+            'payment_method' => 'cash',
+            'cash_payment' => 60000,
+            'items' => [
+                ['item_code' => $this->item->item_code, 'qty' => 1, 'unit_price' => 60000],
+            ],
+        ];
+
+        $this->postJson('/api/v1/sales-invoices', $salePayload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items.0.unit_price');
+
+        // 2. In HP agreement: unit_price 60000 > 55000 fails when feature is off
+        $hpPayload = $this->agreementPayload([
+            'items' => [
+                ['item_code' => $this->item->item_code, 'qty' => 1, 'unit_price' => 60000],
+            ],
+        ]);
+
+        $this->postJson('/api/v1/hp', $hpPayload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items.0.unit_price');
+
+        // 3. Enable SELL_ABOVE_MAX_PRICE
+        $this->enableFeatures(Features::SELL_ABOVE_MAX_PRICE, Features::OPTIONAL_GUARANTORS);
+
+        // Add more stock so both transactions can succeed
+        app(\App\Services\StockService::class)->receiveStock('OPEN-FF-2', 'OPENING', $this->item->item_code, null, $this->store->id, 5, 40000, 54990, 'HQ', 'admin');
+
+        $this->postJson('/api/v1/sales-invoices', $salePayload)
+            ->assertCreated();
+
+        $this->postJson('/api/v1/hp', $hpPayload)
+            ->assertCreated();
+    }
+
+    public function test_wholesale_tier_max_price_is_allowed_when_feature_is_enabled(): void
+    {
+        $this->enableFeatures(Features::WHOLESALE_PRICING);
+
+        $this->item->forceFill([
+            'wholesale_enabled' => true,
+            'standard_wholesale_price' => 45000,
+            'wholesale_max_price' => 48000,
+            'wholesale_min_qty' => 1,
+            'wholesale_max_qty' => 10,
+        ])->save();
+
+        app(\App\Services\StockService::class)->receiveStock('OPEN-FF-3', 'OPENING', $this->item->item_code, null, $this->store->id, 5, 40000, 54990, 'HQ', 'admin');
+
+        $payload = [
+            'invoice_date' => '2026-01-01',
+            'customer_code' => $this->customer->Code,
+            'store_id' => $this->store->id,
+            'payment_method' => 'cash',
+            'cash_payment' => 50000,
+            'items' => [
+                ['item_code' => $this->item->item_code, 'qty' => 1, 'unit_price' => 50000, 'price_type' => 'wholesale'],
+            ],
+        ];
+
+        $this->postJson('/api/v1/sales-invoices', $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items.0.unit_price');
+
+        $this->enableFeatures(Features::WHOLESALE_PRICING, Features::SELL_ABOVE_MAX_PRICE);
+
+        $this->postJson('/api/v1/sales-invoices', $payload)
+            ->assertCreated();
+    }
+
     public function test_only_developer_can_toggle_features(): void
     {
-        $this->putJson('/api/v1/developer/features/'.Features::HP_EXTRAS, ['enabled' => true])->assertForbidden();
+        $this->putJson('/api/v1/developer/features/'.Features::SPLIT_DOWN_PAYMENT, ['enabled' => true])->assertForbidden();
 
         $developer = User::create([
             'username' => 'dev', 'email' => 'dev@example.com', 'password' => 'password',
@@ -211,12 +321,18 @@ class FeatureFlagsTest extends TestCase
         Sanctum::actingAs($developer);
 
         $this->getJson('/api/v1/developer/features')->assertOk()
-            ->assertJsonFragment(['key' => Features::HP_EXTRAS, 'premium' => false, 'enabled' => false])
+            ->assertJsonFragment(['key' => Features::SPLIT_DOWN_PAYMENT, 'premium' => false, 'enabled' => false])
+            ->assertJsonFragment(['key' => Features::OPTIONAL_GUARANTORS, 'premium' => false, 'enabled' => false])
+            ->assertJsonFragment(['key' => Features::PAID_INTEREST_ON_PAY_AT_ONCE, 'premium' => false, 'enabled' => false])
+            ->assertJsonFragment(['key' => Features::CUSTOMERS_AS_GUARANTORS, 'premium' => false, 'enabled' => false])
+            ->assertJsonFragment(['key' => Features::INSTALLMENT_RECEIPTS, 'premium' => false, 'enabled' => false])
+            ->assertJsonFragment(['key' => Features::INSTALLMENT_CORRECTIONS, 'premium' => false, 'enabled' => false])
+            ->assertJsonFragment(['key' => Features::SELL_ABOVE_MAX_PRICE, 'premium' => false, 'enabled' => false])
             ->assertJsonFragment(['key' => Features::SMS, 'premium' => true]);
 
-        $this->putJson('/api/v1/developer/features/'.Features::HP_EXTRAS, ['enabled' => true])->assertOk();
+        $this->putJson('/api/v1/developer/features/'.Features::SPLIT_DOWN_PAYMENT, ['enabled' => true])->assertOk();
 
         Sanctum::actingAs($this->user);
-        $this->getJson('/api/v1/features')->assertOk()->assertJsonPath('data.'.Features::HP_EXTRAS, true);
+        $this->getJson('/api/v1/features')->assertOk()->assertJsonPath('data.'.Features::SPLIT_DOWN_PAYMENT, true);
     }
 }

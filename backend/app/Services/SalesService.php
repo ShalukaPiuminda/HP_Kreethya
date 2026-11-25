@@ -20,6 +20,7 @@ use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use App\Support\Features;
 use App\Support\Nic;
 
 class SalesService
@@ -201,9 +202,11 @@ class SalesService
                     }
 
                     if ($item->max_sales_price !== null && $unitPrice > (float) $item->max_sales_price) {
-                        throw ValidationException::withMessages([
-                            "items.{$index}.unit_price" => "Maximum sales price for {$item->item_description} is {$item->max_sales_price}.",
-                        ]);
+                        if (! Features::enabled(Features::SELL_ABOVE_MAX_PRICE)) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.unit_price" => "Maximum sales price for {$item->item_description} is {$item->max_sales_price}.",
+                            ]);
+                        }
                     }
                 }
 

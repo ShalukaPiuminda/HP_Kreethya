@@ -30,7 +30,7 @@ class CustomHpSchemeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->enableFeatures(Features::CUSTOM_HP_SCHEME, Features::HP_EXTRAS, Features::HP_MONTHLY_INTEREST);
+        $this->enableFeatures(Features::CUSTOM_HP_SCHEME, Features::OPTIONAL_GUARANTORS, Features::SPLIT_DOWN_PAYMENT, Features::HP_MONTHLY_INTEREST);
 
         $role = Role::create(['name' => Role::SUPER_ADMIN, 'description' => 'Administrator']);
         $this->user = User::create([

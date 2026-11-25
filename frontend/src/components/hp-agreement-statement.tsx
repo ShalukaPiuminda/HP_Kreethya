@@ -52,8 +52,10 @@ export function AgreementStatementModal({
   const [smsState, setSmsState] = useState<{ sending: boolean; message?: string }>({ sending: false });
   const [localKey, setLocalKey] = useState(0);
   const [correctionNotice, setCorrectionNotice] = useState<string | null>(null);
-  // Receipt printing + corrections are a developer-switched feature.
-  const receipts = useAuth().featureEnabled('installment_receipts');
+  // Receipt printing and receipt corrections are separate developer-switched features.
+  const { featureEnabled } = useAuth();
+  const receipts = featureEnabled('installment_receipts');
+  const corrections = featureEnabled('installment_corrections');
 
   useEffect(() => {
     let active = true;
@@ -243,7 +245,7 @@ export function AgreementStatementModal({
             </section>
 
             {correctionNotice && <OperationNotice type="success">{correctionNotice}</OperationNotice>}
-            {receipts && (
+            {corrections && (
             <ReceiptCorrectionsSection
               instalments={agreement.instalments}
               agreementOpen={agreement.status === 'active' || agreement.status === 'completed'}

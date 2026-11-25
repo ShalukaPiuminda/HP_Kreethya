@@ -18,7 +18,7 @@ class CustomerGuarantorToggleTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->enableFeatures(Features::HP_EXTRAS);
+        $this->enableFeatures(Features::CUSTOMERS_AS_GUARANTORS);
         $role = Role::create(['name' => Role::SUPER_ADMIN, 'description' => 'Test admin']);
         Sanctum::actingAs(User::create([
             'username' => 'guarantor-admin', 'email' => 'guarantor@example.com',

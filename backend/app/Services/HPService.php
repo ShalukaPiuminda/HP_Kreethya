@@ -201,8 +201,8 @@ class HPService
             }
             // The customer may pay only part of the agreed down payment today;
             // the rest stays on the agreement as down_payment_outstanding.
-            // Split down payment is part of the "HP extras" feature; otherwise it is paid in full.
-            $downPaymentReceived = Features::enabled(Features::HP_EXTRAS)
+            // Split down payment is part of the "split down payment" feature; otherwise it is paid in full.
+            $downPaymentReceived = Features::enabled(Features::SPLIT_DOWN_PAYMENT)
                 && isset($data['down_payment_received']) && $data['down_payment_received'] !== ''
                 ? round(min(max((float) $data['down_payment_received'], 0), $downPayment), 2)
                 : $downPayment;
@@ -1953,9 +1953,11 @@ class HPService
                 }
 
                 if ($item->max_sales_price !== null && $unitPrice > (float) $item->max_sales_price) {
-                    throw ValidationException::withMessages([
-                        "items.{$index}.unit_price" => "Maximum sales price for {$item->item_description} is {$item->max_sales_price}.",
-                    ]);
+                    if (! Features::enabled(Features::SELL_ABOVE_MAX_PRICE)) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.unit_price" => "Maximum sales price for {$item->item_description} is {$item->max_sales_price}.",
+                        ]);
+                    }
                 }
             }
 

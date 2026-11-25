@@ -41,7 +41,13 @@ class InstallmentReceiptCorrectionTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->enableFeatures(Features::INSTALLMENT_RECEIPTS, Features::HP_EXTRAS, Features::HP_MONTHLY_INTEREST);
+        $this->enableFeatures(
+            Features::INSTALLMENT_RECEIPTS,
+            Features::INSTALLMENT_CORRECTIONS,
+            Features::OPTIONAL_GUARANTORS,
+            Features::SPLIT_DOWN_PAYMENT,
+            Features::HP_MONTHLY_INTEREST
+        );
 
         $role = Role::create(['name' => Role::SUPER_ADMIN, 'description' => 'Administrator']);
         $this->admin = User::create([

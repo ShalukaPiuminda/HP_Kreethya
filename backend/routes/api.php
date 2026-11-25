@@ -435,11 +435,14 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:installments');
     Route::get('/v1/hp/installments/agreements', [App\Http\Controllers\Api\V1\HPController::class, 'installmentAgreements'])
         ->middleware('role.permission:installments');
-    // Installment receipts + corrections: switched on per installation by the developer.
+    // Printable installment receipts: switched on per installation by the developer.
     Route::middleware('feature:installment_receipts')->group(function () {
         Route::get('/v1/hp/installment-receipts/{receiptNo}', [App\Http\Controllers\Api\V1\HPController::class, 'installmentReceipt'])
             ->middleware('role.permission:installments');
-        // Receipt corrections: granted per role by Super Admin ('installment-corrections').
+    });
+
+    // Receipt corrections: switched on per installation by the developer ('installment-corrections' role permission).
+    Route::middleware('feature:installment_corrections')->group(function () {
         Route::get('/v1/hp/installment-receipts/{receiptNo}/correction-check', [App\Http\Controllers\Api\V1\HPController::class, 'installmentReceiptCorrectionCheck'])
             ->middleware('role.permission:installments,can_read');
         Route::post('/v1/hp/installment-receipts/{receiptNo}/cancel', [App\Http\Controllers\Api\V1\HPController::class, 'cancelInstallmentReceipt'])

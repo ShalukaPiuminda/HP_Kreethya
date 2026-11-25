@@ -33,7 +33,15 @@ class HirePurchaseWorkflowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->enableFeatures(Features::HP_EXTRAS, Features::HP_MONTHLY_INTEREST, Features::INSTALLMENT_RECEIPTS, Features::CUSTOM_HP_SCHEME);
+        $this->enableFeatures(
+            Features::SPLIT_DOWN_PAYMENT,
+            Features::OPTIONAL_GUARANTORS,
+            Features::PAID_INTEREST_ON_PAY_AT_ONCE,
+            Features::CUSTOMERS_AS_GUARANTORS,
+            Features::HP_MONTHLY_INTEREST,
+            Features::INSTALLMENT_RECEIPTS,
+            Features::CUSTOM_HP_SCHEME
+        );
 
         $role = Role::create(['name' => Role::SUPER_ADMIN, 'description' => 'Administrator']);
         $this->user = User::create([

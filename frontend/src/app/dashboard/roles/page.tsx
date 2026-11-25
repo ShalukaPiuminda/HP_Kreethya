@@ -252,7 +252,7 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
       },
       {
         module: 'installment-corrections',
-        feature: 'installment_receipts',
+        feature: 'installment_corrections',
         label: 'Edit / Cancel Installment Receipts',
         description: 'Correct or cancel a recorded installment receipt. Update = Edit (re-posts as a new receipt), Delete = Cancel. A reason is required and every change is logged.',
         coverage: ['Latest receipt of an agreement only', 'Closed day-end dates need Super Admin', 'Read / Create are not used'],

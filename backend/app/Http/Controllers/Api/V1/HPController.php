@@ -635,8 +635,8 @@ class HPController extends BaseController
             'invoice_date' => ['required', 'date'],
             'reference_no' => ['nullable', 'string', 'max:50'],
             'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')->where('BC', $branchCode)],
-            // Guarantors are optional only with the "HP extras" feature.
-            'guarantor_1_code' => [Features::enabled(Features::HP_EXTRAS) ? 'nullable' : 'required', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
+            // Guarantors are optional only with the "optional guarantors" feature.
+            'guarantor_1_code' => [Features::enabled(Features::OPTIONAL_GUARANTORS) ? 'nullable' : 'required', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
             'guarantor_2_code' => ['nullable', 'string', 'different:guarantor_1_code', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
             'schema_type' => ['required', 'string', Rule::exists('m_schemas', 'SchemaType')->where('BC', $branchCode)],
             'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('BC', $branchCode)],

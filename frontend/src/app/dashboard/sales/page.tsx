@@ -463,6 +463,7 @@ export default function SalesPage() {
   const { hasPermission, featureEnabled } = useAuth();
   // Discount range hints belong to the wholesale pricing feature (developer switch).
   const discountHints = featureEnabled('wholesale_pricing');
+  const allowAboveMax = featureEnabled('sell_above_max_price');
   const confirm = useConfirm();
   const canRead = hasPermission('sales', 'can_read');
   const canCreate = hasPermission('sales', 'can_create');
@@ -1399,7 +1400,7 @@ export default function SalesPage() {
                             value={line.price_type}
                             onChange={(value) => updateLine(line.key, 'price_type', value)}
                             issue={line.unit_price !== ''
-                              ? tierIssue(item, line.price_type, numeric(line.qty), numeric(line.unit_price), batch)
+                              ? tierIssue(item, line.price_type, numeric(line.qty), numeric(line.unit_price), batch, allowAboveMax)
                               : null}
                             batch={batch}
                           />

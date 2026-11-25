@@ -61,7 +61,7 @@ class DeveloperController extends BaseController
 
     public function updateFeature(Request $request, string $key)
     {
-        abort_unless(array_key_exists($key, Features::ALL), 404);
+        abort_unless(array_key_exists($key, Features::ALL) || $key === Features::HP_EXTRAS, 404);
         $validated = $request->validate(['enabled' => ['required', 'boolean']]);
 
         $feature = SystemFeature::firstOrCreate(['key' => $key]);
@@ -71,9 +71,11 @@ class DeveloperController extends BaseController
         $feature->save();
         Features::forget();
 
+        $label = Features::ALL[$key] ?? 'Hire Purchase Extras';
+
         return $this->successResponse(
             $feature,
-            Features::ALL[$key].($validated['enabled'] ? ' enabled.' : ' disabled.')
+            $label.($validated['enabled'] ? ' enabled.' : ' disabled.')
         );
     }
 

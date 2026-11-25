@@ -31,8 +31,8 @@ function changingLockedNic(editing: CustomerRecord | null, nic: unknown) {
 
 export default function CustomersPage() {
   const { hasPermission, featureEnabled } = useAuth();
-  // "Customers are also guarantors" belongs to the HP extras developer switch.
-  const customersAsGuarantors = featureEnabled('hp_extras');
+  // "Customers available as guarantors" developer switch.
+  const customersAsGuarantors = featureEnabled('customers_as_guarantors');
   const canEditLockedNic = hasPermission('customer-nic', 'can_update');
   const nicHooks = nicFormHooks<CustomerRecord>({ updatesLinkedRecords: true, optional: true });
 
