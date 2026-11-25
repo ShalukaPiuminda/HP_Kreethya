@@ -7,12 +7,14 @@ use App\Models\Item;
 use App\Models\MGuarantor;
 use App\Models\MSchema;
 use App\Models\Role;
+use App\Models\SmsLog;
 use App\Models\Store;
 use App\Models\THirePurchaseSum;
 use App\Models\User;
 use App\Services\StockService;
 use App\Support\Features;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -130,6 +132,25 @@ class FeatureFlagsTest extends TestCase
             ->assertCreated();
 
         $this->assertEqualsWithDelta(15000, (float) THirePurchaseSum::query()->latest('id')->value('down_payment_outstanding'), 0.001);
+    }
+
+    public function test_down_payment_sms_balance_includes_the_unpaid_down_payment(): void
+    {
+        // No gateway credentials: the message is logged but never sent.
+        config(['services.notifylk.api_key' => null]);
+        Http::fake();
+        $this->enableFeatures(Features::SMS, Features::SPLIT_DOWN_PAYMENT);
+
+        $this->postJson('/api/v1/hp', $this->agreementPayload(['down_payment_received' => 5000]))
+            ->assertCreated();
+
+        $agreement = THirePurchaseSum::query()->latest('id')->firstOrFail();
+        $this->assertEqualsWithDelta(15000, (float) $agreement->down_payment_outstanding, 0.001);
+
+        $balance = number_format((float) $agreement->outstanding_amount + 15000, 2);
+        $message = SmsLog::query()->where('type', 'down_payment')->value('message');
+        $this->assertStringContainsString("Balance Rs.{$balance}.", (string) $message);
+        Http::assertNothingSent();
     }
 
     public function test_custom_scheme_is_hidden_unless_enabled(): void

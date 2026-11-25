@@ -215,10 +215,11 @@ class SmsService
                 'invoice_no' => $agreement->agreement_no ?: $agreement->invoice_no,
                 'paid_amount' => $paidAmount,
                 'amount' => $paidAmount,
-                'balance' => (float) $agreement->outstanding_amount,
+                // A split down payment's unpaid part is still owed on top of the installments.
+                'balance' => (float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding,
             ]);
 
-            return $this->send('down_payment', $this->hpPhone($agreement), $message, [
+            return $this->send('down_payment',$this->hpPhone($agreement), $message, [
                 'invoice_no' => $agreement->invoice_no,
                 'customer_code' => $agreement->customer_code,
                 'customer_name' => $agreement->customer_name,
