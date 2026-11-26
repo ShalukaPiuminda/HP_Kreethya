@@ -33,6 +33,39 @@ services:
     networks:
       - erp_network
 
+  scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: erp_laravel_scheduler
+    restart: unless-stopped
+    command: ["php", "artisan", "schedule:work"]
+    environment:
+      APP_NAME: "Hire Purchase ERP"
+      APP_ENV: local
+      APP_KEY: ${APP_KEY:-base64:Xfc9sekJv/di0VVVKrK/6bkBQrGqr8yk4To7bFaBXq8=}
+      APP_DEBUG: "true"
+      APP_URL: http://localhost:8008
+      APP_TIMEZONE: Asia/Colombo
+      DB_CONNECTION: mysql
+      DB_HOST: host.docker.internal
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_DATABASE:-erp_db}
+      DB_USERNAME: ${DB_USERNAME:-root}
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      CACHE_STORE: file
+      SESSION_DRIVER: file
+      QUEUE_CONNECTION: sync
+    volumes:
+      - ./backend:/var/www/html
+      - api_vendor:/var/www/html/vendor
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - api
+    networks:
+      - erp_network
+
   nginx:
     image: nginx:1.29-alpine
     container_name: erp_webserver
