@@ -394,6 +394,8 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:reports');
     Route::get('/v1/hp-api/dashboard-overview', [App\Http\Controllers\Api\HpApi\DashboardChartsController::class, 'overview'])
         ->middleware('role.permission:reports');
+    Route::get('/v1/reports/day-end-summary', [App\Http\Controllers\Api\V1\ReportingController::class, 'dayEndSummary'])
+        ->middleware('role.permission:reports');
     Route::get('/v1/hp-api/dashboard-charts', [App\Http\Controllers\Api\HpApi\DashboardChartsController::class, 'index'])
         ->middleware('role.permission:reports');
     Route::get('/v1/hp-api/report-rows', [App\Http\Controllers\Api\HpApi\ReportRowsController::class, 'index'])

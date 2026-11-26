@@ -71,6 +71,37 @@ export interface DayEndRecord {
   closed_by?: { id: number; username: string };
 }
 
+export interface DayEndSectionRow {
+  reference: string;
+  party: string | null;
+  detail: string | null;
+  amount: number;
+}
+
+export interface DayEndSection {
+  key: string;
+  title: string;
+  count: number;
+  total: number;
+  rows: DayEndSectionRow[];
+}
+
+export interface DayEndCashEntry {
+  type: string;
+  reference: string;
+  cash_in: number;
+  cash_out: number;
+  user: string;
+}
+
+export interface DayEndSummary extends DayEndPreview {
+  last_closed_date: string | null;
+  unclosed_cash_before: number;
+  closed_record: DayEndRecord | null;
+  sections: DayEndSection[];
+  cash_entries: DayEndCashEntry[];
+}
+
 export interface ReportOptionItem {
   id: number;
   item_code: string;

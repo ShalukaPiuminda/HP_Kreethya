@@ -107,6 +107,55 @@ class ReportingAndDayEndTest extends TestCase
         ])->assertUnprocessable();
     }
 
+    public function test_day_end_summary_lists_the_days_transactions(): void
+    {
+        app(AccountingService::class)->postBalanced(
+            'TEST_RECEIPT',
+            'REC-EARLIER',
+            '2026-06-13',
+            AccountingService::CASH,
+            AccountingService::SALES_INCOME,
+            100,
+            $this->user
+        );
+        app(AccountingService::class)->postBalanced(
+            'TEST_RECEIPT',
+            'REC-DAY',
+            '2026-06-14',
+            AccountingService::CASH,
+            AccountingService::SALES_INCOME,
+            500,
+            $this->user
+        );
+        \App\Models\TCustomerPayment::create([
+            'Payment_no' => 'DAY-PAY-1', 'Payment_date' => '2026-06-14',
+            'Customer_NIC' => $this->customer->NIC, 'Customer_Name' => $this->customer->name,
+            'Payment_Amount' => 500, 'cash_payment' => 500,
+            'BC' => 'HQ', 'UID' => 'admin',
+        ]);
+
+        $this->getJson('/api/v1/reports/day-end-summary?date=2026-06-14')
+            ->assertOk()
+            ->assertJsonCount(11, 'data.sections')
+            ->assertJsonPath('data.sections.2.key', 'customer_collections')
+            ->assertJsonPath('data.sections.2.total', 500)
+            ->assertJsonPath('data.sections.2.rows.0.reference', 'DAY-PAY-1')
+            ->assertJsonPath('data.cash_entries.0.reference', 'REC-DAY')
+            ->assertJsonCount(1, 'data.cash_entries')
+            ->assertJsonPath('data.unclosed_cash_before', 100)
+            ->assertJsonPath('data.closed_record', null);
+
+        $this->postJson('/api/v1/reports/day-end-close', [
+            'close_date' => '2026-06-14',
+            'counted_cash' => 500,
+        ])->assertCreated();
+
+        $this->getJson('/api/v1/reports/day-end-summary?date=2026-06-14')
+            ->assertOk()
+            ->assertJsonPath('data.last_closed_date', '2026-06-14')
+            ->assertJsonPath('data.closed_record.closed_by.username', 'admin');
+    }
+
     public function test_trial_balance_and_overview_are_balanced(): void
     {
         app(AccountingService::class)->postBalanced(
