@@ -51,37 +51,6 @@ class ReportingService
         ];
     }
 
-    public function targetAchievement(User $user, int $year): array
-    {
-        $targets = SalesTarget::where('BC', $user->BC)->where('target_year', $year)->get()->keyBy('target_month');
-        $totals = fn ($table, $date, $amount) => $this->monthlyTotals($table, $date, $amount, $user->BC, "$year-01-01", "$year-12-31");
-        $sources = [
-            'sales' => [$totals('t_invoice_sums', 'Invoice_date', 'Net_Amount')],
-            'hp' => [$totals('t_hire_purchase_sums', 'invoice_date', 'net_amount')],
-            'collection' => [
-                $totals('t_customer_payments', 'Payment_date', 'Payment_Amount'),
-                $totals('t_hp_installment_payments', 'payment_date', 'total_amount'),
-                $totals('t_service_customer_payments', 'payment_date', 'amount'),
-            ],
-        ];
-        $months = [];
-        $yearly = [];
-        foreach (range(1, 12) as $month) {
-            $row = ['month' => $month, 'label' => Carbon::create($year, $month, 1)->format('M')];
-            foreach ($sources as $metric => $series) {
-                $achieved = array_sum(array_map(fn ($values) => $values[$month] ?? 0, $series));
-                $row[$metric] = ['target' => (float) ($targets->get($month)?->{$metric.'_target'} ?? 0), 'achieved' => round($achieved, 2)];
-            }
-            $months[] = $row;
-        }
-        foreach (array_keys($sources) as $metric) {
-            $target = (float) ($targets->get(SalesTarget::YEARLY)?->{$metric.'_target'} ?? 0);
-            $achieved = round(array_sum(array_column(array_column($months, $metric), 'achieved')), 2);
-            $yearly[$metric] = ['target' => $target, 'achieved' => $achieved, 'percent' => $target > 0 ? round(100 * $achieved / $target, 1) : null];
-        }
-        return ['bc' => $user->BC, 'year' => $year, 'months' => $months, 'yearly' => $yearly];
-    }
-
     public function overview(User $user, string $from, string $to): array
     {
         $sales = (float) DB::table('t_invoice_sums')
