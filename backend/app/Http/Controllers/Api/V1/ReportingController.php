@@ -145,6 +145,12 @@ class ReportingController extends BaseController
         return $this->successResponse($this->reportingService->dayEndPreview($request->user(), $date));
     }
 
+    public function dayEndSummary(Request $request)
+    {
+        $date = $request->validate(['date' => ['required', 'date']])['date'];
+        return $this->successResponse($this->reportingService->dayEndSummary($request->user(), $date));
+    }
+
     public function closeDay(Request $request)
     {
         $validated = $request->validate([

@@ -1522,6 +1522,106 @@ class ReportingService
         ];
     }
 
+    /**
+     * Everything recorded on one business day, for the day-close screen: the cash
+     * position from dayEndPreview() plus the day's documents grouped into sections.
+     */
+    public function dayEndSummary(User $user, string $date): array
+    {
+        $date = Carbon::parse($date)->format('Y-m-d');
+        $branch = $user->BC;
+        $onDate = fn (string $table, string $column) => DB::table($table)
+            ->where('BC', $branch)
+            ->whereBetween($column, [$date, $date])
+            ->orderBy('id')
+            ->get();
+        $row = fn ($reference, $party, $detail, $amount) => [
+            'reference' => (string) $reference,
+            'party' => $party,
+            'detail' => $detail,
+            'amount' => round((float) $amount, 2),
+        ];
+        $section = fn (string $key, string $title, $rows) => [
+            'key' => $key,
+            'title' => $title,
+            'count' => count($rows),
+            'total' => round((float) collect($rows)->sum('amount'), 2),
+            'rows' => collect($rows)->values()->all(),
+        ];
+        $fromReportRows = fn (array $rows) => array_map(
+            fn (array $item) => $row($item['id'], $item['customer'], $item['paymentMethod'], $item['amount']),
+            $rows
+        );
+
+        $sections = [
+            $section('sales', 'Sales invoices', $fromReportRows($this->salesReportRows($user, $date, $date))),
+            $section('hp_sales', 'Hire purchase agreements', $onDate('t_hire_purchase_sums', 'invoice_date')
+                ->map(fn ($r) => $row($r->invoice_no, $r->customer_name, $r->agreement_no, $r->net_amount))),
+            $section('customer_collections', 'Customer payments', $fromReportRows($this->customerPaymentRows($user, $date, $date))),
+            $section('hp_collections', 'HP installment payments', $fromReportRows($this->hpInstallmentPaymentRows($user, $date, $date))),
+            $section('service_collections', 'Service payments', $fromReportRows($this->servicePaymentRows($user, $date, $date))),
+            $section('sales_returns', 'Sales returns', $onDate('t_sales_return_sums', 'return_date')
+                ->where('status', 'posted')
+                ->map(fn ($r) => $row($r->return_no, null, "Invoice {$r->invoice_no}", $r->net_amount))),
+            $section('purchases', 'Purchases', $fromReportRows($this->purchasesReportRows($user, $date, $date))),
+            $section('supplier_payments', 'Supplier payments', $onDate('t_supplier_payments', 'Payment_date')
+                ->map(fn ($r) => $row($r->Payment_no, $r->Supplier_Name, $r->Payment_note, $r->Payment_Amount))),
+            $section('expenses', 'Expenses', $onDate('t_expenses', 'Expense_date')
+                ->where('status', 'posted')
+                ->map(fn ($r) => $row($r->Expense_no, $r->ExpenseType, $r->Expense_note, $r->Expense_Amount))),
+            $section('vouchers', 'Payment vouchers', $onDate('t_payment_vouchers', 'date')
+                ->where('status', 'posted')
+                ->map(fn ($r) => $row($r->invoice_no, null, $r->description, $r->amount))),
+            $section('bank_entries', 'Bank entries', $onDate('t_bank_entries', 'date')
+                ->where('status', 'posted')
+                ->map(fn ($r) => $row($r->invoice_no, ucfirst(str_replace('_', ' ', $r->entry_type)), $r->description, $r->amount))),
+        ];
+
+        $cashLedger = TAccountTran::query()
+            ->where('BC', $branch)
+            ->where('AccCode', AccountingService::CASH);
+        $cashEntries = (clone $cashLedger)
+            ->whereDateIndexed('Ddate', $date)
+            ->orderBy('id')
+            ->get()
+            ->map(fn (TAccountTran $r) => [
+                'type' => $r->trance_type,
+                'reference' => $r->trance_no,
+                'cash_in' => round((float) $r->dr_amount, 2),
+                'cash_out' => round((float) $r->cr_amount, 2),
+                'user' => $r->UID,
+            ])
+            ->values()
+            ->all();
+
+        $closed = DayEndBalance::query()
+            ->where('BC', $branch)
+            ->whereDateIndexed('close_date', $date)
+            ->with('closedBy:id,username')
+            ->first();
+        $latest = DayEndBalance::query()->where('BC', $branch)->orderByDesc('close_date')->first();
+        $previous = DayEndBalance::query()
+            ->where('BC', $branch)
+            ->whereDateIndexed('close_date', '<', $date)
+            ->orderByDesc('close_date')
+            ->first();
+        // The opening balance is the previous closing balance, so cash moved on
+        // days in between that were never closed is not part of it.
+        $skippedCash = (clone $cashLedger)
+            ->whereDateIndexed('Ddate', '<', $date)
+            ->when($previous, fn ($query) => $query->whereDateIndexed('Ddate', '>', $previous->close_date->format('Y-m-d')))
+            ->sum(DB::raw('dr_amount - cr_amount'));
+
+        return [
+            ...$this->dayEndPreview($user, $date),
+            'last_closed_date' => $latest?->close_date->format('Y-m-d'),
+            'unclosed_cash_before' => round((float) $skippedCash, 2),
+            'closed_record' => $closed,
+            'sections' => $sections,
+            'cash_entries' => $cashEntries,
+        ];
+    }
+
     public function closeDay(User $user, array $data): DayEndBalance
     {
         return DB::transaction(function () use ($user, $data) {

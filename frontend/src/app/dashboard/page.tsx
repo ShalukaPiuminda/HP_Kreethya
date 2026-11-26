@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import {
   BadgeDollarSign,
   Boxes,
+  CalendarCheck2,
   CalendarRange,
   Check,
   ChevronDown,
@@ -246,7 +248,17 @@ export default function DashboardPage() {
         name={user?.username}
         badges={[user?.role?.name, user?.BC ? `Branch ${user.BC}` : undefined].filter((badge): badge is string => !!badge)}
         actions={
-          showsPeriod ? (
+          <>
+          {canReports && (
+            <Link
+              href="/dashboard/day-close"
+              className="inline-flex items-center gap-2 self-start rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-[#fff] shadow-sm transition hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-200"
+            >
+              <CalendarCheck2 className="h-4 w-4" aria-hidden />
+              Day close
+            </Link>
+          )}
+          {showsPeriod && (
             <div className="flex flex-col items-end gap-2">
               <div className="relative">
                 <button
@@ -311,7 +323,8 @@ export default function DashboardPage() {
                 </div>
               )}
             </div>
-          ) : undefined
+          )}
+          </>
         }
       />
 
