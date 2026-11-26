@@ -2,25 +2,22 @@
 
 namespace App\Console\Commands;
 
-use App\Models\AppNotification;
 use App\Models\DeviceToken;
-use App\Models\StockAdjustment;
-use App\Models\TExpense;
-use App\Models\TInvoiceSum;
-use App\Models\TPurchasesSum;
-use App\Services\Notifications\ExpoPushService;
+use App\Services\Notifications\DailySummaryNotifier;
 use Illuminate\Console\Command;
 
 /**
- * Pushes each branch's daily sales/purchases/expenses/stock snapshot to
- * every registered device on that branch. Scheduled for 19:00 in routes/console.php.
+ * Manually push today's sales/purchases/expenses/stock snapshot to every
+ * branch with a registered device. Not scheduled — in normal operation this
+ * fires from ReportingController::closeDay when a branch closes its day;
+ * this command exists for manual testing/backfill.
  */
 class SendDailySummaryNotification extends Command
 {
     protected $signature = 'notify:daily-summary';
-    protected $description = "Send today's sales/purchases/expenses/stock summary push notification to each branch.";
+    protected $description = "Manually send today's sales/purchases/expenses/stock summary push notification to each branch.";
 
-    public function __construct(private readonly ExpoPushService $push)
+    public function __construct(private readonly DailySummaryNotifier $notifier)
     {
         parent::__construct();
     }
@@ -35,49 +32,8 @@ class SendDailySummaryNotification extends Command
             ->pluck('users.BC');
 
         foreach ($branches as $bc) {
-            $tokens = DeviceToken::query()
-                ->join('users', 'users.id', '=', 'device_tokens.user_id')
-                ->where('users.BC', $bc)
-                ->select('device_tokens.*')
-                ->get();
-
-            if ($tokens->isEmpty()) {
-                continue;
-            }
-
-            $sales = (float) TInvoiceSum::query()->where('BC', $bc)->where('Invoice_date', $today)->sum('Net_Amount');
-            $salesCount = TInvoiceSum::query()->where('BC', $bc)->where('Invoice_date', $today)->count();
-            $purchases = (float) TPurchasesSum::query()->where('BC', $bc)->where('Invoice_date', $today)->sum('Net_Amount');
-            $expenses = (float) TExpense::query()->where('BC', $bc)->where('status', 'posted')->where('Expense_date', $today)->sum('Expense_Amount');
-            $stockAlerts = StockAdjustment::query()->where('BC', $bc)->whereDate('created_at', $today)->count();
-
-            $body = sprintf(
-                'Sales Rs %s (%d) | Purchases Rs %s | Expenses Rs %s%s',
-                number_format($sales, 2),
-                $salesCount,
-                number_format($purchases, 2),
-                number_format($expenses, 2),
-                $stockAlerts > 0 ? " | Stock alerts: {$stockAlerts}" : ''
-            );
-
-            $data = [
-                'screen' => 'reports',
-                'category' => 'summary',
-                'period' => 'today',
-            ];
-
-            $this->push->sendToTokens($tokens, "Today's Summary", $body, $data);
-
-            foreach ($tokens->pluck('user_id')->unique() as $userId) {
-                AppNotification::create([
-                    'user_id' => $userId,
-                    'title' => "Today's Summary",
-                    'body' => $body,
-                    'data' => $data,
-                ]);
-            }
-
-            $this->line("Branch {$bc}: sent to {$tokens->count()} device(s).");
+            $this->notifier->notifyBranch($bc, $today);
+            $this->line("Branch {$bc}: summary sent.");
         }
 
         return self::SUCCESS;

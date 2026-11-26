@@ -3,14 +3,17 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\DayEndBalance;
+use App\Services\Notifications\DailySummaryNotifier;
 use App\Services\ReportingService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
 class ReportingController extends BaseController
 {
-    public function __construct(private readonly ReportingService $reportingService)
-    {
+    public function __construct(
+        private readonly ReportingService $reportingService,
+        private readonly DailySummaryNotifier $notifier
+    ) {
     }
 
     public function options(Request $request)
@@ -152,11 +155,11 @@ class ReportingController extends BaseController
             'counted_cash' => ['required', 'numeric'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
-        return $this->successResponse(
-            $this->reportingService->closeDay($request->user(), $validated),
-            'Business day closed.',
-            201
-        );
+        $dayEnd = $this->reportingService->closeDay($request->user(), $validated);
+
+        $this->notifier->notifyBranch($request->user()->BC, $dayEnd->close_date->format('Y-m-d'));
+
+        return $this->successResponse($dayEnd, 'Business day closed.', 201);
     }
 
     private function dates(Request $request): array
