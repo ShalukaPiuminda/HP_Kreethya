@@ -370,6 +370,13 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:accounts');
     Route::post('/v1/bank-entries', [App\Http\Controllers\Api\V1\FinancialController::class, 'storeBankEntry'])
         ->middleware('role.permission:accounts,can_create');
+    // Monthly opening snapshot dashboard: Super Admin + roles granted 'monthly-snapshot'
+    Route::get('/v1/monthly-snapshot', [App\Http\Controllers\Api\V1\MonthlySnapshotController::class, 'show'])
+        ->middleware('role.permission:monthly-snapshot');
+    Route::get('/v1/monthly-snapshot/periods', [App\Http\Controllers\Api\V1\MonthlySnapshotController::class, 'periods'])
+        ->middleware('role.permission:monthly-snapshot');
+    Route::post('/v1/monthly-snapshot/regenerate', [App\Http\Controllers\Api\V1\MonthlySnapshotController::class, 'regenerate'])
+        ->middleware('super.admin');
     Route::get('/v1/reports/overview', [App\Http\Controllers\Api\V1\ReportingController::class, 'overview'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/targets', [App\Http\Controllers\Api\V1\ReportingController::class, 'targets'])

@@ -7,6 +7,7 @@ import {
   BadgeDollarSign,
   Boxes,
   CalendarCheck2,
+  CalendarClock,
   CalendarRange,
   Check,
   ChevronDown,
@@ -33,6 +34,7 @@ import { HPDashboardPanel } from '@/components/dashboard/hp/hp-dashboard';
 import { OutstandingStructure } from '@/components/dashboard/outstanding-structure';
 import { AlertsCard } from '@/components/dashboard/alerts-card';
 import { CashFlowCard } from '@/components/dashboard/cash-flow-card';
+import { MonthlySnapshotPanel } from '@/components/dashboard/monthly-snapshot-panel';
 
 // Charts pull in recharts (~430 KB); load them on demand instead of on first paint.
 const chartSkeleton = () => <div className="h-64 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />;
@@ -54,15 +56,16 @@ const PRESETS: { value: Preset; label: string }[] = [
   { value: 'custom', label: 'Custom range' },
 ];
 
-type TabId = 'overview' | 'hp' | 'finance' | 'targets' | 'stock';
+type TabId = 'overview' | 'hp' | 'finance' | 'targets' | 'stock' | 'snapshot';
 
 /** Dashboard sections; a tab only shows when the user can read its data. */
-const TABS: { id: TabId; label: string; icon: LucideIcon; needs: 'reports' | 'items' | 'hire-purchase' }[] = [
+const TABS: { id: TabId; label: string; icon: LucideIcon; needs: 'reports' | 'items' | 'hire-purchase' | 'monthly-snapshot' }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, needs: 'reports' },
   { id: 'hp', label: 'HP', icon: ScrollText, needs: 'hire-purchase' },
   { id: 'finance', label: 'Finance', icon: Wallet, needs: 'reports' },
   { id: 'targets', label: 'Targets', icon: Target, needs: 'reports' },
   { id: 'stock', label: 'Stock & alerts', icon: Boxes, needs: 'items' },
+  { id: 'snapshot', label: 'Monthly snapshot', icon: CalendarClock, needs: 'monthly-snapshot' },
 ];
 
 function presetRange(preset: Exclude<Preset, 'custom'>): [string, string] {
@@ -96,6 +99,7 @@ export default function DashboardPage() {
   const canReports = hasPermission('reports', 'can_read');
   const canItems = hasPermission('items', 'can_read');
   const canHp = hasPermission('hire-purchase', 'can_read');
+  const canSnapshot = hasPermission('monthly-snapshot', 'can_read');
 
   // Stock value does not depend on the selected period: fetch the aggregate once.
   useEffect(() => {
@@ -236,7 +240,13 @@ export default function DashboardPage() {
   );
 
   const tabs = TABS.filter((option) =>
-    option.needs === 'items' ? canItems : option.needs === 'hire-purchase' ? canHp : canReports
+    option.needs === 'items'
+      ? canItems
+      : option.needs === 'hire-purchase'
+        ? canHp
+        : option.needs === 'monthly-snapshot'
+          ? canSnapshot
+          : canReports
   );
   const activeTab: TabId = tabs.some((option) => option.id === tab) ? tab : tabs[0]?.id ?? 'overview';
   const showsPeriod =
@@ -415,6 +425,12 @@ export default function DashboardPage() {
         <div id="dashboard-panel-stock" role="tabpanel" aria-labelledby="dashboard-tab-stock" className="space-y-6">
           <KpiStrip title="Inventory" cells={stockCells} loading={loading} />
           <AlertsCard />
+        </div>
+      )}
+
+      {activeTab === 'snapshot' && (
+        <div id="dashboard-panel-snapshot" role="tabpanel" aria-labelledby="dashboard-tab-snapshot" className="space-y-6">
+          <MonthlySnapshotPanel embedded />
         </div>
       )}
 

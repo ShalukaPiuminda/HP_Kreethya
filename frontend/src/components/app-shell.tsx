@@ -212,6 +212,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Backups & Refresh', href: '/dashboard/backups', icon: Database, superAdminOnly: true },
       { label: 'Activity Log', href: '/dashboard/activity-logs', icon: History, superAdminOnly: true },
       { label: 'Target Setup', href: '/dashboard/targets', icon: Target, superAdminOnly: true },
+      { label: 'Monthly Snapshot', href: '/dashboard/monthly-snapshot', icon: CalendarClock, module: 'monthly-snapshot' },
       { label: 'Reports', href: '/dashboard/reports', icon: ChartNoAxesCombined, module: 'reports' },
       { label: 'Report Builder', href: '/dashboard/report-builder', icon: FileCode2, developerOnly: true },
       { label: 'SMS Notifications', href: '/dashboard/sms', icon: MessageSquareText, module: 'sms', feature: 'sms', exact: true },

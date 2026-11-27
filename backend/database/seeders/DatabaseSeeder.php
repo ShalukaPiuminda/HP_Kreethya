@@ -110,6 +110,19 @@ class DatabaseSeeder extends Seeder
             );
         }
 
+        // Monthly opening snapshot dashboard: managers can view, not regenerate.
+        RolePermission::updateOrCreate(
+            ['role_id' => $managerRole->id, 'module' => 'monthly-snapshot'],
+            [
+                'can_create' => false,
+                'can_read' => true,
+                'can_update' => false,
+                'can_delete' => false,
+                'BC' => 'HQ',
+                'UID' => 'system',
+            ]
+        );
+
         foreach (['customers', 'items', 'sales', 'installments'] as $module) {
             RolePermission::updateOrCreate(
                 ['role_id' => $cashierRole->id, 'module' => $module],

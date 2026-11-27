@@ -302,6 +302,12 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Overview report', 'Trial balance', 'Day-end preview', 'Day-end closing'],
       },
       {
+        module: 'monthly-snapshot',
+        label: 'Monthly Snapshot',
+        description: 'Opening cash, bank, stock, collections and expenses frozen on the 1st, compared with the live position.',
+        coverage: ['Monthly snapshot dashboard (read)', 'Regenerating a snapshot needs Super Admin'],
+      },
+      {
         module: 'sms',
         label: 'SMS Notifications (Premium)',
         description: 'View the SMS log, send custom messages and arrears reminders, resend or delete entries.',
