@@ -109,6 +109,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Suppliers', href: '/dashboard/suppliers', icon: Truck, module: 'suppliers' },
       { label: 'Guarantors', href: '/dashboard/guarantors', icon: UserRoundCheck, module: 'guarantors' },
       { label: 'Schemes', href: '/dashboard/schemas', icon: FileChartColumn, module: 'schemas' },
+      { label: 'Areas & Routes', href: '/dashboard/areas', icon: Map, module: 'areas' },
     ],
   },
   {
@@ -127,7 +128,6 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Operations Setup',
     icon: Settings2,
     items: [
-      { label: 'Areas & Routes', href: '/dashboard/areas', icon: Map, module: 'areas' },
       { label: 'Banks & Branches', href: '/dashboard/banks', icon: Landmark, module: 'banks' },
       { label: 'Salespeople', href: '/dashboard/salespeople', icon: ContactRound, module: 'salesmen' },
       { label: 'Return Reasons', href: '/dashboard/sales-return-reasons', icon: MessageSquareWarning, module: 'sales-return-reasons' },

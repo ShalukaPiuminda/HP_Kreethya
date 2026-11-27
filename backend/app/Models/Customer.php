@@ -10,10 +10,12 @@ class Customer extends Model
     use \App\Models\Concerns\LogsActivity;
 
     protected $table = 'customers';
-    protected $fillable = ['Code', 'name', 'NIC', 'phone', 'phone2', 'address', 'latitude', 'longitude', 'location_note', 'advance_balance', 'BC', 'UID'];
+    protected $fillable = ['Code', 'name', 'NIC', 'phone', 'phone2', 'address', 'area_id', 'route_id', 'latitude', 'longitude', 'location_note', 'advance_balance', 'BC', 'UID'];
     public $timestamps = false;
 
     protected $casts = [
+        'area_id' => 'integer',
+        'route_id' => 'integer',
         'latitude' => 'decimal:7',
         'longitude' => 'decimal:7',
         'advance_balance' => 'decimal:2',
@@ -30,6 +32,16 @@ class Customer extends Model
     {
         $normalised = NotifyLkClient::normalisePhone($value);
         $this->attributes['phone'] = $normalised ? '0'.substr($normalised, 2) : ($value === '' ? null : $value);
+    }
+
+    public function area()
+    {
+        return $this->belongsTo(MArea::class, 'area_id');
+    }
+
+    public function route()
+    {
+        return $this->belongsTo(MRoute::class, 'route_id');
     }
 
     public function invoices()

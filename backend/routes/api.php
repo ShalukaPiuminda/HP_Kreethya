@@ -124,7 +124,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('/v1/makes', App\Http\Controllers\Api\V1\MakeController::class)->middleware('role.permission:makes');
     Route::apiResource('/v1/colors', App\Http\Controllers\Api\V1\ColorController::class)->middleware('role.permission:colors');
     Route::apiResource('/v1/items', App\Http\Controllers\Api\V1\ItemController::class)->middleware('role.permission:items');
-    Route::apiResource('/v1/customers', App\Http\Controllers\Api\V1\CustomerController::class)->middleware('role.permission:customers');
+    // Before the resource, so "area-options" is not read as a customer id.
+    Route::get('/v1/customers/area-options', [App\Http\Controllers\Api\V1\CustomerController::class, 'areaOptions'])->middleware('role.permission:customers');
+    Route::apiResource('/v1/customers',App\Http\Controllers\Api\V1\CustomerController::class)->middleware('role.permission:customers');
     Route::apiResource('/v1/suppliers', App\Http\Controllers\Api\V1\SupplierController::class)->middleware('role.permission:suppliers');
     Route::apiResource('/v1/schemas', App\Http\Controllers\Api\V1\SchemaController::class)->middleware('role.permission:schemas');
     Route::apiResource('/v1/guarantors', App\Http\Controllers\Api\V1\GuarantorController::class)->middleware('role.permission:guarantors');

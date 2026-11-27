@@ -50,6 +50,13 @@ class AreaController extends BranchScopedCrudController
             );
         }
 
+        if ($model->customers()->exists()) {
+            return $this->errorResponse(
+                'Change the area of the customers in this area before deleting it.',
+                422
+            );
+        }
+
         return null;
     }
 }

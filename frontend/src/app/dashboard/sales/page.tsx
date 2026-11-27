@@ -67,6 +67,7 @@ import type {
   PaymentOptions,
 } from '@/lib/payment-options';
 import { MobileInput } from '@/components/mobile-input';
+import { CustomerAreaRouteFields } from '@/components/customer-area-route-fields';
 import { SearchSelect } from '@/components/search-select';
 import { ScanInput } from '@/components/scan-input';
 import { StockQtyInput } from '@/components/stock-qty-input';
@@ -139,6 +140,8 @@ interface CustomerQuickAddForm {
   NIC: string;
   phone: string;
   address: string;
+  area_id: string;
+  route_id: string;
 }
 
 let saleLineKey = 1;
@@ -188,6 +191,8 @@ function blankCustomerQuickAdd(): CustomerQuickAddForm {
     NIC: '',
     phone: '',
     address: '',
+    area_id: '',
+    route_id: '',
   };
 }
 
@@ -781,6 +786,8 @@ export default function SalesPage() {
         NIC: nic || null,
         phone: customerQuickAdd.phone.trim() || null,
         address: customerQuickAdd.address.trim() || null,
+        area_id: customerQuickAdd.area_id ? Number(customerQuickAdd.area_id) : null,
+        route_id: customerQuickAdd.route_id ? Number(customerQuickAdd.route_id) : null,
       });
 
       const createdCustomer = response.data;
@@ -1634,6 +1641,12 @@ export default function SalesPage() {
                 className={inputClass}
               />
             </OperationField>
+            <CustomerAreaRouteFields
+              areaId={customerQuickAdd.area_id}
+              routeId={customerQuickAdd.route_id}
+              onChange={(values) => setCustomerQuickAdd((current) => ({ ...current, ...values }))}
+              className={inputClass}
+            />
             <div className="sm:col-span-2">
               <OperationActions
                 saving={customerSaving}

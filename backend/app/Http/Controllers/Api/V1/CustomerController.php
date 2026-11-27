@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\Customer;
+use App\Models\MArea;
+use App\Models\MRoute;
 use App\Models\RolePermission;
 use App\Models\User;
 use App\Services\CustomerGuarantorService;
@@ -52,6 +54,9 @@ class CustomerController extends GeneratedCodeCrudController
             // Optional extra contact number: landline or another mobile. Not used for SMS.
             'phone2' => ['nullable', 'string', 'max:15', 'regex:/^\+?[0-9][0-9\s\-]{5,14}$/'],
             'address' => ['nullable', 'string'],
+            // Optional; both must belong to this branch, and the route to the area.
+            'area_id' => ['nullable', 'integer', Rule::exists('m_areas', 'id')->where('BC', $this->branchCode())],
+            'route_id' => ['nullable', 'integer', Rule::exists('m_routes', 'id')->where('BC', $this->branchCode())],
             'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
             'location_note' => ['nullable', 'string', 'max:500'],
@@ -72,6 +77,57 @@ class CustomerController extends GeneratedCodeCrudController
             ->select('customers.*')
             ->selectRaw(CustomerSnapshotService::nicLockedSql().' as nic_locked')
             ->selectRaw(app(CustomerGuarantorService::class)->isGuarantorSql().' as is_guarantor');
+    }
+
+    protected function relationships(): array
+    {
+        return ['area:id,name', 'route:id,name,area_id'];
+    }
+
+    /**
+     * Areas and their routes for the customer forms. Served under the customers
+     * permission, so users without access to the Areas & Routes screen can pick one.
+     */
+    public function areaOptions(): JsonResponse
+    {
+        $areas = MArea::query()
+            ->where('BC', $this->branchCode())
+            ->with(['routes' => fn ($query) => $query
+                ->select('id', 'name', 'area_id')
+                ->where('BC', $this->branchCode())
+                ->orderBy('name')])
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        return $this->successResponse($areas, 'Areas and routes retrieved successfully.');
+    }
+
+    /**
+     * Keep the customer's area and route consistent. A route sent on its own
+     * brings its area with it; a route from another area is rejected.
+     */
+    private function matchAreaAndRoute(array $validated, ?Model $model): array
+    {
+        if (! array_key_exists('area_id', $validated) && ! array_key_exists('route_id', $validated)) {
+            return $validated;
+        }
+
+        $routeId = array_key_exists('route_id', $validated) ? $validated['route_id'] : $model?->route_id;
+        if ($routeId === null) {
+            return $validated;
+        }
+
+        $routeAreaId = (int) MRoute::query()->whereKey($routeId)->value('area_id');
+
+        if (! array_key_exists('area_id', $validated)) {
+            $validated['area_id'] = $routeAreaId;
+        } elseif ((int) $validated['area_id'] !== $routeAreaId) {
+            throw ValidationException::withMessages([
+                'route_id' => 'The selected route does not belong to the selected area.',
+            ]);
+        }
+
+        return $validated;
     }
 
     /** The "is_guarantor" toggle from the request: null when it was not sent. */
@@ -148,6 +204,7 @@ class CustomerController extends GeneratedCodeCrudController
             throw ValidationException::withMessages(['latitude' => 'Send both latitude and longitude together, or clear both.']);
         }
         unset($validated['nic_change_reason'], $validated['is_guarantor']);
+        $validated = $this->matchAreaAndRoute($validated, $model);
 
         return parent::prepareValidatedData($validated, $model);
     }

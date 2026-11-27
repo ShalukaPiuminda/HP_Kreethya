@@ -4,7 +4,7 @@ import { BadgeCheck, Lock, UsersRound } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
 import { useAuth } from '@/lib/auth-context';
 import { nicFormHooks, normalizeNic, parseNic } from '@/lib/nic';
-import { CustomerLocationInput } from '@/components/customer-location-input';
+import { CustomerForm, changingLockedNic } from '@/components/customer-form';
 
 interface CustomerRecord extends CrudRecord {
   Code: string;
@@ -14,6 +14,10 @@ interface CustomerRecord extends CrudRecord {
   /** Optional extra contact number (landline or another mobile). */
   phone2: string | null;
   address: string | null;
+  area_id: number | null;
+  route_id: number | null;
+  area?: { id: number; name: string } | null;
+  route?: { id: number; name: string } | null;
   latitude: string | null;
   longitude: string | null;
   location_note: string | null;
@@ -22,11 +26,6 @@ interface CustomerRecord extends CrudRecord {
   nic_locked?: boolean;
   /** True when this customer is also listed as a guarantor. */
   is_guarantor?: boolean;
-}
-
-/** True when this edit changes the NIC of a locked customer. */
-function changingLockedNic(editing: CustomerRecord | null, nic: unknown) {
-  return Boolean(editing?.nic_locked) && normalizeNic(String(nic ?? '')) !== normalizeNic(editing?.NIC);
 }
 
 export default function CustomersPage() {
@@ -45,8 +44,18 @@ export default function CustomersPage() {
       singular="Customer"
       plural="Customers"
       icon={UsersRound}
-      initialValues={{ name: '', NIC: '', nic_change_reason: '', phone: '', phone2: '', address: '', latitude: '', longitude: '', location_note: '', is_guarantor: '1' }}
-      renderFormExtra={(values, onChange) => <CustomerLocationInput values={values} onChange={onChange} />}
+      initialValues={{ name: '', NIC: '', nic_change_reason: '', phone: '', phone2: '', address: '', area_id: '', route_id: '', latitude: '', longitude: '', location_note: '', is_guarantor: '1' }}
+      formWidth="max-w-5xl"
+      renderCustomForm={({ values, setValues, editingRecord, saving, onCancel }) => (
+        <CustomerForm
+          values={values}
+          setValues={setValues}
+          editing={editingRecord}
+          canEditLockedNic={canEditLockedNic}
+          saving={saving}
+          onCancel={onCancel}
+        />
+      )}
       searchKeys={['Code', 'name', 'NIC', 'phone', 'phone2']}
       preparePayload={(payload, editing) => {
         const prepared: Record<string, unknown> = nicHooks.preparePayload(payload);
@@ -112,78 +121,26 @@ export default function CustomersPage() {
           </div>
         );
       }}
+      // Decides what is loaded and sent; the inputs themselves are drawn by CustomerForm.
       fields={[
         { name: 'latitude', label: 'Latitude', type: 'hidden', nullable: true },
         { name: 'longitude', label: 'Longitude', type: 'hidden', nullable: true },
         { name: 'location_note', label: 'Location note', type: 'hidden', nullable: true },
-        {
-          name: 'name',
-          label: 'Customer name',
-          required: true,
-          placeholder: 'Full name',
-        },
-        {
-          name: 'NIC',
-          label: 'NIC',
-          placeholder: '901234567V or 199012304567',
-          maxLength: 15,
-          disabled: (editing) => Boolean(editing?.nic_locked) && !canEditLockedNic,
-          help: (editing) => {
-            if (!editing?.nic_locked) {
-              return 'Optional for cash customers; required for credit sales and HP. Old: 9 digits + V/X. New: 12 digits.';
-            }
-            return canEditLockedNic
-              ? 'Locked: this customer has credit sales or HP agreements. You can change it, but a reason is required.'
-              : 'Locked: this customer has credit sales or HP agreements. Only a manager or admin with the "Edit NIC" permission can change it.';
-          },
-        },
+        { name: 'name', label: 'Customer name' },
+        { name: 'NIC', label: 'NIC' },
         {
           name: 'nic_change_reason',
           label: 'Reason for NIC change',
-          type: 'textarea',
           nullable: true,
-          required: true,
-          placeholder: 'e.g. Typo correction, or new NIC card issued',
-          help: 'Saved in the change history with your name.',
-          span: 2,
           hidden: (editing, values) => !changingLockedNic(editing, values.NIC),
         },
-        {
-          name: 'phone',
-          label: 'Mobile number',
-          type: 'mobile',
-          nullable: true,
-          placeholder: '07XXXXXXXX',
-          help: 'Used for payment and arrears SMS.',
-        },
-        {
-          name: 'phone2',
-          label: 'Other phone (optional)',
-          type: 'tel',
-          nullable: true,
-          maxLength: 15,
-          placeholder: 'Landline or another mobile',
-          help: 'Extra contact number. Not used for SMS.',
-        },
-        {
-          name: 'address',
-          label: 'Address',
-          type: 'textarea',
-          nullable: true,
-          placeholder: 'Postal address',
-          span: 2,
-        },
-        {
-          name: 'is_guarantor',
-          label: 'Also a guarantor',
-          type: 'toggle',
-          span: 2,
-          // Hidden for now (always on for new customers, see preparePayload). Remove this line to show it again.
-          hidden: () => true,
-          help: (editing) => editing?.is_guarantor
-            ? 'Listed in Guarantors with these details. Turn off to remove them from Guarantors (not allowed if they guarantee an HP agreement).'
-            : 'Turn on to add this customer to Guarantors with the same name, NIC, phone and address. Needs a NIC.',
-        },
+        { name: 'phone', label: 'Mobile number', type: 'mobile', nullable: true },
+        { name: 'phone2', label: 'Other phone', nullable: true },
+        { name: 'address', label: 'Address', nullable: true },
+        { name: 'area_id', label: 'Area', valueType: 'number', nullable: true },
+        { name: 'route_id', label: 'Route', valueType: 'number', nullable: true },
+        // The "Also a guarantor" toggle is not on the form for now (see preparePayload).
+        { name: 'is_guarantor', label: 'Also a guarantor', type: 'toggle', hidden: () => true },
       ]}
       columns={[
         {
@@ -233,6 +190,16 @@ export default function CustomersPage() {
               {record.phone2 && <div className="mt-0.5 text-xs text-slate-500">{record.phone2}</div>}
             </div>
           ),
+        },
+        {
+          key: 'area',
+          label: 'Area / Route',
+          render: (record) => record.area ? (
+            <div>
+              <div>{record.area.name}</div>
+              {record.route && <div className="mt-0.5 text-xs text-slate-500">{record.route.name}</div>}
+            </div>
+          ) : <span className="text-xs text-slate-400">—</span>,
         },
         {
           key: 'location', label: 'Location',

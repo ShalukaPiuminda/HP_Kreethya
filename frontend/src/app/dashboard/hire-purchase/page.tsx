@@ -75,6 +75,7 @@ import { smsNote } from '@/lib/sms';
 import { ChequeEntryFields } from '@/components/cheque-entry-fields';
 import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
 import { MobileInput } from '@/components/mobile-input';
+import { CustomerAreaRouteFields } from '@/components/customer-area-route-fields';
 import { SearchSelect } from '@/components/search-select';
 import { StockQtyInput } from '@/components/stock-qty-input';
 import { WarrantyLineBadge } from '@/components/warranty-line-badge';
@@ -184,6 +185,9 @@ type PersonQuickAddForm = {
   NIC: string;
   phone: string;
   address: string;
+  /** Customers only. */
+  area_id: string;
+  route_id: string;
 };
 
 // Installments fall on the same day of the month as the agreement date
@@ -261,6 +265,8 @@ const emptyPersonQuickAdd = (): PersonQuickAddForm => ({
   NIC: '',
   phone: '',
   address: '',
+  area_id: '',
+  route_id: '',
 });
 
 type ScanOutcome = { type: 'success' | 'error'; message: string };
@@ -905,6 +911,10 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         NIC: nic,
         phone: quickAddForm.phone.trim() || null,
         address: quickAddForm.address.trim() || null,
+        ...(quickAddTarget === 'customer' && {
+          area_id: quickAddForm.area_id ? Number(quickAddForm.area_id) : null,
+          route_id: quickAddForm.route_id ? Number(quickAddForm.route_id) : null,
+        }),
       });
       const created = response.data as { Code?: string } | undefined;
 
@@ -1667,6 +1677,14 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
           <OperationField label="Address" className="sm:col-span-2">
             <textarea value={quickAddForm.address} onChange={(event) => setQuickAddForm((current) => ({ ...current, address: event.target.value }))} rows={3} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Postal address" />
           </OperationField>
+          {quickAddTarget === 'customer' && (
+            <CustomerAreaRouteFields
+              areaId={quickAddForm.area_id}
+              routeId={quickAddForm.route_id}
+              onChange={(values) => setQuickAddForm((current) => ({ ...current, ...values }))}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+            />
+          )}
           <div className="sm:col-span-2">
             <OperationActions saving={quickAddSaving} submitLabel={`Create ${quickAddTarget}`} onCancel={() => setQuickAddTarget(null)} disabled={!quickAddForm.name.trim() || quickAddForm.NIC.trim().length < 9} />
           </div>
