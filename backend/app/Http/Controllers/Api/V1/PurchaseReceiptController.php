@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Models\BranchDel;
+use App\Models\Company;
 use App\Models\TPurchaseOrderSum;
 use App\Models\TPurchasesSum;
 use App\Services\PurchaseService;
@@ -81,6 +83,21 @@ class PurchaseReceiptController extends BaseController
             ->firstOrFail();
 
         return $this->successResponse($receipt);
+    }
+
+    public function printData(Request $request, int $purchaseReceipt)
+    {
+        $receipt = TPurchasesSum::query()
+            ->whereKey($purchaseReceipt)
+            ->where('BC', $request->user()->BC)
+            ->with(['supplier', 'order', 'store', 'details.item', 'details.returnDetails'])
+            ->firstOrFail();
+
+        return $this->successResponse([
+            'receipt' => $receipt,
+            'company' => Company::query()->orderBy('id')->first(),
+            'branch' => BranchDel::query()->where('bccode', $receipt->BC)->first(),
+        ]);
     }
 
     public function updateSerials(Request $request, int $purchaseReceipt)

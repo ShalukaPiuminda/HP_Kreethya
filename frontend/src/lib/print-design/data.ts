@@ -2,7 +2,7 @@
 import type { AfterSalesReceiptData } from '@/components/after-sales-receipt';
 import { type HpAgreement, money, shortDate } from '@/lib/hp';
 import { formatCurrency } from '@/lib/inventory';
-import { displayDate, numeric } from '@/lib/purchases';
+import { displayDate, numeric, type PurchaseReceipt, type PurchaseReturn, type SupplierOption } from '@/lib/purchases';
 import type { RenderedLetter } from '@/lib/reminder-letters';
 import type { SalesInvoice } from '@/lib/sales';
 import { formatDate, lineWarranties, warrantySummary } from '@/lib/warranty';
@@ -232,6 +232,101 @@ export function afterSalesData(doc: 'intake' | 'handover', data: AfterSalesRecei
     },
     tables: {},
   };
+}
+
+const supplierFields = (supplier: SupplierOption | undefined, code: string) => ({
+  'supplier.name': supplier?.name || code,
+  'supplier.code': code,
+  'supplier.phone': text(supplier?.phone),
+  'supplier.address': text(supplier?.address),
+});
+
+export function grnData(receipt: PurchaseReceipt): DocData {
+  const net = numeric(receipt.Net_Amount);
+  const paid = numeric(receipt.paid_amount);
+  const returned = numeric(receipt.returned_amount);
+  return {
+    fields: {
+      ...supplierFields(receipt.supplier, receipt.supplier_code),
+      store: receipt.store?.name || `Store ${receipt.store_id}`,
+      entered_by: text(receipt.UID),
+      grn_no: receipt.Invoice_no,
+      grn_date: displayDate(receipt.Invoice_date),
+      reference_no: text(receipt.Ref_no),
+      purchase_order_no: receipt.purchase_order_no || 'Direct receipt',
+      payment_status: receipt.payment_status.charAt(0).toUpperCase() + receipt.payment_status.slice(1),
+      gross_amount: formatCurrency(numeric(receipt.Gross_Amount)),
+      discount: formatCurrency(numeric(receipt.Discount)),
+      net_amount: formatCurrency(net),
+      paid_amount: formatCurrency(paid),
+      returned_amount: formatCurrency(returned),
+      balance_due: formatCurrency(Math.max(0, net - paid - returned)),
+      'pay.cash': formatCurrency(numeric(receipt.cash_payment)),
+      'pay.cheque': formatCurrency(numeric(receipt.cheque_payment)),
+      total_qty: String(receipt.details.reduce((sum, d) => sum + d.QTY + numeric(d.free_qty), 0)),
+      line_count: String(receipt.details.length),
+    },
+    tables: {
+      items: receipt.details.map((detail, index) => {
+        const description = detail.Item_description || detail.item?.item_description || '—';
+        const free = numeric(detail.free_qty);
+        return {
+          no: String(index + 1),
+          code: detail.Item_code,
+          description,
+          item: `${detail.Item_code}\n${description}`,
+          serial: serialList(detail.serial_numbers, detail.batch_no),
+          qty: String(detail.QTY),
+          free_qty: free > 0 ? String(free) : '—',
+          total_qty: String(detail.QTY + free),
+          unit_cost: plain(detail.Unit_price),
+          sales_price: plain(detail.Sales_price),
+          discount: plain(detail.Discount),
+          net: plain(detail.Net_value),
+        };
+      }),
+    },
+  };
+}
+
+export function purchaseReturnData(purchaseReturn: PurchaseReturn): DocData {
+  return {
+    fields: {
+      ...supplierFields(purchaseReturn.supplier, purchaseReturn.supplier_code),
+      store: purchaseReturn.store?.name || (purchaseReturn.store_id ? `Store ${purchaseReturn.store_id}` : ''),
+      entered_by: text(purchaseReturn.UID),
+      return_no: purchaseReturn.return_no,
+      return_date: displayDate(purchaseReturn.return_date),
+      grn_no: purchaseReturn.grn_no,
+      grn_date: purchaseReturn.purchase?.Invoice_date ? displayDate(purchaseReturn.purchase.Invoice_date) : '',
+      reason: text(purchaseReturn.reason),
+      total_amount: formatCurrency(numeric(purchaseReturn.total_amount)),
+      payable_adjustment: formatCurrency(numeric(purchaseReturn.payable_adjustment)),
+      refund_amount: formatCurrency(numeric(purchaseReturn.refund_amount)),
+      refund_method: refundMethodLabel(purchaseReturn.refund_method),
+      total_qty: String(purchaseReturn.details.reduce((sum, d) => sum + d.qty, 0)),
+      line_count: String(purchaseReturn.details.length),
+    },
+    tables: {
+      items: purchaseReturn.details.map((detail, index) => {
+        const description = detail.item?.item_description || '—';
+        return {
+          no: String(index + 1),
+          code: detail.item_code,
+          description,
+          item: `${detail.item_code}\n${description}`,
+          serial: serialList(detail.serial_numbers, detail.batch_no),
+          qty: String(detail.qty),
+          unit_cost: plain(detail.unit_cost),
+          amount: plain(detail.amount),
+        };
+      }),
+    },
+  };
+}
+
+export function refundMethodLabel(method: PurchaseReturn['refund_method']): string {
+  return method === 'cash' ? 'Cash' : method === 'bank_transfer' ? 'Bank transfer' : '';
 }
 
 export function reminderLetterData(letter: RenderedLetter): DocData {

@@ -170,6 +170,10 @@ function openBarcodeLabels(receiptId: number, autoPrint = false) {
   window.open(`/dashboard/purchases/${receiptId}/barcodes${autoPrint ? '?auto=1' : ''}`, '_blank');
 }
 
+function openGrnPrint(receiptId: number) {
+  window.open(`/dashboard/purchases/${receiptId}/print`, '_blank');
+}
+
 /** Enter in a serial box (e.g. from a scanner) moves to the next serial box instead of posting the GRN. */
 function focusNextSerialInput(event: React.KeyboardEvent<HTMLInputElement>) {
   if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
@@ -854,6 +858,16 @@ export default function PurchasesPage() {
             {notice.type === 'success' && labelReceiptId && (
               <button
                 type="button"
+                onClick={() => openGrnPrint(labelReceiptId)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-indigo-700"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Print GRN
+              </button>
+            )}
+            {notice.type === 'success' && labelReceiptId && (
+              <button
+                type="button"
                 onClick={() => openBarcodeLabels(labelReceiptId, true)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-700"
               >
@@ -1002,6 +1016,14 @@ export default function PurchasesPage() {
                             )}
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => openGrnPrint(receipt.id)}
+                          className="inline-flex items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50/70 p-1.5 text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100 hover:text-indigo-900"
+                          title="Print GRN"
+                        >
+                          <FileText className="h-4 w-4" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => openBarcodeLabels(receipt.id)}
@@ -1704,6 +1726,7 @@ export default function PurchasesPage() {
           canEditSerials={canCreate}
           onEditSerial={(detailId) => openSerialEditModal(viewingReceipt, detailId)}
           onPrintLabels={(receiptId) => openBarcodeLabels(receiptId)}
+          onPrintGrn={openGrnPrint}
         />
       )}
 

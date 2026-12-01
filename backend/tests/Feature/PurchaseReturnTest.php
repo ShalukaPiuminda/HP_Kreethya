@@ -147,6 +147,34 @@ class PurchaseReturnTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('items.0.serial_numbers');
     }
 
+    public function test_grn_and_return_print_data_and_designs_are_available(): void
+    {
+        $this->enableFeatures(Features::PURCHASE_RETURN);
+        $grn = $this->createGrn();
+
+        $this->getJson("/api/v1/purchase-receipts/{$grn->id}/print-data")
+            ->assertOk()
+            ->assertJsonPath('data.receipt.Invoice_no', $grn->Invoice_no)
+            ->assertJsonPath('data.receipt.supplier.name', 'Main Supplier')
+            ->assertJsonCount(2, 'data.receipt.details');
+
+        $returnId = $this->postJson('/api/v1/purchase-returns', [
+            'return_date' => '2026-12-02',
+            'grn_no' => $grn->Invoice_no,
+            'reason' => 'Damaged',
+            'items' => [['purchase_detail_id' => $this->detailId($grn, 'ITM-STANDARD'), 'qty' => 3]],
+        ])->assertCreated()->json('data.id');
+
+        $this->getJson("/api/v1/purchase-returns/{$returnId}/print-data")
+            ->assertOk()
+            ->assertJsonPath('data.purchase_return.grn_no', $grn->Invoice_no)
+            ->assertJsonPath('data.purchase_return.purchase.Invoice_no', $grn->Invoice_no)
+            ->assertJsonPath('data.purchase_return.details.0.item.item_description', 'Standard Item');
+
+        $this->getJson('/api/v1/print-designs/purchase_grn')->assertOk()->assertJsonPath('data.template', null);
+        $this->getJson('/api/v1/print-designs/purchase_return')->assertOk()->assertJsonPath('data.template', null);
+    }
+
     public function test_return_on_fully_paid_grn_records_supplier_refund(): void
     {
         $this->enableFeatures(Features::PURCHASE_RETURN);

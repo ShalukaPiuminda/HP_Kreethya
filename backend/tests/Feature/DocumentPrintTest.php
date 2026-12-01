@@ -48,6 +48,15 @@ class DocumentPrintTest extends TestCase
         $this->getJson('/api/v1/document-prints/hp-invoice/15')->assertJsonPath('data.print_count', 0);
     }
 
+    public function test_purchase_grn_and_return_prints_are_counted_separately(): void
+    {
+        $this->actingAsBranch('HQ', 'admin');
+
+        $this->postJson('/api/v1/document-prints/purchase-grn/7')->assertOk()->assertJsonPath('data.print_count', 1);
+        $this->getJson('/api/v1/document-prints/purchase-grn/7')->assertJsonPath('data.print_count', 1);
+        $this->getJson('/api/v1/document-prints/purchase-return/7')->assertOk()->assertJsonPath('data.print_count', 0);
+    }
+
     public function test_counts_are_scoped_to_the_branch(): void
     {
         $this->actingAsBranch('HQ', 'admin');

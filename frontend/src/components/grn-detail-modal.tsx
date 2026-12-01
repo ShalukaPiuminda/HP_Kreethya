@@ -35,6 +35,7 @@ export interface GrnDetailModalProps {
   onEditSerial?: (detailId: number) => void;
   canEditSerials?: boolean;
   onPrintLabels?: (receiptId: number) => void;
+  onPrintGrn?: (receiptId: number) => void;
 }
 
 export function GrnDetailModal({
@@ -44,6 +45,7 @@ export function GrnDetailModal({
   onEditSerial,
   canEditSerials = false,
   onPrintLabels,
+  onPrintGrn,
 }: GrnDetailModalProps) {
   const [copiedSerial, setCopiedSerial] = useState<string | null>(null);
   const [expandedSerials, setExpandedSerials] = useState<Record<number, boolean>>({});
@@ -129,6 +131,16 @@ export function GrnDetailModal({
             </div>
 
             <div className="flex items-center gap-2">
+              {onPrintGrn && (
+                <button
+                  type="button"
+                  onClick={() => onPrintGrn(receipt.id)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm transition hover:bg-indigo-100 hover:text-indigo-800"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Print GRN
+                </button>
+              )}
               {onPrintLabels && (
                 <button
                   type="button"
@@ -672,7 +684,17 @@ export function GrnDetailModal({
 
         {/* Modal Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5">
-          <div>
+          <div className="flex flex-wrap items-center gap-3">
+            {onPrintGrn && (
+              <button
+                type="button"
+                onClick={() => onPrintGrn(receipt.id)}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
+              >
+                <Printer className="h-4 w-4" />
+                Print GRN
+              </button>
+            )}
             {onPrintLabels && (
               <button
                 type="button"

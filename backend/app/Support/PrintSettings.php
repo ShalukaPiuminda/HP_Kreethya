@@ -29,6 +29,8 @@ class PrintSettings
         'installment_receipt' => ['label' => 'Installment receipt', 'width_mm' => 140, 'height_mm' => 0, 'margin_y_mm' => 18, 'margin_x_mm' => 18],
         'after_sales_receipt' => ['label' => 'Service / warranty receipt', 'width_mm' => 245, 'height_mm' => 140, 'margin_y_mm' => 8, 'margin_x_mm' => 8],
         'reminder_letter' => ['label' => 'Reminder letter', 'width_mm' => 210, 'height_mm' => 297, 'margin_y_mm' => 15, 'margin_x_mm' => 15],
+        'purchase_grn' => ['label' => 'Purchase GRN', 'width_mm' => 210, 'height_mm' => 297, 'margin_y_mm' => 10, 'margin_x_mm' => 10],
+        'purchase_return' => ['label' => 'Purchase return', 'width_mm' => 210, 'height_mm' => 297, 'margin_y_mm' => 10, 'margin_x_mm' => 10],
     ];
 
     public const FIELDS = ['width_mm', 'height_mm', 'margin_y_mm', 'margin_x_mm'];

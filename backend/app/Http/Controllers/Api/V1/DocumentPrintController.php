@@ -21,6 +21,8 @@ class DocumentPrintController extends BaseController
         'hp-invoice',
         'hp-downpayment',
         'hp-installment-receipt',
+        'purchase-grn',
+        'purchase-return',
     ];
 
     /** How many times the document has been printed so far. */

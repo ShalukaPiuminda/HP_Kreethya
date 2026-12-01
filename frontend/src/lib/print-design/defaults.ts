@@ -188,6 +188,49 @@ export function defaultTemplate(key: DesignDocumentKey, paper: PrintSize & Parti
       bottom, { bold: false }
     );
     t(mx, bottom + 7, width, 4, `System generated on {{printed_at}} · {{doc_no}}${handover ? ' · {{handled_by}}' : ''}`, { align: 'center', fontSize: 7.5 });
+  } else if (key === 'purchase_grn' || key === 'purchase_return') {
+    const grn = key === 'purchase_grn';
+    let y = header(
+      grn ? 'Goods Received Note' : 'Purchase Return',
+      grn ? 'GRN: {{grn_no}}\nDate: {{grn_date}}' : 'Return: {{return_no}}\nDate: {{return_date}}'
+    );
+    t(right - 50, y, 50, 5, '{{reprint}}', { align: 'right', bold: true });
+    y += 5;
+    t(mx, y + 1, width * 0.55, 20, `${grn ? 'SUPPLIER' : 'RETURNED TO'}\n{{supplier.name}} ({{supplier.code}})\n{{supplier.phone}}\n{{supplier.address}}`);
+    t(
+      mx + width * 0.58, y + 1, width * 0.42, 20,
+      grn
+        ? 'Supplier ref: {{reference_no}}\nPO: {{purchase_order_no}}\nStore: {{store}}\nPayment: {{payment_status}}'
+        : 'Original GRN: {{grn_no}}\nGRN date: {{grn_date}}\nStore: {{store}}\nReason: {{reason}}',
+      { align: 'right' }
+    );
+    y += 23;
+
+    const below = grn ? 48 : 40;
+    const tableH = roll ? 20 : Math.max(20, H - my - y - below);
+    const items = table(
+      'items',
+      grn ? ['no', 'item', 'serial', 'qty', 'free_qty', 'unit_cost', 'discount', 'net'] : ['no', 'item', 'serial', 'qty', 'unit_cost', 'amount'],
+      y, tableH, { fontSize: font - 0.5 }
+    );
+    const f = { follows: items.id };
+    const after = y + tableH + 1;
+    const totalsX = mx + width * 0.52;
+    const totalsW = width * 0.48;
+
+    if (grn) {
+      t(mx, after + 1, width * 0.48, 14, 'Total units ({{line_count}} lines): {{total_qty}}\nPaid by cash: {{pay.cash}}\nPaid by cheque: {{pay.cheque}}', { ...f, fontSize: font - 0.5 });
+      t(totalsX, after + 1, totalsW, 9, 'Gross amount: {{gross_amount}}\nGRN discount: {{discount}}', { ...f, align: 'right' });
+      t(totalsX, after + 10.5, totalsW, 5.5, 'Net amount: {{net_amount}}', { ...f, align: 'right', bold: true, border: 'top', fontSize: font + 2 });
+      t(totalsX, after + 16.5, totalsW, 13, 'Paid amount: {{paid_amount}}\nReturned: {{returned_amount}}\nBalance due: {{balance_due}}', { ...f, align: 'right' });
+      signatures(['Received by (Store)', 'Checked by', 'Authorized signature'], after + 38, f);
+    } else {
+      t(mx, after + 1, width * 0.48, 9, 'Total qty ({{line_count}} lines): {{total_qty}}\nRefund method: {{refund_method}}', { ...f, fontSize: font - 0.5 });
+      t(totalsX, after + 1, totalsW, 5.5, 'Return total: {{total_amount}}', { ...f, align: 'right', bold: true, border: 'top', fontSize: font + 2 });
+      t(totalsX, after + 7.5, totalsW, 9, 'Payable reduced: {{payable_adjustment}}\nSupplier refund: {{refund_amount}}', { ...f, align: 'right' });
+      signatures(['Prepared by', 'Supplier acknowledgement', 'Authorized signature'], after + 30, f);
+    }
+    t(mx, roll ? after + (grn ? 46 : 38) : H - my - 4, width, 4, `System generated on {{printed_at}} · ${grn ? '{{grn_no}}' : '{{return_no}}'} · {{entered_by}}`, { align: 'center', fontSize: 7, ...(roll ? f : {}) });
   } else {
     font = 11;
     add('logo', mx, my, 24, 22);

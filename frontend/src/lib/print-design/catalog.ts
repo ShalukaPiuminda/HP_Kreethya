@@ -167,6 +167,51 @@ const AFTER_SALES: FieldInfo[] = [
   REPRINT,
 ];
 
+const PURCHASE_COMMON: FieldInfo[] = [
+  f('supplier.name', 'Supplier name', 'Sample Distributors (Pvt) Ltd'),
+  f('supplier.code', 'Supplier code', 'SUP0001'),
+  f('supplier.phone', 'Supplier phone', '011 222 3333'),
+  f('supplier.address', 'Supplier address', '45, Galle Road, Colombo 03'),
+  f('store', 'Store', 'Main Store'),
+  f('entered_by', 'Entered by (user)', 'storekeeper1'),
+];
+
+const grnItems: TableInfo = {
+  source: 'items',
+  label: 'Received lines',
+  columns: [
+    NO, ITEM, SERIAL,
+    col('qty', 'Qty', 7, 'right'),
+    col('free_qty', 'Free', 6, 'right'),
+    col('unit_cost', 'Unit cost', 13, 'right'),
+    col('discount', 'Discount', 11, 'right'),
+    col('net', 'Net value', 14, 'right'),
+    CODE, DESCRIPTION,
+    col('total_qty', 'Total units', 8, 'right'),
+    col('sales_price', 'Sales price', 13, 'right'),
+  ],
+  sample: (index) => ({
+    ...sampleItem(index),
+    free_qty: index === 0 ? '1' : '0',
+    total_qty: index === 0 ? '2' : '1',
+    unit_cost: '48,000.00',
+    sales_price: '54,990.00',
+    net: '48,000.00',
+  }),
+};
+
+const returnItems: TableInfo = {
+  source: 'items',
+  label: 'Returned lines',
+  columns: [
+    NO, ITEM, SERIAL, QTY,
+    col('unit_cost', 'Unit cost', 16, 'right'),
+    col('amount', 'Amount', 17, 'right'),
+    CODE, DESCRIPTION,
+  ],
+  sample: (index) => ({ ...sampleItem(index), unit_cost: '48,000.00', amount: '48,000.00' }),
+};
+
 const BASE: DocumentInfo[] = [
   {
     key: 'sales_invoice',
@@ -282,6 +327,52 @@ const BASE: DocumentInfo[] = [
       f('stage', 'Reminder stage', 'First Reminder'),
     ],
     tables: [],
+  },
+  {
+    key: 'purchase_grn',
+    label: 'Purchase GRN',
+    paperKey: 'purchase_grn',
+    fields: [
+      ...PURCHASE_COMMON,
+      f('grn_no', 'GRN number', 'GRN-000123'),
+      f('grn_date', 'GRN date', 'Nov 25, 2026'),
+      f('reference_no', 'Supplier invoice / reference', 'SUP-INV-778'),
+      f('purchase_order_no', 'Purchase order', 'PO-000045'),
+      f('payment_status', 'Payment status', 'Partial'),
+      f('gross_amount', 'Gross amount', 'LKR 164,970.00'),
+      f('discount', 'GRN discount', 'LKR 4,970.00'),
+      f('net_amount', 'Net amount', 'LKR 160,000.00'),
+      f('paid_amount', 'Paid amount', 'LKR 100,000.00'),
+      f('returned_amount', 'Returned amount', 'LKR 0.00'),
+      f('balance_due', 'Balance due', 'LKR 60,000.00'),
+      f('pay.cash', 'Paid by cash', 'LKR 50,000.00'),
+      f('pay.cheque', 'Paid by cheque', 'LKR 50,000.00'),
+      f('total_qty', 'Total quantity (incl. free)', '3'),
+      f('line_count', 'Number of item lines', '3'),
+      REPRINT,
+    ],
+    tables: [grnItems],
+  },
+  {
+    key: 'purchase_return',
+    label: 'Purchase return',
+    paperKey: 'purchase_return',
+    fields: [
+      ...PURCHASE_COMMON,
+      f('return_no', 'Return number', 'PRN-000012'),
+      f('return_date', 'Return date', 'Nov 27, 2026'),
+      f('grn_no', 'Original GRN', 'GRN-000123'),
+      f('grn_date', 'GRN date', 'Nov 25, 2026'),
+      f('reason', 'Reason', 'Damaged on arrival'),
+      f('total_amount', 'Return total', 'LKR 54,990.00'),
+      f('payable_adjustment', 'Payable reduced', 'LKR 54,990.00'),
+      f('refund_amount', 'Supplier refund', 'LKR 0.00'),
+      f('refund_method', 'Refund method', ''),
+      f('total_qty', 'Total quantity', '1'),
+      f('line_count', 'Number of item lines', '1'),
+      REPRINT,
+    ],
+    tables: [returnItems],
   },
 ];
 

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Models\BranchDel;
+use App\Models\Company;
 use App\Models\TPurchaseReturnSum;
 use App\Services\PurchaseService;
 use Illuminate\Http\Request;
@@ -53,6 +55,21 @@ class PurchaseReturnController extends BaseController
             ->firstOrFail();
 
         return $this->successResponse($return);
+    }
+
+    public function printData(Request $request, int $purchaseReturn)
+    {
+        $return = TPurchaseReturnSum::query()
+            ->whereKey($purchaseReturn)
+            ->where('BC', $request->user()->BC)
+            ->with(['purchase', 'supplier', 'store', 'details.item'])
+            ->firstOrFail();
+
+        return $this->successResponse([
+            'purchase_return' => $return,
+            'company' => Company::query()->orderBy('id')->first(),
+            'branch' => BranchDel::query()->where('bccode', $return->BC)->first(),
+        ]);
     }
 
     private function validateReturn(Request $request): array

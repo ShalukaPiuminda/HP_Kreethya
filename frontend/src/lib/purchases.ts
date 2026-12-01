@@ -3,6 +3,7 @@ export interface SupplierOption {
   Code: string;
   name: string;
   phone: string | null;
+  address?: string | null;
 }
 
 export interface PurchaseItemOption {
@@ -115,6 +116,7 @@ export interface PurchaseReceipt {
   credit_payment?: string | number;
   cheque_payment?: string | number;
   payment_status: 'unpaid' | 'partial' | 'paid';
+  UID?: string | null;
   supplier?: SupplierOption;
   store?: PurchaseStore;
   order?: PurchaseOrder;
@@ -162,8 +164,10 @@ export interface PurchaseReturn {
   payable_adjustment: string | number;
   refund_amount: string | number;
   refund_method: 'cash' | 'bank_transfer' | null;
+  UID?: string | null;
   supplier?: SupplierOption;
   store?: PurchaseStore;
+  purchase?: Pick<PurchaseReceipt, 'id' | 'Invoice_no' | 'Invoice_date' | 'Ref_no'> | null;
   details: PurchaseReturnDetail[];
 }
 

@@ -9,7 +9,9 @@ export type DesignDocumentKey =
   | 'installment_receipt'
   | 'after_sales_intake'
   | 'after_sales_handover'
-  | 'reminder_letter';
+  | 'reminder_letter'
+  | 'purchase_grn'
+  | 'purchase_return';
 
 export type ElementType = 'text' | 'logo' | 'line' | 'box' | 'table';
 export type Align = 'left' | 'center' | 'right';

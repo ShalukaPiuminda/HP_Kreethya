@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, RefreshCcw, RotateCcw, Search } from 'lucide-react';
+import { Building2, Eye, Plus, Printer, Receipt, RefreshCcw, RotateCcw, Search, Store } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationActions,
@@ -23,6 +23,11 @@ import {
   PurchaseReturn,
 } from '@/lib/purchases';
 import { SearchSelect } from '@/components/search-select';
+import { refundMethodLabel } from '@/lib/print-design/data';
+
+function openReturnPrint(returnId: number) {
+  window.open(`/dashboard/purchase-returns/${returnId}/print`, '_blank');
+}
 
 interface ReturnLineForm {
   purchase_detail_id: number;
@@ -52,6 +57,7 @@ export default function PurchaseReturnsPage() {
   const [returns, setReturns] = useState<PurchaseReturn[]>([]);
   const [receipts, setReceipts] = useState<PurchaseReceipt[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const [viewing, setViewing] = useState<PurchaseReturn | null>(null);
   const [returnDate, setReturnDate] = useState(dateInputValue());
   const [grnNo, setGrnNo] = useState('');
   const [reason, setReason] = useState('');
@@ -207,12 +213,12 @@ export default function PurchaseReturnsPage() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[950px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3.5">Return</th><th className="px-5 py-3.5">GRN</th><th className="px-5 py-3.5">Reason</th><th className="px-5 py-3.5 text-right">Items</th><th className="px-5 py-3.5 text-right">Payable</th><th className="px-5 py-3.5 text-right">Refund</th><th className="px-5 py-3.5 text-right">Total</th></tr></thead>
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3.5">Return</th><th className="px-5 py-3.5">GRN</th><th className="px-5 py-3.5">Reason</th><th className="px-5 py-3.5 text-right">Items</th><th className="px-5 py-3.5 text-right">Payable</th><th className="px-5 py-3.5 text-right">Refund</th><th className="px-5 py-3.5 text-right">Total</th><th className="px-5 py-3.5 text-right">Actions</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {loading ? <LoadingTableRow columns={7} label="Loading purchase returns..." /> : filteredReturns.length === 0 ? (
-                <tr><td colSpan={7} className="px-5 py-14 text-center text-slate-400">No purchase returns found.</td></tr>
+              {loading ? <LoadingTableRow columns={8} label="Loading purchase returns..." /> : filteredReturns.length === 0 ? (
+                <tr><td colSpan={8} className="px-5 py-14 text-center text-slate-400">No purchase returns found.</td></tr>
               ) : filteredReturns.map((purchaseReturn) => (
-                <tr key={purchaseReturn.id} className="hover:bg-slate-50">
+                <tr key={purchaseReturn.id} onClick={() => setViewing(purchaseReturn)} className="cursor-pointer hover:bg-slate-50" title="Click to view details">
                   <td className="px-5 py-4"><div className="font-mono text-xs font-bold text-indigo-700">{purchaseReturn.return_no}</div><div className="mt-1 text-xs text-slate-500">{displayDate(purchaseReturn.return_date)}</div></td>
                   <td className="px-5 py-4"><div className="font-mono text-xs font-semibold">{purchaseReturn.grn_no}</div><div className="mt-1 text-xs text-slate-400">{purchaseReturn.supplier?.name || purchaseReturn.supplier_code}</div></td>
                   <td className="px-5 py-4 text-slate-700">{purchaseReturn.reason || '-'}</td>
@@ -220,12 +226,24 @@ export default function PurchaseReturnsPage() {
                   <td className="px-5 py-4 text-right text-emerald-700">{formatCurrency(numeric(purchaseReturn.payable_adjustment))}</td>
                   <td className="px-5 py-4 text-right text-amber-700">{formatCurrency(numeric(purchaseReturn.refund_amount))}</td>
                   <td className="px-5 py-4 text-right font-bold">{formatCurrency(numeric(purchaseReturn.total_amount))}</td>
+                  <td className="px-5 py-4 text-right">
+                    <div className="flex items-center justify-end gap-1.5" onClick={(event) => event.stopPropagation()}>
+                      <button type="button" onClick={() => setViewing(purchaseReturn)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700" title="View return details">
+                        <Eye className="h-3.5 w-3.5 text-slate-500" /> View
+                      </button>
+                      <button type="button" onClick={() => openReturnPrint(purchaseReturn.id)} className="inline-flex items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50/70 p-1.5 text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100" title="Print purchase return">
+                        <Printer className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
+
+      {viewing && <PurchaseReturnDetailModal purchaseReturn={viewing} onClose={() => setViewing(null)} />}
 
       {showForm && (
         <OperationModal title="New Purchase Return" description="Only quantities not previously returned remain selectable." onClose={() => !saving && setShowForm(false)} width="max-w-5xl">
@@ -266,6 +284,97 @@ export default function PurchaseReturnsPage() {
         </OperationModal>
       )}
     </div>
+  );
+}
+
+function PurchaseReturnDetailModal({ purchaseReturn, onClose }: { purchaseReturn: PurchaseReturn; onClose: () => void }) {
+  const totalQty = purchaseReturn.details.reduce((sum, line) => sum + line.qty, 0);
+  const refund = numeric(purchaseReturn.refund_amount);
+
+  return (
+    <OperationModal
+      title={`Purchase Return · ${purchaseReturn.return_no}`}
+      description={`Returned on ${displayDate(purchaseReturn.return_date)} against GRN ${purchaseReturn.grn_no}`}
+      icon={RotateCcw}
+      onClose={onClose}
+      width="max-w-5xl"
+    >
+      <div className="space-y-6 p-6">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-inset ring-indigo-100"><Building2 className="h-5 w-5" /></span>
+            <div className="min-w-0">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Supplier</span>
+              <div className="mt-1 truncate font-bold text-slate-900">{purchaseReturn.supplier?.name ?? purchaseReturn.supplier_code}</div>
+              <div className="mt-1 font-mono text-xs text-slate-500">{purchaseReturn.supplier_code}{purchaseReturn.supplier?.phone ? ` · ${purchaseReturn.supplier.phone}` : ''}</div>
+            </div>
+          </div>
+          <div className="flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-100"><Store className="h-5 w-5" /></span>
+            <div className="min-w-0">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Store / GRN</span>
+              <div className="mt-1 truncate font-bold text-slate-900">{purchaseReturn.store?.name ?? (purchaseReturn.store_id ? `Store #${purchaseReturn.store_id}` : '—')}</div>
+              <div className="mt-1 font-mono text-xs text-slate-500">GRN {purchaseReturn.grn_no}</div>
+            </div>
+          </div>
+          <div className="flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-100"><Receipt className="h-5 w-5" /></span>
+            <div className="min-w-0">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Reason</span>
+              <div className="mt-1 text-sm font-semibold text-slate-900">{purchaseReturn.reason || 'No reason recorded'}</div>
+              {purchaseReturn.UID && <div className="mt-1 text-xs text-slate-500">Entered by {purchaseReturn.UID}</div>}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <OperationMetric label="Return Total" value={formatCurrency(numeric(purchaseReturn.total_amount))} tone="indigo" />
+          <OperationMetric label="Payable Reduced" value={formatCurrency(numeric(purchaseReturn.payable_adjustment))} tone="emerald" />
+          <OperationMetric label="Supplier Refund" value={formatCurrency(refund)} tone="amber" />
+          <OperationMetric label="Refund Method" value={refund > 0 ? refundMethodLabel(purchaseReturn.refund_method) || '—' : 'Not applicable'} />
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-slate-200">
+          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
+            <h3 className="text-sm font-bold">Returned Lines</h3>
+            <span className="text-xs text-slate-500">{purchaseReturn.details.length} lines · {totalQty} units</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <tr><th className="px-4 py-3">#</th><th className="px-4 py-3">Item</th><th className="px-4 py-3">Batch / Serials</th><th className="px-4 py-3 text-right">Qty</th><th className="px-4 py-3 text-right">Unit Cost</th><th className="px-4 py-3 text-right">Amount</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {purchaseReturn.details.map((detail, index) => (
+                  <tr key={detail.id}>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-400">{index + 1}</td>
+                    <td className="px-4 py-3"><div className="font-semibold text-slate-900">{detail.item?.item_description ?? detail.item_code}</div><div className="mt-0.5 font-mono text-xs font-bold text-indigo-700">{detail.item_code}</div></td>
+                    <td className="px-4 py-3">
+                      {detail.serial_numbers?.length ? (
+                        <div className="flex flex-wrap gap-1">{detail.serial_numbers.map((serial) => <span key={serial} className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">{serial}</span>)}</div>
+                      ) : <span className="font-mono text-xs text-slate-500">{detail.batch_no || '—'}</span>}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold">{detail.qty}</td>
+                    <td className="px-4 py-3 text-right font-mono">{formatCurrency(numeric(detail.unit_cost))}</td>
+                    <td className="px-4 py-3 text-right font-bold">{formatCurrency(numeric(detail.amount))}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-semibold">
+                <tr><td colSpan={3} className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600">Totals</td><td className="px-4 py-3 text-right font-bold">{totalQty}</td><td /><td className="px-4 py-3 text-right font-bold text-indigo-900">{formatCurrency(numeric(purchaseReturn.total_amount))}</td></tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5">
+          <button type="button" onClick={() => openReturnPrint(purchaseReturn.id)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700">
+            <Printer className="h-4 w-4" /> Print Purchase Return
+          </button>
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-300 bg-white px-6 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">Close</button>
+        </div>
+      </div>
+    </OperationModal>
   );
 }
 

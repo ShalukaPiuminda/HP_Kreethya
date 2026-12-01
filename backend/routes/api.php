@@ -193,6 +193,8 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:purchases');
     Route::get('/v1/purchase-receipts/{purchaseReceipt}', [App\Http\Controllers\Api\V1\PurchaseReceiptController::class, 'show'])
         ->middleware('role.permission:purchases');
+    Route::get('/v1/purchase-receipts/{purchaseReceipt}/print-data', [App\Http\Controllers\Api\V1\PurchaseReceiptController::class, 'printData'])
+        ->middleware('role.permission:purchases');
     Route::patch('/v1/purchase-receipts/{purchaseReceipt}/serials', [App\Http\Controllers\Api\V1\PurchaseReceiptController::class, 'updateSerials'])
         ->middleware('role.permission:purchases');
 
@@ -201,6 +203,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/purchase-returns', [App\Http\Controllers\Api\V1\PurchaseReturnController::class, 'store'])
         ->middleware(['feature:purchase_return', 'role.permission:purchases']);
     Route::get('/v1/purchase-returns/{purchaseReturn}', [App\Http\Controllers\Api\V1\PurchaseReturnController::class, 'show'])
+        ->middleware(['feature:purchase_return', 'role.permission:purchases']);
+    Route::get('/v1/purchase-returns/{purchaseReturn}/print-data', [App\Http\Controllers\Api\V1\PurchaseReturnController::class, 'printData'])
         ->middleware(['feature:purchase_return', 'role.permission:purchases']);
 
     Route::get('/v1/barcode-prints', [App\Http\Controllers\Api\V1\BarcodePrintController::class, 'index'])

@@ -11,7 +11,9 @@ export type TrackedDocumentType =
   | 'warranty-handover'
   | 'hp-invoice'
   | 'hp-downpayment'
-  | 'hp-installment-receipt';
+  | 'hp-installment-receipt'
+  | 'purchase-grn'
+  | 'purchase-return';
 
 interface PrintStatus {
   print_count: number;

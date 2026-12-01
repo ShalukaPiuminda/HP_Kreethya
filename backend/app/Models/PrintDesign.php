@@ -19,6 +19,8 @@ class PrintDesign extends Model
         'after_sales_intake',
         'after_sales_handover',
         'reminder_letter',
+        'purchase_grn',
+        'purchase_return',
     ];
 
     protected $fillable = ['document_key', 'template', 'active', 'updated_by'];
