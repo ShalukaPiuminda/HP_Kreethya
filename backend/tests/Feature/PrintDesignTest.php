@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Role;
+use App\Models\RolePermission;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -94,6 +95,38 @@ class PrintDesignTest extends TestCase
         $this->getJson('/api/v1/developer/print-designs/sales_invoice')->assertForbidden();
         $this->save($this->template())->assertForbidden();
         $this->deleteJson('/api/v1/developer/print-designs/sales_invoice')->assertForbidden();
+    }
+
+    public function test_client_designer_requires_the_feature_and_role_permissions(): void
+    {
+        $role = Role::create(['name' => 'Layout editor']);
+        $this->admin->update(['role_id' => $role->id]);
+        $url = '/api/v1/print-designer/sales_invoice';
+        $payload = ['active' => true, 'template' => $this->template()];
+
+        Sanctum::actingAs($this->developer);
+        $this->putJson('/api/v1/developer/features/print_designer', ['enabled' => true])->assertOk();
+        Sanctum::actingAs($this->admin->fresh());
+        $this->getJson('/api/v1/print-designer')->assertForbidden();
+        $this->putJson($url, $payload)->assertForbidden();
+
+        $permission = RolePermission::create([
+            'role_id' => $role->id, 'module' => 'print-designer', 'can_update' => true,
+            'BC' => 'HQ', 'UID' => 'dev',
+        ]);
+        $this->getJson('/api/v1/print-designer')->assertOk();
+        $this->getJson($url)->assertOk();
+        $this->putJson($url, $payload)->assertOk();
+        $this->deleteJson($url)->assertForbidden();
+        $permission->update(['can_delete' => true]);
+        $this->deleteJson($url)->assertOk();
+
+        Sanctum::actingAs($this->developer);
+        $this->putJson('/api/v1/developer/features/print_designer', ['enabled' => false])->assertOk();
+        Sanctum::actingAs($this->admin->fresh());
+        $this->getJson($url)->assertForbidden();
+        $this->putJson($url, $payload)->assertForbidden();
+        $this->deleteJson($url)->assertForbidden();
     }
 
     public function test_invalid_designs_are_rejected_and_unknown_keys_dropped(): void

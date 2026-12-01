@@ -67,13 +67,13 @@ function requestedTab(): 'designer' | 'settings' {
 }
 
 export default function PrintDesignerPage() {
-  const { isDeveloper } = useAuth();
+  const { featureEnabled, hasPermission } = useAuth();
 
-  if (!isDeveloper) {
+  if (!featureEnabled('print_designer') || !hasPermission('print-designer', 'can_update')) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-16 text-center text-slate-500">
         <ShieldAlert className="mx-auto mb-3 h-8 w-8 text-slate-300" />
-        This page is only available to the developer account.
+        Print Designer is unavailable for your account.
       </div>
     );
   }
@@ -82,8 +82,10 @@ export default function PrintDesignerPage() {
 }
 
 function PrintDesigner() {
+  const { isDeveloper, hasPermission } = useAuth();
+  const designApi = isDeveloper ? '/v1/developer/print-designs' : '/v1/print-designer';
   const confirm = useConfirm();
-  const [activeTab, setActiveTab] = useState<'designer' | 'settings'>(requestedTab);
+  const [activeTab, setActiveTab] = useState<'designer' | 'settings'>(() => isDeveloper ? requestedTab() : 'designer');
   const [docKey, setDocKey] = useState<DesignDocumentKey>(requestedDocument);
   // The latest paper-size change; only offered while no other edit has happened since.
   const [paperChange, setPaperChange] = useState<{ from: PrintTemplate['paper']; result: PrintTemplate } | null>(null);
@@ -126,9 +128,9 @@ function PrintDesigner() {
     void (async () => {
       try {
         const [design, active, index] = await Promise.all([
-          api.get<StoredDesign>(`/v1/developer/print-designs/${docKey}`),
+          api.get<StoredDesign>(`${designApi}/${docKey}`),
           api.get<{ company: PrintParty | null; branch: PrintParty | null }>(`/v1/print-designs/${docKey}`),
-          api.get<{ document_key: string; active: boolean }[]>('/v1/developer/print-designs'),
+          api.get<{ document_key: string; active: boolean }[]>(designApi),
         ]);
         const template = design.data?.template ?? (await standardDesign(docKey));
         if (!live) return;
@@ -149,7 +151,7 @@ function PrintDesigner() {
     return () => {
       live = false;
     };
-  }, [docKey, reload]);
+  }, [designApi, docKey, reload]);
 
   const ready = session?.key === docKey ? session : null;
   const template = ready?.history.present ?? null;
@@ -325,7 +327,7 @@ function PrintDesigner() {
     }
     setBusy(true);
     try {
-      const res = await api.put(`/v1/developer/print-designs/${docKey}`, { active, template: template as unknown as Record<string, unknown> });
+      const res = await api.put(`${designApi}/${docKey}`, { active, template: template as unknown as Record<string, unknown> });
       setSession((current) => (current ? { ...current, saved: JSON.stringify(template), stored: true, active } : current));
       setActiveKeys((keys) => (active ? [...new Set([...keys, docKey])] : keys.filter((key) => key !== docKey)));
       setNotice({ type: 'success', text: res.message || 'Design saved.' });
@@ -346,7 +348,7 @@ function PrintDesigner() {
     if (!ok) return;
     setBusy(true);
     try {
-      const res = await api.delete(`/v1/developer/print-designs/${docKey}`);
+      const res = await api.delete(`${designApi}/${docKey}`);
       setNotice({ type: 'success', text: res.message || 'Design removed.' });
       setSelectedId(null);
       setSession(null);
@@ -392,9 +394,9 @@ function PrintDesigner() {
         {/* Left Section: Back link, Document selector, status, tabs */}
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
           <Link
-            href="/dashboard/developer"
+            href={isDeveloper ? "/dashboard/developer" : "/dashboard"}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-            title="Back to Feature Control"
+            title={isDeveloper ? "Back to Feature Control" : "Back to Dashboard"}
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
@@ -445,7 +447,7 @@ function PrintDesigner() {
               <LayoutTemplate className="h-3.5 w-3.5" />
               <span>Designer</span>
             </button>
-            <button
+            {isDeveloper && <button
               type="button"
               onClick={() => setActiveTab('settings')}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
@@ -456,7 +458,7 @@ function PrintDesigner() {
             >
               <Printer className="h-3.5 w-3.5" />
               <span>Print Settings</span>
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -630,7 +632,7 @@ function PrintDesigner() {
                 <span className="hidden xl:inline">Test print</span>
               </button>
 
-              {ready?.stored && (
+              {ready?.stored && hasPermission('print-designer', 'can_delete') && (
                 <button
                   type="button"
                   className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-40"
@@ -675,7 +677,7 @@ function PrintDesigner() {
       )}
 
       {/* 2. STUDIO BODY */}
-      {activeTab === 'settings' ? (
+      {isDeveloper && activeTab === 'settings' ? (
         <div className="flex-1 overflow-auto bg-slate-50/60 p-6 print:hidden">
           <PrintSettingsCard
             onOpenDesigner={(key) => {

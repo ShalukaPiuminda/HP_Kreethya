@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class Features
 {
+    public const PRINT_DESIGNER = 'print_designer';
     public const SMS = 'sms';
     public const WHOLESALE_PRICING = 'wholesale_pricing';
     public const CUSTOM_HP_SCHEME = 'custom_hp_scheme';
@@ -35,6 +36,7 @@ class Features
     public const HP_EXTRAS = 'hp_extras';
 
     public const ALL = [
+        self::PRINT_DESIGNER => 'Print Designer',
         self::SMS => 'SMS Notifications',
         self::WHOLESALE_PRICING => 'Wholesale Pricing',
         self::CUSTOM_HP_SCHEME => 'Custom HP Scheme',
@@ -52,6 +54,7 @@ class Features
     ];
 
     public const DESCRIPTIONS = [
+        self::PRINT_DESIGNER => 'Let users with Print Designer edit permission customize document layouts.',
         self::SMS => 'Text customers on payments, due-date reminders and arrears.',
         self::WHOLESALE_PRICING => 'Wholesale and retail prices per item and batch, wholesale ranges on GRN, price-type toggle on sales and hire purchase, discount range hints.',
         self::CUSTOM_HP_SCHEME => 'Enter custom scheme terms on a hire purchase agreement instead of only picking a saved scheme.',

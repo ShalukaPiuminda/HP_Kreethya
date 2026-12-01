@@ -32,6 +32,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/print-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'printSettings']);
     Route::get('/v1/print-designs/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'active']);
 
+    Route::prefix('v1/print-designer')->middleware(['feature:print_designer', 'role.permission:print-designer,can_update'])->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'index']);
+        Route::get('/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'show']);
+        Route::put('/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'update']);
+        Route::delete('/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'destroy'])
+            ->middleware('role.permission:print-designer,can_delete');
+    });
+
     // Push notification device tokens
     Route::post('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'store']);
     Route::delete('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'destroy']);

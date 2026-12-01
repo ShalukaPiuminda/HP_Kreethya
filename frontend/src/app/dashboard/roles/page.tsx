@@ -342,6 +342,13 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
     borderClassName: 'border-purple-100',
     items: [
       {
+        module: 'print-designer',
+        feature: 'print_designer',
+        label: 'Print Designer',
+        description: 'Customize the document layouts used for printing.',
+        coverage: ['Open designer, save drafts and publish layouts (edit)', 'Remove saved layouts (edit and delete)'],
+      },
+      {
         module: 'companies',
         label: 'Companies',
         description: 'Legal entity and branding details.',

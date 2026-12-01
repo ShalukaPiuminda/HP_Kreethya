@@ -81,6 +81,7 @@ interface NavItem {
   module?: string;
   superAdminOnly?: boolean;
   developerOnly?: boolean;
+  action?: 'can_read' | 'can_update';
   /** Paid feature: shown to everyone with a lock badge until the developer enables it. */
   feature?: FeatureKey;
   /** Only shown when the developer allows client users to open the SMS setup page. */
@@ -216,6 +217,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Target Setup', href: '/dashboard/targets', icon: Target, superAdminOnly: true },
       { label: 'Monthly Snapshot', href: '/dashboard/monthly-snapshot', icon: CalendarClock, module: 'monthly-snapshot' },
       { label: 'Reports', href: '/dashboard/reports', icon: ChartNoAxesCombined, module: 'reports' },
+      { label: 'Print Designer', href: '/dashboard/developer/print-designer', icon: Printer, module: 'print-designer', feature: 'print_designer', action: 'can_update' },
       { label: 'Report Builder', href: '/dashboard/report-builder', icon: FileCode2, developerOnly: true },
       { label: 'SMS Notifications', href: '/dashboard/sms', icon: MessageSquareText, module: 'sms', feature: 'sms', exact: true },
       { label: 'SMS Setup', href: '/dashboard/sms/setup', icon: SlidersHorizontal, requiresSmsSetup: true },
@@ -227,6 +229,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Feature Control', href: '/dashboard/developer', icon: KeyRound, developerOnly: true, exact: true },
       { label: 'Print Designer', href: '/dashboard/developer/print-designer', icon: Printer, developerOnly: true },
+      { label: 'SMS Settings', href: '/dashboard/developer/sms-settings', icon: SlidersHorizontal, developerOnly: true },
     ],
   },
 ];
@@ -267,17 +270,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           if (item.feature && !featureEnabled(item.feature)) return !!FEATURE_INFO[item.feature]?.premium;
           if (item.superAdminOnly) return isSuperAdmin;
           if (!item.module) return true;
-          return hasPermission(item.module, 'can_read');
+          return hasPermission(item.module, item.action ?? 'can_read');
         }),
       })).filter((group) => group.items.length > 0),
     [featureEnabled, hasPermission, isDeveloper, isSuperAdmin, smsSetupVisible]
   );
   const activeGroupLabel = useMemo(
-    () =>
-      navGroups.find((group) =>
+    () => {
+      if (isDeveloper && isPrintDesigner) return 'Developer';
+      return navGroups.find((group) =>
         group.items.some((item) => isActivePath(pathname, item.href, item.exact))
-      )?.label || navGroups[0]?.label || 'Main',
-    [navGroups, pathname]
+      )?.label || navGroups[0]?.label || 'Main';
+    },
+    [isDeveloper, isPrintDesigner, navGroups, pathname]
   );
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const selectedGroup = expandedGroup ?? activeGroupLabel;

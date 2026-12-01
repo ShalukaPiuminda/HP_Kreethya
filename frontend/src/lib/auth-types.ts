@@ -19,6 +19,7 @@ export interface Permission {
  * 'sms' is a paid add-on (shown locked); the rest are hidden while off.
  */
 export type FeatureKey =
+  | 'print_designer'
   | 'sms'
   | 'wholesale_pricing'
   | 'custom_hp_scheme'

@@ -5,6 +5,10 @@ import { useAuth } from '@/lib/auth-context';
 import type { FeatureKey } from '@/lib/auth-types';
 
 export const FEATURE_INFO: Record<FeatureKey, { label: string; description: string; premium?: boolean }> = {
+  print_designer: {
+    label: 'Print Designer',
+    description: 'Let users with Print Designer edit permission customize and publish document layouts.',
+  },
   sms: {
     label: 'SMS Notifications',
     description:
