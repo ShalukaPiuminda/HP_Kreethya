@@ -58,6 +58,14 @@ export const FEATURE_INFO: Record<FeatureKey, { label: string; description: stri
     label: 'Purchase Returns',
     description: 'Return received GRN items to the supplier, reducing stock and the supplier payable.',
   },
+  sales_invoice_edit: {
+    label: 'Sales Invoice Editing',
+    description: 'Edit posted sales invoices: stock and books are reversed and re-posted under the same number (granted per role; closed days need Super Admin).',
+  },
+  hp_agreement_edit: {
+    label: 'HP Agreement Editing',
+    description: 'Edit hire purchase agreements before any collection: stock, schedule and books are reversed and re-posted (granted per role; closed days need Super Admin).',
+  },
   hp_extras: {
     label: 'Hire Purchase Extras',
     description: 'Split down payment, optional guarantors, paid interest on pay-at-once, and customers available as guarantors.',

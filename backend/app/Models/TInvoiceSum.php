@@ -9,7 +9,7 @@ class TInvoiceSum extends Model
     use \App\Models\Concerns\LogsActivity;
 
     protected $table = 't_invoice_sums';
-    protected $fillable = ['Invoice_no', 'reference_no', 'Invoice_date', 'customer_code', 'store_id', 'salesman_id', 'Customer_NIC', 'Customer_Name', 'Customer_Phone', 'Customer_Address', 'Gross_Amount', 'Discount', 'discount_type', 'discount_value', 'Net_Amount', 'Cash_Pay', 'card_payment', 'Credite', 'Cheque', 'bank_transfer', 'bank_detail_id', 'advance_applied', 'paid_amount', 'returned_amount', 'payment_status', 'status', 'serial_number', 'BC', 'UID'];
+    protected $fillable = ['Invoice_no', 'reference_no', 'Invoice_date', 'customer_code', 'store_id', 'salesman_id', 'Customer_NIC', 'Customer_Name', 'Customer_Phone', 'Customer_Address', 'Gross_Amount', 'Discount', 'discount_type', 'discount_value', 'Net_Amount', 'Cash_Pay', 'card_payment', 'Credite', 'Cheque', 'bank_transfer', 'bank_detail_id', 'advance_applied', 'paid_amount', 'returned_amount', 'payment_status', 'status', 'serial_number', 'edit_count', 'last_edited_at', 'last_edited_by', 'BC', 'UID'];
     public $timestamps = false;
 
     protected $casts = [
@@ -27,6 +27,8 @@ class TInvoiceSum extends Model
         'advance_applied' => 'decimal:2',
         'paid_amount' => 'decimal:2',
         'returned_amount' => 'decimal:2',
+        'edit_count' => 'integer',
+        'last_edited_at' => 'datetime',
     ];
 
     public function details()

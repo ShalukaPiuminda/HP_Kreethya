@@ -28,6 +28,8 @@ class Features
     public const HP_MONTHLY_INTEREST = 'hp_monthly_interest';
     public const SELL_ABOVE_MAX_PRICE = 'sell_above_max_price';
     public const PURCHASE_RETURN = 'purchase_return';
+    public const SALES_INVOICE_EDIT = 'sales_invoice_edit';
+    public const HP_AGREEMENT_EDIT = 'hp_agreement_edit';
 
     /** Legacy combined switch for the four HP extra features above. */
     public const HP_EXTRAS = 'hp_extras';
@@ -45,6 +47,8 @@ class Features
         self::HP_MONTHLY_INTEREST => 'Monthly HP Interest Rate',
         self::SELL_ABOVE_MAX_PRICE => 'Sell Above Maximum Price',
         self::PURCHASE_RETURN => 'Purchase Returns',
+        self::SALES_INVOICE_EDIT => 'Sales Invoice Editing',
+        self::HP_AGREEMENT_EDIT => 'HP Agreement Editing',
     ];
 
     public const DESCRIPTIONS = [
@@ -61,6 +65,8 @@ class Features
         self::HP_MONTHLY_INTEREST => 'ON: scheme rate is monthly (interest = principal x rate x installments). OFF: rate is a flat total (interest = principal x rate).',
         self::SELL_ABOVE_MAX_PRICE => 'Allow sales invoices and hire purchase agreements to sell items at unit prices above their configured maximum price.',
         self::PURCHASE_RETURN => 'Return received GRN items to the supplier, reducing stock and the supplier payable.',
+        self::SALES_INVOICE_EDIT => 'Edit posted sales invoices: stock and books are reversed and re-posted under the same number (granted per role; closed days need Super Admin).',
+        self::HP_AGREEMENT_EDIT => 'Edit hire purchase agreements before any collection: stock, schedule and books are reversed and re-posted (granted per role; closed days need Super Admin).',
     ];
 
     /** Paid add-ons: shown locked to client users. All other features are hidden while off. */

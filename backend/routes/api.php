@@ -236,6 +236,15 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:sales');
     Route::get('/v1/sales-invoices/{salesInvoice}/print-data', [App\Http\Controllers\Api\V1\SalesInvoiceController::class, 'printData'])
         ->middleware('role.permission:sales');
+    // Invoice edits: switched on per installation by the developer ('sales-invoice-edit' role permission).
+    Route::middleware('feature:sales_invoice_edit')->group(function () {
+        Route::get('/v1/sales-invoices/{salesInvoice}/edit-check', [App\Http\Controllers\Api\V1\SalesInvoiceController::class, 'editCheck'])
+            ->whereNumber('salesInvoice')
+            ->middleware('role.permission:sales-invoice-edit,can_update');
+        Route::put('/v1/sales-invoices/{salesInvoice}', [App\Http\Controllers\Api\V1\SalesInvoiceController::class, 'update'])
+            ->whereNumber('salesInvoice')
+            ->middleware('role.permission:sales-invoice-edit,can_update');
+    });
     Route::get('/v1/sales-invoices/{salesInvoice}', [App\Http\Controllers\Api\V1\SalesInvoiceController::class, 'show'])
         ->middleware('role.permission:sales');
 
@@ -502,6 +511,15 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/hp/{id}/down-payment', [App\Http\Controllers\Api\V1\HPController::class, 'collectDownPayment'])
         ->whereNumber('id')
         ->middleware('role.permission:hire-purchase,can_update');
+    // Agreement edits: switched on per installation by the developer ('hp-edit' role permission).
+    Route::middleware('feature:hp_agreement_edit')->group(function () {
+        Route::get('/v1/hp/{id}/edit-check', [App\Http\Controllers\Api\V1\HPController::class, 'editCheck'])
+            ->whereNumber('id')
+            ->middleware('role.permission:hp-edit,can_update');
+        Route::put('/v1/hp/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'update'])
+            ->whereNumber('id')
+            ->middleware('role.permission:hp-edit,can_update');
+    });
     Route::get('/v1/hp/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'show'])
         ->middleware('role.permission:hire-purchase');
 

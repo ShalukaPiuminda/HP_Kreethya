@@ -20,6 +20,7 @@ import {
   Layers,
   MapPin,
   Package,
+  PencilLine,
   Percent,
   Phone,
   Plus,
@@ -73,6 +74,8 @@ import { CustomSchemeTerms } from '@/components/hp/custom-scheme-terms';
 import { useAuth } from '@/lib/auth-context';
 import { smsNote } from '@/lib/sms';
 import { ChequeEntryFields } from '@/components/cheque-entry-fields';
+import { RecordEditPanel } from '@/components/record-edit-panel';
+import { HP_EDIT_MODULE, type RecordEditCheck, restoreSoldStock } from '@/lib/record-edit';
 import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
 import { MobileInput } from '@/components/mobile-input';
 import { CustomerAreaRouteFields } from '@/components/customer-area-route-fields';
@@ -231,6 +234,64 @@ const emptyLine = (): LineForm => ({
   serial_numbers: '',
 });
 
+type AgreementEdit = { agreement: HpAgreement; check: RecordEditCheck };
+
+/** The agreement as the form shows it, for editing. */
+function formFromAgreement(agreement: HpAgreement): AgreementForm {
+  const downPayment = Number(agreement.down_payment || 0);
+  const outstanding = Number(agreement.down_payment_outstanding || 0);
+  return {
+    ...emptyForm(),
+    invoice_date: agreement.invoice_date.slice(0, 10),
+    reference_no: agreement.reference_no ?? '',
+    customer_code: agreement.customer_code,
+    guarantor_1_code: agreement.guarantor_1_code ?? '',
+    guarantor_2_code: agreement.guarantor_2_code ?? '',
+    schema_type: agreement.schema_type,
+    store_id: String(agreement.store_id),
+    down_payment: String(downPayment),
+    down_payment_mode: outstanding <= 0 ? 'full' : outstanding >= downPayment ? 'none' : 'partial',
+    down_payment_received: outstanding > 0 && outstanding < downPayment ? String(Math.round((downPayment - outstanding) * 100) / 100) : '',
+    advance_amount: String(Number(agreement.advance_applied || 0)),
+    first_installment_amount: Number(agreement.first_installment_collected || 0) > 0 ? String(Number(agreement.first_installment_collected)) : '',
+    transport: String(Number(agreement.transport || 0)),
+    discount: String(Number(agreement.discount_value || 0)),
+    discount_type: agreement.discount_type ?? 'amount',
+    instalment_due_date: String(agreement.instalment_due_date ?? dueDayFromDate(agreement.invoice_date)),
+  };
+}
+
+function linesFromAgreement(agreement: HpAgreement): LineForm[] {
+  return agreement.details.map((detail) => ({
+    ...emptyLine(),
+    item_code: detail.item_code,
+    qty: String(detail.qty),
+    price_type: detail.price_type ?? 'retail',
+    unit_price: String(Number(detail.unit_price || 0)),
+    discount: String(Number(detail.discount_value || 0)),
+    discount_type: detail.discount_type ?? 'amount',
+    batch_no: detail.batch_no ?? '',
+    serial_numbers: (detail.serial_numbers ?? []).join('\n'),
+  }));
+}
+
+/** A Custom-scheme agreement keeps its own terms; start the editor from those. */
+function termsFromAgreement(agreement: HpAgreement, base: HpSchemeTerms): HpSchemeTerms {
+  return {
+    ...base,
+    NoOfInstallment: String(agreement.no_of_instalment ?? base.NoOfInstallment),
+    InstallmentRate: String(Number(agreement.instalment_rate ?? base.InstallmentRate)),
+    DownpaymentPrecentage: String(Number(agreement.down_payment_rate ?? base.DownpaymentPrecentage)),
+    DocumentChargeType: agreement.document_charge_type === 'fixed' ? 'fixed' : 'percentage',
+    DocumentCharagePrecentage: agreement.document_charge_type === 'fixed' ? base.DocumentCharagePrecentage : String(Number(agreement.document_charge_rate ?? 0)),
+    DocumentChargeAmount: agreement.document_charge_type === 'fixed' ? String(Number(agreement.document_charge_rate ?? 0)) : base.DocumentChargeAmount,
+    IncludeDocumentCharge: agreement.document_charge_in_capital ?? base.IncludeDocumentCharge,
+    CollectFirstInstallment: Number(agreement.first_installment_collected || 0) > 0 || base.CollectFirstInstallment,
+    PanaltyCharage: String(Number(agreement.penalty_rate ?? base.PanaltyCharage)),
+    GracePeriodDays: String(agreement.grace_period_days ?? base.GracePeriodDays),
+  };
+}
+
 const emptyOpeningLine = (): OpeningLineForm => ({
   item_code: '',
   qty: '1',
@@ -367,7 +428,7 @@ function discountAmount(baseAmount: number, value: string, type: 'amount' | 'per
 }
 
 export default function HirePurchasePage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, featureEnabled } = useAuth();
   const [agreements, setAgreements] = useState<HpAgreement[]>([]);
   const [options, setOptions] = useState<HpOptions | null>(null);
   const [summary, setSummary] = useState<HpSummary | null>(null);
@@ -379,6 +440,8 @@ export default function HirePurchasePage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [action, setAction] = useState<AgreementAction | null>(null);
+  const [editing, setEditing] = useState<AgreementEdit | null>(null);
+  const [editLoading, setEditLoading] = useState(false);
 
   // The agreement list depends on search/status; options and summary do not,
   // so typing in the search box only refetches the list.
@@ -426,6 +489,42 @@ export default function HirePurchasePage() {
     const timer = window.setTimeout(loadList, search ? 300 : 0);
     return () => window.clearTimeout(timer);
   }, [loadList, search]);
+
+  async function openEdit(agreement: HpAgreement) {
+    setEditLoading(true);
+    try {
+      const [checkResponse, freshOptions] = await Promise.all([
+        api.get<RecordEditCheck>(`/v1/hp/${agreement.id}/edit-check`),
+        // Reload schemes and stock so the form starts from current data.
+        api.get<HpOptions>('/v1/hp/options'),
+      ]);
+      const check = checkResponse.data;
+      if (!check) return;
+      if (!check.can_edit) {
+        setSelected(null);
+        setNotice({ type: 'error', text: `Agreement ${agreement.agreement_no} cannot be edited: ${check.blockers.join(' ')}` });
+        return;
+      }
+      if (freshOptions.data) setOptions(freshOptions.data);
+      setSelected(null);
+      setEditing({ agreement, check });
+    } catch (error) {
+      setNotice({ type: 'error', text: getApiErrorMessage(error, 'Unable to open the agreement for editing.') });
+    } finally {
+      setEditLoading(false);
+    }
+  }
+
+  // The agreement's own stock goes back on save, so it stays selectable on the edit form.
+  const editOptions = useMemo(() => (editing && options ? {
+    ...options,
+    items: restoreSoldStock(options.items, editing.agreement.store_id, editing.agreement.details.map((detail) => ({
+      item_code: detail.item_code,
+      batch_no: detail.batch_no ?? null,
+      qty: detail.qty,
+      serial_numbers: detail.serial_numbers,
+    }))),
+  } : null), [editing, options]);
 
   async function openAgreement(id: number) {
     try {
@@ -508,6 +607,15 @@ export default function HirePurchasePage() {
                   <td className="px-5 py-4">
                     <div className="font-semibold text-slate-900">{agreement.agreement_no}</div>
                     <div className="text-xs text-slate-500">{shortDate(agreement.invoice_date)} · {agreement.schema_type}</div>
+                    {(agreement.edit_count ?? 0) > 0 && (
+                      <div
+                        className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700"
+                        title={agreement.last_edited_by ? `Last edited by ${agreement.last_edited_by}` : undefined}
+                      >
+                        <PencilLine className="h-3 w-3" />
+                        Edited{(agreement.edit_count ?? 0) > 1 ? ` ×${agreement.edit_count}` : ''}
+                      </div>
+                    )}
                   </td>
                   <td className="px-5 py-4"><div className="font-medium text-slate-800">{agreement.customer_name}</div><div className="text-xs text-slate-500">{agreement.customer_nic}</div></td>
                   <td className="px-5 py-4 font-medium">{money(agreement.contract_amount)}</td>
@@ -536,6 +644,20 @@ export default function HirePurchasePage() {
         />
       )}
 
+      {editing && editOptions && (
+        <AgreementModal
+          options={editOptions}
+          editing={editing}
+          onClose={() => setEditing(null)}
+          onCreated={(agreement) => {
+            setEditing(null);
+            setSelected(agreement);
+            setNotice({ type: 'success', text: `Agreement ${agreement.agreement_no} updated. Stock, schedule and the books were re-posted.` });
+            load();
+          }}
+        />
+      )}
+
       {openingOpen && options && (
         <OpeningAgreementModal
           options={options}
@@ -553,6 +675,9 @@ export default function HirePurchasePage() {
         <AgreementDetail
           agreement={selected}
           canUpdate={hasPermission('hire-purchase', 'can_update')}
+          canEdit={featureEnabled('hp_agreement_edit') && hasPermission(HP_EDIT_MODULE, 'can_update')}
+          editLoading={editLoading}
+          onEdit={() => openEdit(selected)}
           onClose={() => setSelected(null)}
           onAction={setAction}
         />
@@ -740,15 +865,17 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
   );
 }
 
-function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; onClose: () => void; onCreated: (agreement: HpAgreement, message?: string) => void }) {
+function AgreementModal({ options, editing, onClose, onCreated }: { options: HpOptions; editing?: AgreementEdit; onClose: () => void; onCreated: (agreement: HpAgreement, message?: string) => void }) {
   const { featureEnabled } = useAuth();
   // Developer switches: optional guarantors, split down payment, discount hints (wholesale).
   const optionalGuarantors = featureEnabled('optional_guarantors');
   const splitDownPayment = featureEnabled('split_down_payment');
   const discountHints = featureEnabled('wholesale_pricing');
   const allowAboveMax = featureEnabled('sell_above_max_price');
-  const [form, setForm] = useState(emptyForm);
-  const [lines, setLines] = useState<LineForm[]>([emptyLine()]);
+  const [form, setForm] = useState(() => (editing ? formFromAgreement(editing.agreement) : emptyForm()));
+  const [lines, setLines] = useState<LineForm[]>(() => (editing ? linesFromAgreement(editing.agreement) : [emptyLine()]));
+  const [editReason, setEditReason] = useState('');
+  const [editOverride, setEditOverride] = useState(false);
   const [customers, setCustomers] = useState(options.customers);
   const [guarantors, setGuarantors] = useState(options.guarantors);
   const [quickAddTarget, setQuickAddTarget] = useState<PersonQuickAddTarget | null>(null);
@@ -757,11 +884,14 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const [calculation, setCalculation] = useState<HpCalculation | null>(null);
   const [calculationError, setCalculationError] = useState<string | null>(null);
   // Custom scheme only: this agreement's own terms, loaded from the scheme's defaults.
-  const [schemeTerms, setSchemeTerms] = useState<HpSchemeTerms | null>(null);
+  const [schemeTerms, setSchemeTerms] = useState<HpSchemeTerms | null>(() => {
+    const schema = editing && options.schemas.find((candidate) => candidate.SchemaType === editing.agreement.schema_type);
+    return editing && schema?.is_custom ? termsFromAgreement(editing.agreement, schemeTermsFrom(schema)) : null;
+  });
   // Until the user edits it, the 1st installment field follows the monthly installment.
-  const [firstInstallmentTouched, setFirstInstallmentTouched] = useState(false);
+  const [firstInstallmentTouched, setFirstInstallmentTouched] = useState(() => Number(editing?.agreement.first_installment_collected || 0) > 0);
   // Until the user edits it, the agreed down payment follows the scheme's recommended amount.
-  const [downPaymentTouched, setDownPaymentTouched] = useState(false);
+  const [downPaymentTouched, setDownPaymentTouched] = useState(Boolean(editing));
   // The upfront document charge amount the user confirmed as received. If the
   // amount changes afterwards (scheme, items or down payment), it must be confirmed again.
   const [docChargeConfirmedAmount, setDocChargeConfirmedAmount] = useState<number | null>(null);
@@ -842,6 +972,9 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         : Math.min(downPayment, Math.max(0, Number(form.down_payment_received || 0)));
   const downPaymentBalance = Math.max(0, Math.round((downPayment - downPaymentReceived) * 100) / 100);
   const advanceAmount = dpRequired ? Number(form.advance_amount || 0) : 0;
+  // On an edit, the advance the agreement used is released first, so it is available again.
+  const advanceAvailable = Number(selectedCustomer?.advance_balance || 0)
+    + (editing && editing.agreement.customer_code === form.customer_code ? Number(editing.agreement.advance_applied || 0) : 0);
   const upfrontDocumentCharge = calculation && !docInCapital ? Number(calculation.upfront_document_charge || 0) : 0;
   const docChargeConfirmed = upfrontDocumentCharge <= 0
     || (docChargeConfirmedAmount !== null && Math.abs(docChargeConfirmedAmount - upfrontDocumentCharge) < 0.005);
@@ -943,10 +1076,15 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (editing && !(await confirm(confirmFromText(
+      `Save the changes to ${editing.agreement.agreement_no}? The current agreement is reversed (stock, schedule, down payment and books) and posted again with the new details.`,
+      { confirmLabel: 'Yes, save changes', cancelLabel: 'Check again', tone: 'warning' }
+    )))) return;
+
     setSaving(true);
     setError(null);
     try {
-      const response = await api.post<HpAgreement>('/v1/hp', {
+      const payload = {
         invoice_date: form.invoice_date,
         reference_no: form.reference_no || null,
         customer_code: form.customer_code,
@@ -983,7 +1121,14 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
           account_no: form.cheque_account,
           due_date: form.cheque_due_date,
         } : null,
-      });
+      };
+      const response = editing
+        ? await api.put<HpAgreement>(`/v1/hp/${editing.agreement.id}`, {
+            ...payload,
+            reason: editReason.trim(),
+            override_closed_day: editing.check.can_override_closed_day && editOverride,
+          })
+        : await api.post<HpAgreement>('/v1/hp', payload);
       if (response.data) onCreated(response.data, response.message);
     } catch (submitError) {
       setError(getApiErrorMessage(submitError));
@@ -1025,19 +1170,36 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                       ? 'Confirm the 1st installment has been received from the customer.'
                       : needsBankAccount && !form.bank_detail_id
                         ? 'Choose the bank account for card / bank transfer.'
-                        : null;
+                        : editing && editReason.trim().length < 3
+                          ? 'Enter the reason for this edit.'
+                          : editing?.check.day_closed && !editOverride
+                            ? 'Tick the closed day-end override to save.'
+                            : null;
 
   return (
     <>
     <OperationModal
-      title="New Hire Purchase Agreement"
-      description="Stock is dispatched immediately when this contract is posted."
-      icon={ScrollText}
+      title={editing ? `Edit Agreement ${editing.agreement.agreement_no}` : 'New Hire Purchase Agreement'}
+      description={editing
+        ? 'Change any detail of the agreement. Saving reverses the current agreement and posts it again under the same numbers.'
+        : 'Stock is dispatched immediately when this contract is posted.'}
+      icon={editing ? PencilLine : ScrollText}
       onClose={() => !saving && onClose()}
       width="max-w-[1440px]"
     >
       <form onSubmit={submit} className="space-y-6 p-6">
         {error && <OperationNotice type="error">{error}</OperationNotice>}
+
+        {editing && (
+          <RecordEditPanel
+            check={editing.check}
+            reason={editReason}
+            onReasonChange={setEditReason}
+            override={editOverride}
+            onOverrideChange={setEditOverride}
+            effect="Stock, warranties, the repayment schedule, the down payment and any advance used are reversed and re-posted. A pending down payment cheque is cancelled: enter its details again if it still applies."
+          />
+        )}
 
         <FormSection icon={FileText} title="Agreement Details" subtitle="Who is buying, from which store, and when.">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-12">
@@ -1514,8 +1676,8 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
                 </Field>
               )}
               {dpRequired && (
-                <Field label="Apply Advance" hint={selectedCustomer ? `Avail. ${money(selectedCustomer.advance_balance)}` : undefined}>
-                  <MoneyInput icon={Wallet} value={form.advance_amount} max={Math.min(downPaymentReceived + upfrontDocumentCharge, Number(selectedCustomer?.advance_balance || 0))} onChange={(value) => setForm({ ...form, advance_amount: value })} />
+                <Field label="Apply Advance" hint={selectedCustomer ? `Avail. ${money(advanceAvailable)}` : undefined}>
+                  <MoneyInput icon={Wallet} value={form.advance_amount} max={Math.min(downPaymentReceived + upfrontDocumentCharge, advanceAvailable)} onChange={(value) => setForm({ ...form, advance_amount: value })} />
                 </Field>
               )}
               {showPaymentMethod && (
@@ -1635,11 +1797,11 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
 
         <StickyFormFooter
           blockReason={blockReason}
-          readyText={calculation ? `Ready to post · ${calculation.no_of_installments} × ${money(calculation.installment_monthly)}` : 'Ready to post'}
+          readyText={`${editing ? 'Ready to save' : 'Ready to post'}${calculation ? ` · ${calculation.no_of_installments} × ${money(calculation.installment_monthly)}` : ''}`}
           saving={saving}
-          savingLabel="Posting..."
-          submitLabel="Post Agreement"
-          submitIcon={CheckCircle2}
+          savingLabel={editing ? 'Saving...' : 'Posting...'}
+          submitLabel={editing ? 'Save Changes' : 'Post Agreement'}
+          submitIcon={editing ? PencilLine : CheckCircle2}
           onCancel={onClose}
         />
       </form>
@@ -1697,13 +1859,13 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
 
 type AgreementAction = 'convert' | 'return' | 'downpayment';
 
-function AgreementDetail({ agreement, canUpdate, onClose, onAction }: { agreement: HpAgreement; canUpdate: boolean; onClose: () => void; onAction: (action: AgreementAction) => void }) {
+function AgreementDetail({ agreement, canUpdate, canEdit, editLoading, onEdit, onClose, onAction }: { agreement: HpAgreement; canUpdate: boolean; canEdit: boolean; editLoading: boolean; onEdit: () => void; onClose: () => void; onAction: (action: AgreementAction) => void }) {
   const downPaymentDue = Number(agreement.down_payment_outstanding || 0);
   const downPaymentAgreed = Number(agreement.down_payment || 0);
   return (
     <OperationModal title={agreement.agreement_no} description={`${agreement.customer_name} · ${agreement.customer_nic}`} onClose={onClose} width="max-w-6xl">
       <div className="space-y-6 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3"><StatusPill status={agreement.status} />{agreement.is_opening && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">Opening HP</span>}<div className="flex flex-wrap gap-2"><Link href={`/dashboard/hire-purchase/${agreement.id}/print/agreement`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Agreement</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/downpayment`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Down payment</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/invoice`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Invoice</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/delivery-order`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Truck className="h-4 w-4" /> Delivery Order</Link>{canUpdate && agreement.status === 'active' && <><button onClick={() => onAction('convert')} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><ArrowRightLeft className="h-4 w-4" /> Pay at once</button><button onClick={() => onAction('return')} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700"><RotateCcw className="h-4 w-4" /> Return agreement</button></>}</div></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><StatusPill status={agreement.status} />{agreement.is_opening && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">Opening HP</span>}<div className="flex flex-wrap gap-2"><Link href={`/dashboard/hire-purchase/${agreement.id}/print/agreement`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Agreement</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/downpayment`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Down payment</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/invoice`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Invoice</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/delivery-order`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Truck className="h-4 w-4" /> Delivery Order</Link>{canEdit && agreement.status === 'active' && !agreement.is_opening && <button onClick={onEdit} disabled={editLoading} className="inline-flex items-center gap-2 rounded-xl border border-amber-200 px-4 py-2 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"><PencilLine className={`h-4 w-4 ${editLoading ? 'animate-pulse' : ''}`} /> Edit agreement</button>}{canUpdate && agreement.status === 'active' && <><button onClick={() => onAction('convert')} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><ArrowRightLeft className="h-4 w-4" /> Pay at once</button><button onClick={() => onAction('return')} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700"><RotateCcw className="h-4 w-4" /> Return agreement</button></>}</div></div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><OperationMetric label="Contract" value={money(agreement.contract_amount)} /><OperationMetric label="Advance used" value={money(agreement.advance_applied)} tone="emerald" /><OperationMetric label="Down-payment due" value={money(agreement.down_payment_outstanding)} tone={Number(agreement.down_payment_outstanding) ? 'rose' : 'slate'} /><OperationMetric label="Installment outstanding" value={money(agreement.outstanding_amount)} tone="amber" /><OperationMetric label="Monthly target" value={money(agreement.instalment)} tone="indigo" /></div>
         {downPaymentDue > 0 && (
           <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50/70 px-5 py-4">

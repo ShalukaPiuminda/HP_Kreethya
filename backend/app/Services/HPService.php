@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\BankDetail;
 use App\Models\ChequeStatusHistory;
 use App\Models\Customer;
-use App\Models\DayEndBalance;
 use App\Models\HpStatusHistory;
 use App\Models\Item;
 use App\Models\ItemBatch;
@@ -28,6 +27,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use App\Support\DayEnd;
 use App\Support\Features;
 use App\Support\Nic;
 
@@ -38,7 +38,8 @@ class HPService
         private readonly AccountingService $accountingService,
         private readonly ChequeEntryService $chequeEntryService,
         private readonly WarrantyService $warrantyService,
-        private readonly ItemPricingService $pricingService
+        private readonly ItemPricingService $pricingService,
+        private readonly DocumentReversalService $reversalService
     ) {}
 
     public function calculate(array $data, string $branchCode): array
@@ -145,308 +146,583 @@ class HPService
 
     public function createAgreement(array $data, User $user): THirePurchaseSum
     {
-        return DB::transaction(function () use ($data, $user) {
-            $customer = Customer::query()
-                ->where('Code', $data['customer_code'])
-                ->where('BC', $user->BC)
-                ->lockForUpdate()
-                ->firstOrFail();
-            $this->assertCustomerHasValidNic($customer);
-            $store = Store::query()
-                ->whereKey($data['store_id'])
-                ->where('BC', $user->BC)
-                ->firstOrFail();
-            $items = Item::query()
-                ->where('BC', $user->BC)
-                ->whereIn('item_code', collect($data['items'])->pluck('item_code'))
-                ->get()
-                ->keyBy('item_code');
+        return DB::transaction(fn () => $this->persistAgreement($data, $user));
+    }
 
-            $preparedLines = $this->prepareLines($data['items'], $items, $store, $user);
-            $grossAmount = round(collect($preparedLines)->sum('gross_value'), 2);
-            $lineDiscount = round(collect($preparedLines)->sum('discount'), 2);
-            $headerDiscountType = $data['discount_type'] ?? 'amount';
-            $headerDiscountValue = round((float) ($data['discount'] ?? 0), 2);
-            $headerDiscount = $this->resolveDiscountAmount(
-                round($grossAmount - $lineDiscount, 2),
-                $headerDiscountValue,
-                $headerDiscountType,
-                'discount'
-            );
-            $netAmount = round($grossAmount - $lineDiscount - $headerDiscount, 2);
-            if ($netAmount <= 0) {
-                throw ValidationException::withMessages([
-                    'discount' => 'The agreement net amount must be greater than zero.',
-                ]);
-            }
+    /**
+     * Posts an agreement. With $existing the header row and numbers are reused (agreement edit)
+     * and the GL / customer ledger postings go under $postingNo ({invoice}-E{n}) on $postingDate,
+     * because the original numbers are already taken by the reversed version.
+     */
+    private function persistAgreement(
+        array $data,
+        User $user,
+        ?THirePurchaseSum $existing = null,
+        ?string $postingNo = null,
+        ?string $postingDate = null
+    ): THirePurchaseSum {
+        $customer = Customer::query()
+            ->where('Code', $data['customer_code'])
+            ->where('BC', $user->BC)
+            ->lockForUpdate()
+            ->firstOrFail();
+        $this->assertCustomerHasValidNic($customer);
+        $store = Store::query()
+            ->whereKey($data['store_id'])
+            ->where('BC', $user->BC)
+            ->firstOrFail();
+        $items = Item::query()
+            ->where('BC', $user->BC)
+            ->whereIn('item_code', collect($data['items'])->pluck('item_code'))
+            ->get()
+            ->keyBy('item_code');
 
-            $calc = $this->calculate([
-                'schema_type' => $data['schema_type'],
-                'net_amount' => $netAmount,
-                'down_payment' => $data['down_payment'] ?? 0,
-                'transport' => $data['transport'] ?? 0,
-                'scheme' => $data['scheme'] ?? null,
-            ], $user->BC);
-            $downPayment = (float) $calc['down_payment'];
-            if ($calc['down_payment_required'] && $downPayment <= 0) {
-                throw ValidationException::withMessages([
-                    'down_payment' => 'Down payment is required for this scheme.',
-                ]);
-            }
-            $upfrontDocumentCharge = (float) $calc['upfront_document_charge'];
-            if ($upfrontDocumentCharge > 0 && ! filter_var($data['document_charge_confirmed'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
-                throw ValidationException::withMessages([
-                    'document_charge_confirmed' => 'Confirm the document charge has been received from the customer.',
-                ]);
-            }
-            // The customer may pay only part of the agreed down payment today;
-            // the rest stays on the agreement as down_payment_outstanding.
-            // Split down payment is part of the "split down payment" feature; otherwise it is paid in full.
-            $downPaymentReceived = Features::enabled(Features::SPLIT_DOWN_PAYMENT)
-                && isset($data['down_payment_received']) && $data['down_payment_received'] !== ''
-                ? round(min(max((float) $data['down_payment_received'], 0), $downPayment), 2)
-                : $downPayment;
-            $downPaymentOutstanding = round($downPayment - $downPaymentReceived, 2);
-            // Collected now, outside the installment schedule.
-            $upfrontAmount = round($downPaymentReceived + $upfrontDocumentCharge, 2);
-            $advanceApplied = round((float) ($data['advance_amount'] ?? 0), 2);
-            if ($advanceApplied > (float) $customer->advance_balance + 0.009) {
-                throw ValidationException::withMessages([
-                    'advance_amount' => 'Advance applied exceeds the customer advance balance.',
-                ]);
-            }
-            if ($advanceApplied > $upfrontAmount + 0.009) {
-                throw ValidationException::withMessages([
-                    'advance_amount' => $upfrontDocumentCharge > 0
-                        ? 'Advance applied cannot exceed the down payment plus document charge.'
-                        : 'Advance applied cannot exceed the down payment.',
-                ]);
-            }
-            $firstInstallment = 0.0;
-            if ($calc['collect_first_installment']) {
-                $firstInstallment = round((float) ($data['first_installment_amount'] ?? 0), 2);
-                if ($firstInstallment <= 0) {
-                    throw ValidationException::withMessages([
-                        'first_installment_amount' => 'Enter the 1st installment amount collected at sale.',
-                    ]);
-                }
-                if ($firstInstallment > (float) $calc['installment_monthly'] + 0.009) {
-                    throw ValidationException::withMessages([
-                        'first_installment_amount' => 'The 1st installment payment cannot exceed the monthly installment.',
-                    ]);
-                }
-            }
-            $upfrontTender = round($upfrontAmount - $advanceApplied, 2);
-            $tenderAmount = round($upfrontTender + $firstInstallment, 2);
-            $this->validatePaymentMethod(
-                $tenderAmount,
-                $data['down_payment_method'] ?? 'cash',
-                $data,
-                $user
-            );
+        $preparedLines = $this->prepareLines($data['items'], $items, $store, $user);
+        $grossAmount = round(collect($preparedLines)->sum('gross_value'), 2);
+        $lineDiscount = round(collect($preparedLines)->sum('discount'), 2);
+        $headerDiscountType = $data['discount_type'] ?? 'amount';
+        $headerDiscountValue = round((float) ($data['discount'] ?? 0), 2);
+        $headerDiscount = $this->resolveDiscountAmount(
+            round($grossAmount - $lineDiscount, 2),
+            $headerDiscountValue,
+            $headerDiscountType,
+            'discount'
+        );
+        $netAmount = round($grossAmount - $lineDiscount - $headerDiscount, 2);
+        if ($netAmount <= 0) {
+            throw ValidationException::withMessages([
+                'discount' => 'The agreement net amount must be greater than zero.',
+            ]);
+        }
 
-            $invoiceNo = $this->nextNumber('HP', $user->BC, THirePurchaseSum::class, 'invoice_no');
-            $agreementNo = $this->nextNumber('AGR', $user->BC, THirePurchaseSum::class, 'agreement_no');
-            $schema = $calc['schema'];
+        $calc = $this->calculate([
+            'schema_type' => $data['schema_type'],
+            'net_amount' => $netAmount,
+            'down_payment' => $data['down_payment'] ?? 0,
+            'transport' => $data['transport'] ?? 0,
+            'scheme' => $data['scheme'] ?? null,
+        ], $user->BC);
+        $downPayment = (float) $calc['down_payment'];
+        if ($calc['down_payment_required'] && $downPayment <= 0) {
+            throw ValidationException::withMessages([
+                'down_payment' => 'Down payment is required for this scheme.',
+            ]);
+        }
+        $upfrontDocumentCharge = (float) $calc['upfront_document_charge'];
+        if ($upfrontDocumentCharge > 0 && ! filter_var($data['document_charge_confirmed'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            throw ValidationException::withMessages([
+                'document_charge_confirmed' => 'Confirm the document charge has been received from the customer.',
+            ]);
+        }
+        // The customer may pay only part of the agreed down payment today;
+        // the rest stays on the agreement as down_payment_outstanding.
+        // Split down payment is part of the "split down payment" feature; otherwise it is paid in full.
+        $downPaymentReceived = Features::enabled(Features::SPLIT_DOWN_PAYMENT)
+            && isset($data['down_payment_received']) && $data['down_payment_received'] !== ''
+            ? round(min(max((float) $data['down_payment_received'], 0), $downPayment), 2)
+            : $downPayment;
+        $downPaymentOutstanding = round($downPayment - $downPaymentReceived, 2);
+        // Collected now, outside the installment schedule.
+        $upfrontAmount = round($downPaymentReceived + $upfrontDocumentCharge, 2);
+        $advanceApplied = round((float) ($data['advance_amount'] ?? 0), 2);
+        if ($advanceApplied > (float) $customer->advance_balance + 0.009) {
+            throw ValidationException::withMessages([
+                'advance_amount' => 'Advance applied exceeds the customer advance balance.',
+            ]);
+        }
+        if ($advanceApplied > $upfrontAmount + 0.009) {
+            throw ValidationException::withMessages([
+                'advance_amount' => $upfrontDocumentCharge > 0
+                    ? 'Advance applied cannot exceed the down payment plus document charge.'
+                    : 'Advance applied cannot exceed the down payment.',
+            ]);
+        }
+        $firstInstallment = 0.0;
+        if ($calc['collect_first_installment']) {
+            $firstInstallment = round((float) ($data['first_installment_amount'] ?? 0), 2);
+            if ($firstInstallment <= 0) {
+                throw ValidationException::withMessages([
+                    'first_installment_amount' => 'Enter the 1st installment amount collected at sale.',
+                ]);
+            }
+            if ($firstInstallment > (float) $calc['installment_monthly'] + 0.009) {
+                throw ValidationException::withMessages([
+                    'first_installment_amount' => 'The 1st installment payment cannot exceed the monthly installment.',
+                ]);
+            }
+        }
+        $upfrontTender = round($upfrontAmount - $advanceApplied, 2);
+        $tenderAmount = round($upfrontTender + $firstInstallment, 2);
+        $this->validatePaymentMethod(
+            $tenderAmount,
+            $data['down_payment_method'] ?? 'cash',
+            $data,
+            $user
+        );
 
-            $agreement = THirePurchaseSum::create([
+        $invoiceNo = $existing?->invoice_no ?? $this->nextNumber('HP', $user->BC, THirePurchaseSum::class, 'invoice_no');
+        $agreementNo = $existing?->agreement_no ?? $this->nextNumber('AGR', $user->BC, THirePurchaseSum::class, 'agreement_no');
+        $postingNo ??= $invoiceNo;
+        $postingDate ??= $data['invoice_date'];
+        $schema = $calc['schema'];
+
+        $header = [
+            'invoice_no' => $invoiceNo,
+            'reference_no' => $data['reference_no'] ?? null,
+            'agreement_no' => $agreementNo,
+            'invoice_date' => $data['invoice_date'],
+            'customer_code' => $customer->Code,
+            'customer_name' => $customer->name,
+            'customer_nic' => $customer->NIC,
+            'customer_phone' => $customer->phone,
+            'customer_address' => $customer->address,
+            'guarantor_1_code' => $data['guarantor_1_code'] ?? null,
+            'guarantor_2_code' => $data['guarantor_2_code'] ?? null,
+            'schema_type' => $schema->SchemaType,
+            'store_id' => $store->id,
+            'document_charge_type' => $calc['document_charge_type'] ?? 'percentage',
+            'document_charge_rate' => $calc['document_charge_rate'] ?? 0,
+            'document_charge' => $calc['document_charge'],
+            'down_payment_rate' => $schema->DownpaymentPrecentage,
+            'down_payment' => $downPayment,
+            'advance_applied' => $advanceApplied,
+            'down_payment_outstanding' => $downPaymentOutstanding,
+            'transport' => $calc['transport'],
+            'instalment_rate' => $schema->InstallmentRate,
+            'instalment_amount' => round($calc['interest_amount'] + $calc['rounding_adjustment'], 2),
+            'no_of_instalment' => $schema->NoOfInstallment,
+            'instalment_due_date' => $data['instalment_due_date'] ?? 1,
+            'instalment' => $calc['installment_monthly'],
+            'due_amount' => $calc['gross_hp_amount'],
+            'gross_amount' => $grossAmount,
+            'discount' => $lineDiscount + $headerDiscount,
+            'discount_type' => $headerDiscountType,
+            'discount_value' => $headerDiscountValue,
+            'net_amount' => $netAmount,
+            'contract_amount' => $calc['contract_amount'],
+            'paid_amount' => $upfrontAmount,
+            'outstanding_amount' => $calc['gross_hp_amount'],
+            'returned_amount' => 0,
+            'is_cash_converted' => false,
+            'document_charge_in_capital' => $calc['document_charge_in_capital'],
+            'first_installment_collected' => $firstInstallment,
+            // Kept on the agreement so later scheme edits do not change its penalties.
+            'penalty_rate' => $calc['penalty_rate'],
+            'grace_period_days' => $calc['grace_period_days'],
+            'status' => 'active',
+            'BC' => $user->BC,
+            'UID' => $user->username,
+        ];
+        $agreement = $existing ? tap($existing)->update($header) : THirePurchaseSum::create($header);
+
+        foreach ($preparedLines as $line) {
+            THirePurchaseDetail::create([
                 'invoice_no' => $invoiceNo,
-                'reference_no' => $data['reference_no'] ?? null,
-                'agreement_no' => $agreementNo,
                 'invoice_date' => $data['invoice_date'],
-                'customer_code' => $customer->Code,
-                'customer_name' => $customer->name,
-                'customer_nic' => $customer->NIC,
-                'customer_phone' => $customer->phone,
-                'customer_address' => $customer->address,
-                'guarantor_1_code' => $data['guarantor_1_code'] ?? null,
-                'guarantor_2_code' => $data['guarantor_2_code'] ?? null,
-                'schema_type' => $schema->SchemaType,
+                'item_code' => $line['item']->item_code,
+                'Item_s_code' => null,
+                'item_description' => $line['item']->item_description,
+                'batch_no' => $line['batch_no'],
                 'store_id' => $store->id,
-                'document_charge_type' => $calc['document_charge_type'] ?? 'percentage',
-                'document_charge_rate' => $calc['document_charge_rate'] ?? 0,
-                'document_charge' => $calc['document_charge'],
-                'down_payment_rate' => $schema->DownpaymentPrecentage,
-                'down_payment' => $downPayment,
-                'advance_applied' => $advanceApplied,
-                'down_payment_outstanding' => $downPaymentOutstanding,
-                'transport' => $calc['transport'],
-                'instalment_rate' => $schema->InstallmentRate,
-                'instalment_amount' => round($calc['interest_amount'] + $calc['rounding_adjustment'], 2),
-                'no_of_instalment' => $schema->NoOfInstallment,
-                'instalment_due_date' => $data['instalment_due_date'] ?? 1,
-                'instalment' => $calc['installment_monthly'],
-                'due_amount' => $calc['gross_hp_amount'],
-                'gross_amount' => $grossAmount,
-                'discount' => $lineDiscount + $headerDiscount,
-                'discount_type' => $headerDiscountType,
-                'discount_value' => $headerDiscountValue,
-                'net_amount' => $netAmount,
-                'contract_amount' => $calc['contract_amount'],
-                'paid_amount' => $upfrontAmount,
-                'outstanding_amount' => $calc['gross_hp_amount'],
-                'returned_amount' => 0,
+                'serial_numbers' => $line['serial_numbers'],
+                'qty' => $line['qty'],
+                'returned_qty' => 0,
+                'unit_price' => $line['unit_price'],
+                'price_type' => $line['price_type'],
+                'discount_precentage' => 0,
+                'discount' => $line['discount'],
+                'discount_type' => $line['discount_type'],
+                'discount_value' => $line['discount_value'],
+                'net_value' => $line['net_value'],
                 'is_cash_converted' => false,
-                'document_charge_in_capital' => $calc['document_charge_in_capital'],
-                'first_installment_collected' => $firstInstallment,
-                // Kept on the agreement so later scheme edits do not change its penalties.
-                'penalty_rate' => $calc['penalty_rate'],
-                'grace_period_days' => $calc['grace_period_days'],
-                'status' => 'active',
                 'BC' => $user->BC,
                 'UID' => $user->username,
             ]);
 
-            foreach ($preparedLines as $line) {
-                THirePurchaseDetail::create([
-                    'invoice_no' => $invoiceNo,
-                    'invoice_date' => $data['invoice_date'],
-                    'item_code' => $line['item']->item_code,
-                    'Item_s_code' => null,
-                    'item_description' => $line['item']->item_description,
-                    'batch_no' => $line['batch_no'],
-                    'store_id' => $store->id,
-                    'serial_numbers' => $line['serial_numbers'],
-                    'qty' => $line['qty'],
-                    'returned_qty' => 0,
-                    'unit_price' => $line['unit_price'],
-                    'price_type' => $line['price_type'],
-                    'discount_precentage' => 0,
-                    'discount' => $line['discount'],
-                    'discount_type' => $line['discount_type'],
-                    'discount_value' => $line['discount_value'],
-                    'net_value' => $line['net_value'],
-                    'is_cash_converted' => false,
-                    'BC' => $user->BC,
-                    'UID' => $user->username,
+            try {
+                $this->stockService->dispatchStock(
+                    $invoiceNo,
+                    'HP-SALE',
+                    $line['item']->item_code,
+                    $line['batch_no'],
+                    $store->id,
+                    $line['qty'],
+                    $user->BC,
+                    $user->username,
+                    $line['serial_numbers']
+                );
+            } catch (\InvalidArgumentException|\RuntimeException $exception) {
+                throw ValidationException::withMessages([
+                    "items.{$line['index']}.item_code" => $exception->getMessage(),
                 ]);
+            }
+
+            $this->warrantyService->recordSale(
+                'HP',
+                $invoiceNo,
+                $data['invoice_date'],
+                $customer->Code,
+                $customer->name,
+                $customer->phone,
+                $line['item'],
+                $line['serial_numbers'],
+                $line['batch_no'],
+                (int) $line['qty'],
+                $user->BC,
+                $user->username
+            );
+        }
+
+        $this->createSchedule($agreement, $calc, $user);
+        $this->postAgreementJournal($agreement, $calc, $postingNo, $postingDate, $user);
+        $this->recordCustomerLedger(
+            $postingNo,
+            $customer->Code,
+            $calc['contract_amount'],
+            0,
+            'HP_AGREEMENT',
+            $postingDate,
+            $user
+        );
+        if ($advanceApplied > 0) {
+            $this->allocateAdvance($customer, $invoiceNo, $advanceApplied, $user);
+            $this->accountingService->postBalanced(
+                'CUSTOMER_ADVANCE_APPLIED_HP',
+                $postingNo.'-ADV',
+                $postingDate,
+                AccountingService::CUSTOMER_ADVANCES,
+                AccountingService::HP_RECEIVABLE,
+                $advanceApplied,
+                $user
+            );
+        }
+        if ($upfrontAmount > 0) {
+            // Down payment plus any document charge kept out of capital.
+            $this->recordCustomerLedger(
+                $postingNo.'-DP',
+                $customer->Code,
+                0,
+                $upfrontAmount,
+                'HP_DOWN_PAYMENT',
+                $postingDate,
+                $user
+            );
+        }
+        $this->postReceipt(
+            'HP_DOWN_PAYMENT',
+            $postingNo.'-DP',
+            $postingDate,
+            $upfrontTender,
+            $data['down_payment_method'] ?? 'cash',
+            AccountingService::HP_RECEIVABLE,
+            $user
+        );
+
+        // One cheque covers everything collected at sale, including the 1st installment.
+        if (($data['down_payment_method'] ?? 'cash') === 'cheque' && $tenderAmount > 0) {
+            $this->createCustomerCheque(
+                $invoiceNo.'-DP',
+                'HP_DOWN_PAYMENT',
+                $postingDate,
+                $tenderAmount,
+                $data['cheque'] ?? [],
+                $user
+            );
+        }
+
+        $this->recordHistory(
+            $agreement,
+            'agreement_created',
+            null,
+            'active',
+            "Agreement created with {$schema->NoOfInstallment} installments."
+                .($downPaymentOutstanding > 0
+                    ? ' Down payment received '.number_format($downPaymentReceived, 2)
+                        .', balance '.number_format($downPaymentOutstanding, 2).' due.'
+                    : ''),
+            $data['invoice_date'],
+            $user
+        );
+
+        if ($firstInstallment > 0) {
+            $firstRow = TInstalment::query()
+                ->where('invoice_no', $invoiceNo)
+                ->where('BC', $user->BC)
+                ->orderBy('instalment_no')
+                ->lockForUpdate()
+                ->firstOrFail();
+            $this->applyInstallmentPayment($agreement, $firstRow, [
+                'amount' => $firstInstallment,
+                'discount' => 0,
+                'payment_date' => $postingDate,
+                'payment_method' => $data['down_payment_method'] ?? 'cash',
+                'bank_detail_id' => $data['bank_detail_id'] ?? null,
+                'waive_penalty' => true,
+                'note' => '1st installment collected at sale.',
+                'source' => 'agreement',
+            ], $user, false);
+        }
+
+        return $this->loadAgreement($agreement->id, $user->BC);
+    }
+
+    /** Whether this agreement can be edited now, and why not. */
+    public function agreementEditCheck(int $agreementId, User $user): array
+    {
+        $agreement = $this->findAgreement($agreementId, $user);
+        $blockers = $this->agreementEditBlockers($agreement, $user);
+        $date = $agreement->invoice_date->format('Y-m-d');
+        $dayClosed = DayEnd::isClosed($user->BC, $date);
+        $canOverride = $dayClosed && $user->isSuperAdmin();
+        if ($dayClosed && ! $canOverride) {
+            $blockers[] = DayEnd::closedMessage($date);
+        }
+
+        return [
+            'invoice_no' => $agreement->invoice_no,
+            'can_edit' => $blockers === [],
+            'blockers' => $blockers,
+            'day_closed' => $dayClosed,
+            'can_override_closed_day' => $canOverride,
+            'edit_count' => (int) $agreement->edit_count,
+        ];
+    }
+
+    /**
+     * Edit an agreement that has had no collections since it was made: reverse everything the
+     * current version posted (stock, warranty, schedule incl. the 1st installment taken at sale,
+     * GL, customer ledger, advance, pending cheque) and post the new version under the same
+     * invoice / agreement numbers. A closed day needs a Super Admin override; the reversal and
+     * re-post are then dated today so the closed day's figures stay as they were.
+     */
+    public function editAgreement(int $agreementId, array $data, User $user): THirePurchaseSum
+    {
+        $reason = trim($data['reason']);
+        $override = (bool) ($data['override_closed_day'] ?? false);
+
+        $result = DB::transaction(function () use ($agreementId, $data, $reason, $override, $user) {
+            $agreement = $this->findAgreement($agreementId, $user, true);
+            $agreement->load(['details.item']);
+            $blockers = $this->agreementEditBlockers($agreement, $user);
+            if ($blockers !== []) {
+                throw ValidationException::withMessages(['agreement' => $blockers]);
+            }
+
+            $oldDate = $agreement->invoice_date->format('Y-m-d');
+            $overrideUsed = DayEnd::assertOpenOrOverride($oldDate, $user, $override);
+            $overrideUsed = DayEnd::assertOpenOrOverride($data['invoice_date'], $user, $override) || $overrideUsed;
+            $today = today()->format('Y-m-d');
+            $before = $this->agreementSnapshot($agreement);
+
+            $invoiceNo = $agreement->invoice_no;
+            $edit = (int) $agreement->edit_count + 1;
+            $current = $edit > 1 ? $invoiceNo.'-E'.($edit - 1) : $invoiceNo;
+            $reversalDate = $overrideUsed ? $today : $oldDate;
+
+            foreach ($agreement->details as $index => $detail) {
+                $item = $detail->item;
+                $purchasePrice = (float) $item->standard_purchase_price;
+                $salesPrice = (float) $item->standard_sales_price;
+                if ($item->is_batch) {
+                    $batch = ItemBatch::query()
+                        ->where('batch_no', $detail->batch_no)
+                        ->where('item_code', $detail->item_code)
+                        ->where('store_id', $detail->store_id)
+                        ->where('BC', $user->BC)
+                        ->first();
+                    $purchasePrice = (float) ($batch?->purchase_price ?? $purchasePrice);
+                    $salesPrice = (float) ($batch?->sales_price ?? $salesPrice);
+                }
 
                 try {
-                    $this->stockService->dispatchStock(
+                    $this->stockService->receiveStock(
                         $invoiceNo,
-                        'HP-SALE',
-                        $line['item']->item_code,
-                        $line['batch_no'],
-                        $store->id,
-                        $line['qty'],
+                        'HP-EDIT-REV',
+                        $detail->item_code,
+                        $detail->batch_no,
+                        (int) $detail->store_id,
+                        (int) $detail->qty,
+                        $purchasePrice,
+                        $salesPrice,
                         $user->BC,
                         $user->username,
-                        $line['serial_numbers']
+                        $detail->serial_numbers ?: null
                     );
                 } catch (\InvalidArgumentException|\RuntimeException $exception) {
                     throw ValidationException::withMessages([
-                        "items.{$line['index']}.item_code" => $exception->getMessage(),
+                        'agreement' => 'Line '.($index + 1).': '.$exception->getMessage(),
                     ]);
                 }
+            }
+            $this->warrantyService->reverseSale($invoiceNo, $user->BC, $user->username);
 
-                $this->warrantyService->recordSale(
-                    'HP',
-                    $invoiceNo,
-                    $data['invoice_date'],
-                    $customer->Code,
-                    $customer->name,
-                    $customer->phone,
-                    $line['item'],
-                    $line['serial_numbers'],
-                    $line['batch_no'],
-                    (int) $line['qty'],
-                    $user->BC,
-                    $user->username
-                );
-            }
+            // The 1st installment taken at sale is part of the agreement: its GL / ledger go too.
+            $atSale = THpInstallmentPayment::query()
+                ->where('BC', $user->BC)
+                ->where('invoice_no', $invoiceNo)
+                ->where('status', 'posted')
+                ->get(['payment_no', 'collection_no']);
+            $collectionNos = $atSale->pluck('collection_no')->filter()->unique();
 
-            $this->createSchedule($agreement, $calc, $user);
-            $this->postAgreementJournal($agreement, $calc, $user);
-            $this->recordCustomerLedger(
-                $invoiceNo,
-                $customer->Code,
-                $calc['contract_amount'],
-                0,
-                'HP_AGREEMENT',
-                $data['invoice_date'],
-                $user
-            );
-            if ($advanceApplied > 0) {
-                $this->allocateAdvance($customer, $invoiceNo, $advanceApplied, $user);
-                $this->accountingService->postBalanced(
-                    'CUSTOMER_ADVANCE_APPLIED_HP',
-                    $invoiceNo.'-ADV',
-                    $data['invoice_date'],
-                    AccountingService::CUSTOMER_ADVANCES,
-                    AccountingService::HP_RECEIVABLE,
-                    $advanceApplied,
-                    $user
-                );
-            }
-            if ($upfrontAmount > 0) {
-                // Down payment plus any document charge kept out of capital.
-                $this->recordCustomerLedger(
-                    $invoiceNo.'-DP',
-                    $customer->Code,
-                    0,
-                    $upfrontAmount,
-                    'HP_DOWN_PAYMENT',
-                    $data['invoice_date'],
-                    $user
-                );
-            }
-            $this->postReceipt(
+            $this->reversalService->cancelPendingCheque(
                 'HP_DOWN_PAYMENT',
                 $invoiceNo.'-DP',
-                $data['invoice_date'],
-                $upfrontTender,
-                $data['down_payment_method'] ?? 'cash',
-                AccountingService::HP_RECEIVABLE,
+                "Agreement {$invoiceNo} edited: {$reason}",
+                $reversalDate,
+                $user
+            );
+            $this->reversalService->reverseGl(
+                array_merge([$current, $current.'-ADV', $current.'-DP'], $atSale->pluck('payment_no')->all()),
+                $edit,
+                $reversalDate,
+                $user
+            );
+            $this->reversalService->reverseCustomerLedger(
+                array_merge(
+                    [$current, $current.'-DP'],
+                    $collectionNos->all(),
+                    $collectionNos->map(fn (string $no) => $no.'-PENALTY')->all()
+                ),
+                $edit,
+                $reversalDate,
+                $user
+            );
+            $this->reversalService->releaseAdvance(
+                TCustomerHpAdvanceAllocation::class,
+                'hp_invoice_no',
+                $invoiceNo,
+                $agreement->customer_code,
                 $user
             );
 
-            // One cheque covers everything collected at sale, including the 1st installment.
-            if (($data['down_payment_method'] ?? 'cash') === 'cheque' && $tenderAmount > 0) {
-                $this->createCustomerCheque(
-                    $invoiceNo.'-DP',
-                    'HP_DOWN_PAYMENT',
-                    $data['invoice_date'],
-                    $tenderAmount,
-                    $data['cheque'] ?? [],
-                    $user
-                );
-            }
+            // Schedule, the at-sale payment rows and the lines are rebuilt.
+            THpInstallmentPayment::query()->where('BC', $user->BC)->where('invoice_no', $invoiceNo)->delete();
+            TInstalment::query()->where('BC', $user->BC)->where('invoice_no', $invoiceNo)->delete();
+            THirePurchaseDetail::query()->where('BC', $user->BC)->where('invoice_no', $invoiceNo)->delete();
 
+            $agreement = $this->persistAgreement(
+                $data,
+                $user,
+                $agreement,
+                $invoiceNo.'-E'.$edit,
+                $overrideUsed ? $today : $data['invoice_date']
+            );
+            $agreement->update([
+                'edit_count' => $edit,
+                'last_edited_at' => now(),
+                'last_edited_by' => $user->username,
+            ]);
             $this->recordHistory(
                 $agreement,
-                'agreement_created',
-                null,
+                'agreement_edited',
                 'active',
-                "Agreement created with {$schema->NoOfInstallment} installments."
-                    .($downPaymentOutstanding > 0
-                        ? ' Down payment received '.number_format($downPaymentReceived, 2)
-                            .', balance '.number_format($downPaymentOutstanding, 2).' due.'
-                        : ''),
-                $data['invoice_date'],
+                $agreement->status,
+                "Agreement edited (edit #{$edit}). Reason: {$reason}".($overrideUsed ? ' [closed day override]' : ''),
+                $overrideUsed ? $today : $data['invoice_date'],
                 $user
             );
 
-            if ($firstInstallment > 0) {
-                $firstRow = TInstalment::query()
-                    ->where('invoice_no', $invoiceNo)
-                    ->where('BC', $user->BC)
-                    ->orderBy('instalment_no')
-                    ->lockForUpdate()
-                    ->firstOrFail();
-                $this->applyInstallmentPayment($agreement, $firstRow, [
-                    'amount' => $firstInstallment,
-                    'discount' => 0,
-                    'payment_date' => $data['invoice_date'],
-                    'payment_method' => $data['down_payment_method'] ?? 'cash',
-                    'bank_detail_id' => $data['bank_detail_id'] ?? null,
-                    'waive_penalty' => true,
-                    'note' => '1st installment collected at sale.',
-                    'source' => 'agreement',
-                ], $user, false);
-            }
-
-            return $this->loadAgreement($agreement->id, $user->BC);
+            return [
+                'agreement_id' => $agreement->id,
+                'invoice_no' => $invoiceNo,
+                'before' => $before,
+                'after' => $this->agreementSnapshot($agreement->fresh(['details.item'])),
+                'closed_day_override' => $overrideUsed,
+            ];
         });
+
+        app(ActivityLogger::class)->log(
+            'agreement_edited',
+            'hire-purchase',
+            $result['invoice_no'],
+            [
+                'old' => $result['before'],
+                'new' => $result['after'] + [
+                    'reason' => $reason,
+                    'closed_day_override' => $result['closed_day_override'],
+                ],
+            ],
+            'HirePurchaseAgreement',
+            $result['invoice_no']
+        );
+
+        return $this->loadAgreement($result['agreement_id'], $user->BC);
+    }
+
+    /** @return list<string> human readable reasons the agreement cannot be edited */
+    private function agreementEditBlockers(THirePurchaseSum $agreement, User $user): array
+    {
+        $blockers = [];
+        if ($agreement->is_opening) {
+            $blockers[] = 'Opening (migrated) agreements cannot be edited.';
+        }
+        if ($agreement->status !== 'active') {
+            $blockers[] = "The agreement is {$agreement->status}; only active agreements can be edited.";
+        }
+        if ($agreement->returns()->exists() || $agreement->conversions()->exists()) {
+            $blockers[] = 'The agreement was returned or paid at once.';
+        }
+
+        $collection = THpInstallmentPayment::query()
+            ->where('BC', $user->BC)
+            ->where('invoice_no', $agreement->invoice_no)
+            ->where('status', 'posted')
+            ->where('source', '!=', 'agreement')
+            ->value('collection_no');
+        if ($collection) {
+            $blockers[] = "Installment receipt {$collection} was collected on this agreement. Cancel the receipts first.";
+        }
+
+        $laterDownPayment = TCustomerAccountTrance::query()
+            ->where('BC', $user->BC)
+            ->where('trance_type', 'HP_DOWN_PAYMENT')
+            ->where('no', 'like', $agreement->invoice_no.'-DP_%')
+            ->exists();
+        if ($laterDownPayment) {
+            $blockers[] = 'A later down payment balance was collected on this agreement.';
+        }
+
+        $cheque = $this->reversalService->findCheque('HP_DOWN_PAYMENT', $agreement->invoice_no.'-DP', $user);
+        if ($cheque && $cheque->status !== 'pending') {
+            $blockers[] = "The down payment cheque is already {$cheque->status}.";
+        }
+        $claimNo = $this->warrantyService->saleClaimNo($agreement->invoice_no, $user->BC);
+        if ($claimNo) {
+            $blockers[] = "Warranty claim {$claimNo} was raised on this agreement.";
+        }
+
+        return $blockers;
+    }
+
+    private function findAgreement(int $agreementId, User $user, bool $lock = false): THirePurchaseSum
+    {
+        return THirePurchaseSum::query()
+            ->whereKey($agreementId)
+            ->where('BC', $user->BC)
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->firstOrFail();
+    }
+
+    /** Compact, log-friendly description of an agreement. */
+    private function agreementSnapshot(THirePurchaseSum $agreement): array
+    {
+        return [
+            'invoice_date' => $agreement->invoice_date?->format('Y-m-d'),
+            'customer_code' => $agreement->customer_code,
+            'schema_type' => $agreement->schema_type,
+            'net_amount' => (float) $agreement->net_amount,
+            'down_payment' => (float) $agreement->down_payment,
+            'contract_amount' => (float) $agreement->contract_amount,
+            'instalment' => (float) $agreement->instalment,
+            'no_of_instalment' => (int) $agreement->no_of_instalment,
+            'lines' => $agreement->details->map(fn (THirePurchaseDetail $detail) => sprintf(
+                '%s x%d @ %.2f%s',
+                $detail->item_code,
+                (int) $detail->qty,
+                (float) $detail->unit_price,
+                $detail->batch_no ? " ({$detail->batch_no})" : ''
+            ))->implode('; '),
+        ];
     }
 
     public function createOpeningAgreement(array $data, User $user): THirePurchaseSum
@@ -838,7 +1114,7 @@ class HPService
             ->where('BC', $user->BC)
             ->firstOrFail();
         $blockers = $this->correctionBlockers($receiptNo, $payments, $agreement, $user);
-        $dayClosed = $this->isDayClosed($user->BC, $payments->first()->payment_date->format('Y-m-d'));
+        $dayClosed = DayEnd::isClosed($user->BC, $payments->first()->payment_date->format('Y-m-d'));
         $canOverride = $dayClosed && $user->isSuperAdmin();
         $allowed = $blockers === [] && (! $dayClosed || $canOverride);
 
@@ -847,7 +1123,7 @@ class HPService
             'can_edit' => $allowed,
             'can_cancel' => $allowed,
             'blockers' => $dayClosed && ! $canOverride
-                ? array_merge($blockers, [$this->dayClosedMessage($payments->first()->payment_date->format('Y-m-d'))])
+                ? array_merge($blockers, [DayEnd::closedMessage($payments->first()->payment_date->format('Y-m-d'))])
                 : $blockers,
             'day_closed' => $dayClosed,
             'can_override_closed_day' => $canOverride,
@@ -912,7 +1188,7 @@ class HPService
             if ($amount <= 0 && $discount <= 0) {
                 throw ValidationException::withMessages(['amount' => 'Payment or discount must be greater than zero.']);
             }
-            $newDayOverride = $this->assertDayOpenOrOverride($data['payment_date'], $user, $override);
+            $newDayOverride = DayEnd::assertOpenOrOverride($data['payment_date'], $user, $override);
 
             $first = TInstalment::query()
                 ->whereKey($firstInstalmentId)
@@ -1073,32 +1349,6 @@ class HPService
         return $blockers;
     }
 
-    private function isDayClosed(string $branchCode, string $date): bool
-    {
-        return DayEndBalance::query()
-            ->where('BC', $branchCode)
-            ->whereDate('close_date', '>=', $date)
-            ->exists();
-    }
-
-    private function dayClosedMessage(string $date): string
-    {
-        return "Day-end for {$date} is already closed. Only a Super Admin can override this.";
-    }
-
-    /** @return bool true when a Super Admin override was used */
-    private function assertDayOpenOrOverride(string $date, User $user, bool $override): bool
-    {
-        if (! $this->isDayClosed($user->BC, $date)) {
-            return false;
-        }
-        if ($override && $user->isSuperAdmin()) {
-            return true;
-        }
-
-        throw ValidationException::withMessages(['day_closed' => $this->dayClosedMessage($date)]);
-    }
-
     /** Compact, log-friendly description of a receipt. */
     private function receiptSnapshot(Collection $payments): array
     {
@@ -1143,7 +1393,7 @@ class HPService
         }
 
         $paymentDate = $payments->first()->payment_date->format('Y-m-d');
-        $overrideUsed = $this->assertDayOpenOrOverride($paymentDate, $user, $overrideClosedDay);
+        $overrideUsed = DayEnd::assertOpenOrOverride($paymentDate, $user, $overrideClosedDay);
         // A closed day's cash is frozen: post the reversal today instead.
         $reversalDate = $overrideUsed ? today()->format('Y-m-d') : $paymentDate;
 
@@ -2022,7 +2272,7 @@ class HPService
         }
     }
 
-    private function postAgreementJournal(THirePurchaseSum $agreement, array $calc, User $user): void
+    private function postAgreementJournal(THirePurchaseSum $agreement, array $calc, string $postingNo, string $postingDate, User $user): void
     {
         $lines = [
             ['account' => AccountingService::HP_RECEIVABLE, 'debit' => $calc['contract_amount']],
@@ -2033,8 +2283,8 @@ class HPService
         ];
         $this->accountingService->postJournal(
             'HP_AGREEMENT',
-            $agreement->invoice_no,
-            $agreement->invoice_date->format('Y-m-d'),
+            $postingNo,
+            $postingDate,
             $lines,
             $user
         );

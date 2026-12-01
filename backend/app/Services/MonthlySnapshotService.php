@@ -435,6 +435,9 @@ class MonthlySnapshotService
             'SERVICE_SUPPLIER_PAYMENT' => 'Service supplier payments',
         ];
 
+        // Invoice / agreement edit reversals net out inside the original movement.
+        $type = str_replace(DocumentReversalService::TYPE_SUFFIX, '', $type);
+
         return $known[$type] ?? ucwords(strtolower(str_replace(['_', '-'], ' ', $type)));
     }
 }

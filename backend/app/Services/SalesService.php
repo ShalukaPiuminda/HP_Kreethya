@@ -20,6 +20,7 @@ use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use App\Support\DayEnd;
 use App\Support\Features;
 use App\Support\Nic;
 
@@ -30,7 +31,8 @@ class SalesService
         private readonly AccountingService $accountingService,
         private readonly ChequeEntryService $chequeEntryService,
         private readonly WarrantyService $warrantyService,
-        private readonly ItemPricingService $pricingService
+        private readonly ItemPricingService $pricingService,
+        private readonly DocumentReversalService $reversalService
     ) {}
 
     public function createAdvance(array $data, User $user): TAdvancCusPayment
@@ -100,360 +102,593 @@ class SalesService
 
     public function createInvoice(array $data, User $user): TInvoiceSum
     {
-        return DB::transaction(function () use ($data, $user) {
-            $customer = $this->findCustomer($data['customer_code'], $user->BC, true);
-            $items = $this->findItems($data['items'], $user->BC);
-            $invoiceNo = $this->nextNumber('INV', $user->BC, TInvoiceSum::class, 'Invoice_no');
-            $preparedLines = [];
-            $grossAmount = 0.0;
-            $bankDetailId = $this->resolveBankDetailId($data, $user);
+        return DB::transaction(fn () => $this->persistInvoice($data, $user));
+    }
 
-            foreach ($data['items'] as $index => $line) {
-                $item = $items->get($line['item_code']);
-                $qty = (int) $line['qty'];
-                $batchNo = $item->is_batch ? ($line['batch_no'] ?? null) : null;
-                $priceType = $this->pricingService->normalizePriceType($item, $line['price_type'] ?? null);
+    /**
+     * Posts an invoice. With $existing the header row and number are reused (invoice edit) and
+     * the GL / customer ledger postings go under $postingNo ({invoice}-E{n}) on $postingDate,
+     * because the original numbers are already taken by the reversed version.
+     */
+    private function persistInvoice(
+        array $data,
+        User $user,
+        ?TInvoiceSum $existing = null,
+        ?string $postingNo = null,
+        ?string $postingDate = null
+    ): TInvoiceSum {
+        $customer = $this->findCustomer($data['customer_code'], $user->BC, true);
+        $items = $this->findItems($data['items'], $user->BC);
+        $invoiceNo = $existing?->Invoice_no ?? $this->nextNumber('INV', $user->BC, TInvoiceSum::class, 'Invoice_no');
+        $postingNo ??= $invoiceNo;
+        $postingDate ??= $data['invoice_date'];
+        $preparedLines = [];
+        $grossAmount = 0.0;
+        $bankDetailId = $this->resolveBankDetailId($data, $user);
 
-                if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
-                    if ($item->min_sales_qty !== null && $qty < (int) $item->min_sales_qty) {
-                        throw ValidationException::withMessages([
-                            "items.{$index}.qty" => "Minimum sales quantity for {$item->item_description} is {$item->min_sales_qty}.",
-                        ]);
-                    }
+        foreach ($data['items'] as $index => $line) {
+            $item = $items->get($line['item_code']);
+            $qty = (int) $line['qty'];
+            $batchNo = $item->is_batch ? ($line['batch_no'] ?? null) : null;
+            $priceType = $this->pricingService->normalizePriceType($item, $line['price_type'] ?? null);
 
-                    if ($item->max_sales_qty !== null && $qty > (int) $item->max_sales_qty) {
-                        throw ValidationException::withMessages([
-                            "items.{$index}.qty" => "Maximum sales quantity for {$item->item_description} is {$item->max_sales_qty}.",
-                        ]);
-                    }
-                }
-
-                if ($item->is_batch) {
-                    $batch = ItemBatch::query()
-                        ->where('batch_no', $batchNo)
-                        ->where('item_code', $item->item_code)
-                        ->where('store_id', $data['store_id'])
-                        ->where('BC', $user->BC)
-                        ->lockForUpdate()
-                        ->first();
-
-                    if (! $batch) {
-                        throw ValidationException::withMessages([
-                            "items.{$index}.batch_no" => 'The selected batch is not available in this store.',
-                        ]);
-                    }
-
-                    $priceMode = $item->default_batch_price_mode ?: 'batch';
-                    $rangeBatch = $batch;
-
-                    if ($priceMode === 'average') {
-                        $availableBatches = ItemBatch::query()
-                            ->where('item_code', $item->item_code)
-                            ->where('store_id', $data['store_id'])
-                            ->where('BC', $user->BC)
-                            ->where('qty_in_hand', '>', 0)
-                            ->lockForUpdate()
-                            ->get();
-
-                        $totalQty = (int) $availableBatches->sum('qty_in_hand');
-                        $unitPrice = $totalQty > 0
-                            ? round(
-                                $availableBatches->sum(fn (ItemBatch $candidate) => $this->pricingService->batchPrice($candidate, $priceType) * (int) $candidate->qty_in_hand) / $totalQty,
-                                2
-                            )
-                            : round($this->pricingService->batchPrice($batch, $priceType), 2);
-                        $rangeBatch = $availableBatches->sortByDesc('id')->first() ?? $batch;
-                    } elseif ($priceMode === 'last') {
-                        $latestBatch = ItemBatch::query()
-                            ->where('item_code', $item->item_code)
-                            ->where('store_id', $data['store_id'])
-                            ->where('BC', $user->BC)
-                            ->where('qty_in_hand', '>', 0)
-                            ->orderByDesc('id')
-                            ->lockForUpdate()
-                            ->first();
-
-                        $unitPrice = round($this->pricingService->batchPrice($latestBatch ?? $batch, $priceType), 2);
-                        $rangeBatch = $latestBatch ?? $batch;
-                    } else {
-                        $unitPrice = round($this->pricingService->batchPrice($batch, $priceType), 2);
-                    }
-                } else {
-                    $unitPrice = round(
-                        (float) ($line['unit_price'] ?? $this->pricingService->standardPrice($item, $priceType)),
-                        2
-                    );
-                }
-
-                $this->pricingService->assertTierRules(
-                    $item,
-                    $priceType,
-                    $qty,
-                    $unitPrice,
-                    $index,
-                    $item->is_batch ? $rangeBatch ?? $batch ?? null : null
-                );
-
-                if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
-                    if ($item->min_sales_price !== null && $unitPrice < (float) $item->min_sales_price) {
-                        throw ValidationException::withMessages([
-                            "items.{$index}.unit_price" => "Minimum sales price for {$item->item_description} is {$item->min_sales_price}.",
-                        ]);
-                    }
-
-                    if ($item->max_sales_price !== null && $unitPrice > (float) $item->max_sales_price) {
-                        if (! Features::enabled(Features::SELL_ABOVE_MAX_PRICE)) {
-                            throw ValidationException::withMessages([
-                                "items.{$index}.unit_price" => "Maximum sales price for {$item->item_description} is {$item->max_sales_price}.",
-                            ]);
-                        }
-                    }
-                }
-
-                $lineGross = round($qty * $unitPrice, 2);
-                $lineDiscountType = $line['discount_type'] ?? 'amount';
-                $lineDiscountValue = round((float) ($line['discount'] ?? 0), 2);
-                $lineDiscount = $this->resolveDiscountAmount(
-                    $lineGross,
-                    $lineDiscountValue,
-                    $lineDiscountType,
-                    "items.{$index}.discount"
-                );
-                $netValue = round($lineGross - $lineDiscount, 2);
-
-                if ($netValue < 0) {
+            if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
+                if ($item->min_sales_qty !== null && $qty < (int) $item->min_sales_qty) {
                     throw ValidationException::withMessages([
-                        "items.{$index}.discount" => 'Line discount cannot exceed the line value.',
+                        "items.{$index}.qty" => "Minimum sales quantity for {$item->item_description} is {$item->min_sales_qty}.",
                     ]);
                 }
 
-                $preparedLines[] = [
-                    'index' => $index,
-                    'item' => $item,
-                    'qty' => $qty,
-                    'unit_price' => $unitPrice,
-                    'price_type' => $priceType,
-                    'discount' => $lineDiscount,
-                    'discount_type' => $lineDiscountType,
-                    'discount_value' => $lineDiscountValue,
-                    'net_value' => $netValue,
-                    'batch_no' => $batchNo,
-                    'serial_numbers' => $line['serial_numbers'] ?? [],
-                ];
-                $grossAmount += $lineGross;
+                if ($item->max_sales_qty !== null && $qty > (int) $item->max_sales_qty) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.qty" => "Maximum sales quantity for {$item->item_description} is {$item->max_sales_qty}.",
+                    ]);
+                }
             }
 
-            $lineDiscounts = collect($preparedLines)->sum('discount');
-            $headerDiscountType = $data['discount_type'] ?? 'amount';
-            $headerDiscountValue = round((float) ($data['discount'] ?? 0), 2);
-            $headerDiscount = $this->resolveDiscountAmount(
-                round($grossAmount - $lineDiscounts, 2),
-                $headerDiscountValue,
-                $headerDiscountType,
-                'discount'
+            if ($item->is_batch) {
+                $batch = ItemBatch::query()
+                    ->where('batch_no', $batchNo)
+                    ->where('item_code', $item->item_code)
+                    ->where('store_id', $data['store_id'])
+                    ->where('BC', $user->BC)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $batch) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.batch_no" => 'The selected batch is not available in this store.',
+                    ]);
+                }
+
+                $priceMode = $item->default_batch_price_mode ?: 'batch';
+                $rangeBatch = $batch;
+
+                if ($priceMode === 'average') {
+                    $availableBatches = ItemBatch::query()
+                        ->where('item_code', $item->item_code)
+                        ->where('store_id', $data['store_id'])
+                        ->where('BC', $user->BC)
+                        ->where('qty_in_hand', '>', 0)
+                        ->lockForUpdate()
+                        ->get();
+
+                    $totalQty = (int) $availableBatches->sum('qty_in_hand');
+                    $unitPrice = $totalQty > 0
+                        ? round(
+                            $availableBatches->sum(fn (ItemBatch $candidate) => $this->pricingService->batchPrice($candidate, $priceType) * (int) $candidate->qty_in_hand) / $totalQty,
+                            2
+                        )
+                        : round($this->pricingService->batchPrice($batch, $priceType), 2);
+                    $rangeBatch = $availableBatches->sortByDesc('id')->first() ?? $batch;
+                } elseif ($priceMode === 'last') {
+                    $latestBatch = ItemBatch::query()
+                        ->where('item_code', $item->item_code)
+                        ->where('store_id', $data['store_id'])
+                        ->where('BC', $user->BC)
+                        ->where('qty_in_hand', '>', 0)
+                        ->orderByDesc('id')
+                        ->lockForUpdate()
+                        ->first();
+
+                    $unitPrice = round($this->pricingService->batchPrice($latestBatch ?? $batch, $priceType), 2);
+                    $rangeBatch = $latestBatch ?? $batch;
+                } else {
+                    $unitPrice = round($this->pricingService->batchPrice($batch, $priceType), 2);
+                }
+            } else {
+                $unitPrice = round(
+                    (float) ($line['unit_price'] ?? $this->pricingService->standardPrice($item, $priceType)),
+                    2
+                );
+            }
+
+            $this->pricingService->assertTierRules(
+                $item,
+                $priceType,
+                $qty,
+                $unitPrice,
+                $index,
+                $item->is_batch ? $rangeBatch ?? $batch ?? null : null
             );
-            $netAmount = round($grossAmount - $lineDiscounts - $headerDiscount, 2);
 
-            if ($netAmount < 0) {
+            if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
+                if ($item->min_sales_price !== null && $unitPrice < (float) $item->min_sales_price) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.unit_price" => "Minimum sales price for {$item->item_description} is {$item->min_sales_price}.",
+                    ]);
+                }
+
+                if ($item->max_sales_price !== null && $unitPrice > (float) $item->max_sales_price) {
+                    if (! Features::enabled(Features::SELL_ABOVE_MAX_PRICE)) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.unit_price" => "Maximum sales price for {$item->item_description} is {$item->max_sales_price}.",
+                        ]);
+                    }
+                }
+            }
+
+            $lineGross = round($qty * $unitPrice, 2);
+            $lineDiscountType = $line['discount_type'] ?? 'amount';
+            $lineDiscountValue = round((float) ($line['discount'] ?? 0), 2);
+            $lineDiscount = $this->resolveDiscountAmount(
+                $lineGross,
+                $lineDiscountValue,
+                $lineDiscountType,
+                "items.{$index}.discount"
+            );
+            $netValue = round($lineGross - $lineDiscount, 2);
+
+            if ($netValue < 0) {
                 throw ValidationException::withMessages([
-                    'discount' => 'Discount cannot exceed the invoice gross amount.',
+                    "items.{$index}.discount" => 'Line discount cannot exceed the line value.',
                 ]);
             }
 
-            $advanceApplied = round((float) ($data['advance_amount'] ?? 0), 2);
-            if ($advanceApplied > (float) $customer->advance_balance + 0.009) {
-                throw ValidationException::withMessages([
-                    'advance_amount' => 'Advance applied exceeds the customer advance balance.',
-                ]);
-            }
-            if ($advanceApplied > $netAmount + 0.009) {
-                throw ValidationException::withMessages([
-                    'advance_amount' => 'Advance applied cannot exceed the invoice net amount.',
-                ]);
-            }
+            $preparedLines[] = [
+                'index' => $index,
+                'item' => $item,
+                'qty' => $qty,
+                'unit_price' => $unitPrice,
+                'price_type' => $priceType,
+                'discount' => $lineDiscount,
+                'discount_type' => $lineDiscountType,
+                'discount_value' => $lineDiscountValue,
+                'net_value' => $netValue,
+                'batch_no' => $batchNo,
+                'serial_numbers' => $line['serial_numbers'] ?? [],
+            ];
+            $grossAmount += $lineGross;
+        }
 
-            $methodTotal = $this->paymentMethodTotal($data);
-            $paidAmount = round($advanceApplied + $methodTotal, 2);
-            if ($paidAmount > $netAmount + 0.009) {
-                throw ValidationException::withMessages([
-                    'cash_payment' => 'Invoice payments cannot exceed the invoice net amount.',
-                ]);
-            }
+        $lineDiscounts = collect($preparedLines)->sum('discount');
+        $headerDiscountType = $data['discount_type'] ?? 'amount';
+        $headerDiscountValue = round((float) ($data['discount'] ?? 0), 2);
+        $headerDiscount = $this->resolveDiscountAmount(
+            round($grossAmount - $lineDiscounts, 2),
+            $headerDiscountValue,
+            $headerDiscountType,
+            'discount'
+        );
+        $netAmount = round($grossAmount - $lineDiscounts - $headerDiscount, 2);
 
-            $creditAmount = round($netAmount - $paidAmount, 2);
+        if ($netAmount < 0) {
+            throw ValidationException::withMessages([
+                'discount' => 'Discount cannot exceed the invoice gross amount.',
+            ]);
+        }
 
-            // Customers may be created without a NIC (cash customers), but
-            // anything left on credit needs a valid NIC.
-            if ($creditAmount > 0.009 && ! Nic::isValid($customer->NIC)) {
-                throw ValidationException::withMessages([
-                    'customer_code' => blank($customer->NIC)
-                        ? "Customer {$customer->Code} has no NIC. Take full payment, or add a valid NIC on the Customers page before a credit sale."
-                        : "Customer {$customer->Code} has an invalid NIC ({$customer->NIC}). Take full payment, or correct the NIC on the Customers page before a credit sale.",
-                ]);
-            }
+        $advanceApplied = round((float) ($data['advance_amount'] ?? 0), 2);
+        if ($advanceApplied > (float) $customer->advance_balance + 0.009) {
+            throw ValidationException::withMessages([
+                'advance_amount' => 'Advance applied exceeds the customer advance balance.',
+            ]);
+        }
+        if ($advanceApplied > $netAmount + 0.009) {
+            throw ValidationException::withMessages([
+                'advance_amount' => 'Advance applied cannot exceed the invoice net amount.',
+            ]);
+        }
 
-            $paymentStatus = $creditAmount <= 0.009
-                ? 'paid'
-                : ($paidAmount > 0 ? 'partial' : 'unpaid');
+        $methodTotal = $this->paymentMethodTotal($data);
+        $paidAmount = round($advanceApplied + $methodTotal, 2);
+        if ($paidAmount > $netAmount + 0.009) {
+            throw ValidationException::withMessages([
+                'cash_payment' => 'Invoice payments cannot exceed the invoice net amount.',
+            ]);
+        }
 
-            $invoice = TInvoiceSum::create([
+        $creditAmount = round($netAmount - $paidAmount, 2);
+
+        // Customers may be created without a NIC (cash customers), but
+        // anything left on credit needs a valid NIC.
+        if ($creditAmount > 0.009 && ! Nic::isValid($customer->NIC)) {
+            throw ValidationException::withMessages([
+                'customer_code' => blank($customer->NIC)
+                    ? "Customer {$customer->Code} has no NIC. Take full payment, or add a valid NIC on the Customers page before a credit sale."
+                    : "Customer {$customer->Code} has an invalid NIC ({$customer->NIC}). Take full payment, or correct the NIC on the Customers page before a credit sale.",
+            ]);
+        }
+
+        $paymentStatus = $creditAmount <= 0.009
+            ? 'paid'
+            : ($paidAmount > 0 ? 'partial' : 'unpaid');
+
+        $header = [
+            'Invoice_no' => $invoiceNo,
+            'reference_no' => $data['reference_no'] ?? null,
+            'Invoice_date' => $data['invoice_date'],
+            'customer_code' => $customer->Code,
+            'store_id' => $data['store_id'],
+            'salesman_id' => $data['salesman_id'] ?? null,
+            'Customer_NIC' => $customer->NIC,
+            'Customer_Name' => $customer->name,
+            'Customer_Phone' => $customer->phone,
+            'Customer_Address' => $customer->address,
+            'Gross_Amount' => $grossAmount,
+            'Discount' => $lineDiscounts + $headerDiscount,
+            'discount_type' => $headerDiscountType,
+            'discount_value' => $headerDiscountValue,
+            'Net_Amount' => $netAmount,
+            'Cash_Pay' => $data['cash_payment'] ?? 0,
+            'card_payment' => $data['card_payment'] ?? 0,
+            'Credite' => $creditAmount,
+            'Cheque' => $data['cheque_payment'] ?? 0,
+            'bank_transfer' => $data['bank_transfer'] ?? 0,
+            'bank_detail_id' => $bankDetailId,
+            'advance_applied' => $advanceApplied,
+            'paid_amount' => $paidAmount,
+            'payment_status' => $paymentStatus,
+            'status' => 'posted',
+            'BC' => $user->BC,
+            'UID' => $user->username,
+        ];
+        $invoice = $existing ? tap($existing)->update($header) : TInvoiceSum::create($header);
+
+        foreach ($preparedLines as $line) {
+            TInvoiceDeil::create([
                 'Invoice_no' => $invoiceNo,
-                'reference_no' => $data['reference_no'] ?? null,
                 'Invoice_date' => $data['invoice_date'],
-                'customer_code' => $customer->Code,
+                'Item_code' => $line['item']->item_code,
+                'Item_description' => $line['item']->item_description,
+                'batch_no' => $line['batch_no'],
                 'store_id' => $data['store_id'],
-                'salesman_id' => $data['salesman_id'] ?? null,
-                'Customer_NIC' => $customer->NIC,
-                'Customer_Name' => $customer->name,
-                'Customer_Phone' => $customer->phone,
-                'Customer_Address' => $customer->address,
-                'Gross_Amount' => $grossAmount,
-                'Discount' => $lineDiscounts + $headerDiscount,
-                'discount_type' => $headerDiscountType,
-                'discount_value' => $headerDiscountValue,
-                'Net_Amount' => $netAmount,
-                'Cash_Pay' => $data['cash_payment'] ?? 0,
-                'card_payment' => $data['card_payment'] ?? 0,
-                'Credite' => $creditAmount,
-                'Cheque' => $data['cheque_payment'] ?? 0,
-                'bank_transfer' => $data['bank_transfer'] ?? 0,
-                'bank_detail_id' => $bankDetailId,
-                'advance_applied' => $advanceApplied,
-                'paid_amount' => $paidAmount,
-                'payment_status' => $paymentStatus,
-                'status' => 'posted',
+                'serial_numbers' => $line['serial_numbers'],
+                'QTY' => $line['qty'],
+                'Unit_price' => $line['unit_price'],
+                'price_type' => $line['price_type'],
+                'Discount' => $line['discount'],
+                'discount_type' => $line['discount_type'],
+                'discount_value' => $line['discount_value'],
+                'Net_value' => $line['net_value'],
                 'BC' => $user->BC,
                 'UID' => $user->username,
             ]);
 
-            foreach ($preparedLines as $line) {
-                TInvoiceDeil::create([
-                    'Invoice_no' => $invoiceNo,
-                    'Invoice_date' => $data['invoice_date'],
-                    'Item_code' => $line['item']->item_code,
-                    'Item_description' => $line['item']->item_description,
-                    'batch_no' => $line['batch_no'],
-                    'store_id' => $data['store_id'],
-                    'serial_numbers' => $line['serial_numbers'],
-                    'QTY' => $line['qty'],
-                    'Unit_price' => $line['unit_price'],
-                    'price_type' => $line['price_type'],
-                    'Discount' => $line['discount'],
-                    'discount_type' => $line['discount_type'],
-                    'discount_value' => $line['discount_value'],
-                    'Net_value' => $line['net_value'],
-                    'BC' => $user->BC,
-                    'UID' => $user->username,
+            try {
+                $this->stockService->dispatchStock(
+                    $invoiceNo,
+                    'SALE',
+                    $line['item']->item_code,
+                    $line['batch_no'],
+                    (int) $data['store_id'],
+                    $line['qty'],
+                    $user->BC,
+                    $user->username,
+                    $line['serial_numbers']
+                );
+            } catch (\InvalidArgumentException|\RuntimeException $exception) {
+                throw ValidationException::withMessages([
+                    "items.{$line['index']}.item_code" => $exception->getMessage(),
                 ]);
+            }
+
+            $this->warrantyService->recordSale(
+                'SALE',
+                $invoiceNo,
+                $data['invoice_date'],
+                $customer->Code,
+                $customer->name,
+                $customer->phone,
+                $line['item'],
+                $line['serial_numbers'],
+                $line['batch_no'],
+                (int) $line['qty'],
+                $user->BC,
+                $user->username
+            );
+        }
+
+        $this->recordCustomerLedger(
+            $postingNo,
+            $customer->Code,
+            $netAmount,
+            0,
+            'SALE',
+            $postingDate,
+            $user
+        );
+        $this->accountingService->postBalanced(
+            'SALES_INVOICE',
+            $postingNo,
+            $postingDate,
+            AccountingService::ACCOUNTS_RECEIVABLE,
+            AccountingService::SALES_INCOME,
+            $netAmount,
+            $user
+        );
+
+        if ($advanceApplied > 0) {
+            $this->allocateAdvance($customer, $invoiceNo, $advanceApplied, $user);
+            $this->accountingService->postBalanced(
+                'CUSTOMER_ADVANCE_APPLIED',
+                $postingNo.'-ADV',
+                $postingDate,
+                AccountingService::CUSTOMER_ADVANCES,
+                AccountingService::ACCOUNTS_RECEIVABLE,
+                $advanceApplied,
+                $user
+            );
+            $this->recordCustomerLedger(
+                $postingNo.'-ADV',
+                $customer->Code,
+                0,
+                $advanceApplied,
+                'ADVANCE_APPLIED',
+                $postingDate,
+                $user
+            );
+        }
+
+        if ($methodTotal > 0) {
+            $this->recordCustomerLedger(
+                $postingNo.'-PAID',
+                $customer->Code,
+                0,
+                $methodTotal,
+                'SALE_PAYMENT',
+                $postingDate,
+                $user
+            );
+            $this->postReceivableReceiptMethods('SALES_INVOICE_RECEIPT', $postingNo, $postingDate, $data, $user);
+        }
+
+        if ((float) ($data['cheque_payment'] ?? 0) > 0) {
+            $this->createCustomerCheque(
+                $invoiceNo,
+                'SALE',
+                $postingDate,
+                (float) $data['cheque_payment'],
+                $data['cheque'] ?? [],
+                $user
+            );
+        }
+
+        return $invoice->load([
+            'customer',
+            'store',
+            'salesman',
+            'bankAccount',
+            'details.item',
+            'advanceAllocations.advance',
+        ]);
+    }
+
+    /** Whether this invoice can be edited now, and why not. */
+    public function invoiceEditCheck(int $invoiceId, User $user): array
+    {
+        $invoice = $this->findInvoice($invoiceId, $user);
+        $blockers = $this->invoiceEditBlockers($invoice, $user);
+        $date = $invoice->Invoice_date->format('Y-m-d');
+        $dayClosed = DayEnd::isClosed($user->BC, $date);
+        $canOverride = $dayClosed && $user->isSuperAdmin();
+        if ($dayClosed && ! $canOverride) {
+            $blockers[] = DayEnd::closedMessage($date);
+        }
+
+        return [
+            'invoice_no' => $invoice->Invoice_no,
+            'can_edit' => $blockers === [],
+            'blockers' => $blockers,
+            'day_closed' => $dayClosed,
+            'can_override_closed_day' => $canOverride,
+            'edit_count' => (int) $invoice->edit_count,
+        ];
+    }
+
+    /**
+     * Edit a posted invoice: reverse everything the current version posted (stock, warranty,
+     * GL, customer ledger, advance, pending cheque) and post the new version under the same
+     * invoice number. A closed day needs a Super Admin override; the reversal and re-post are
+     * then dated today so the closed day's figures stay as they were.
+     */
+    public function editInvoice(int $invoiceId, array $data, User $user): TInvoiceSum
+    {
+        $reason = trim($data['reason']);
+        $override = (bool) ($data['override_closed_day'] ?? false);
+
+        $result = DB::transaction(function () use ($invoiceId, $data, $reason, $override, $user) {
+            $invoice = $this->findInvoice($invoiceId, $user, true);
+            $invoice->load('details.item');
+            $blockers = $this->invoiceEditBlockers($invoice, $user);
+            if ($blockers !== []) {
+                throw ValidationException::withMessages(['invoice' => $blockers]);
+            }
+
+            $oldDate = $invoice->Invoice_date->format('Y-m-d');
+            $overrideUsed = DayEnd::assertOpenOrOverride($oldDate, $user, $override);
+            $overrideUsed = DayEnd::assertOpenOrOverride($data['invoice_date'], $user, $override) || $overrideUsed;
+            $today = today()->format('Y-m-d');
+            $before = $this->invoiceSnapshot($invoice);
+
+            $invoiceNo = $invoice->Invoice_no;
+            $edit = (int) $invoice->edit_count + 1;
+            $current = $edit > 1 ? $invoiceNo.'-E'.($edit - 1) : $invoiceNo;
+            $reversalDate = $overrideUsed ? $today : $oldDate;
+
+            foreach ($invoice->details as $index => $detail) {
+                $item = $detail->item;
+                $purchasePrice = (float) $item->standard_purchase_price;
+                $salesPrice = (float) $item->standard_sales_price;
+                if ($item->is_batch) {
+                    $batch = ItemBatch::query()
+                        ->where('batch_no', $detail->batch_no)
+                        ->where('item_code', $detail->Item_code)
+                        ->where('store_id', $detail->store_id)
+                        ->where('BC', $user->BC)
+                        ->first();
+                    $purchasePrice = (float) ($batch?->purchase_price ?? $purchasePrice);
+                    $salesPrice = (float) ($batch?->sales_price ?? $salesPrice);
+                }
 
                 try {
-                    $this->stockService->dispatchStock(
+                    $this->stockService->receiveStock(
                         $invoiceNo,
-                        'SALE',
-                        $line['item']->item_code,
-                        $line['batch_no'],
-                        (int) $data['store_id'],
-                        $line['qty'],
+                        'SALE-EDIT-REV',
+                        $detail->Item_code,
+                        $detail->batch_no,
+                        (int) $detail->store_id,
+                        (int) $detail->QTY,
+                        $purchasePrice,
+                        $salesPrice,
                         $user->BC,
                         $user->username,
-                        $line['serial_numbers']
+                        $detail->serial_numbers ?: null
                     );
                 } catch (\InvalidArgumentException|\RuntimeException $exception) {
                     throw ValidationException::withMessages([
-                        "items.{$line['index']}.item_code" => $exception->getMessage(),
+                        'invoice' => 'Line '.($index + 1).': '.$exception->getMessage(),
                     ]);
                 }
-
-                $this->warrantyService->recordSale(
-                    'SALE',
-                    $invoiceNo,
-                    $data['invoice_date'],
-                    $customer->Code,
-                    $customer->name,
-                    $customer->phone,
-                    $line['item'],
-                    $line['serial_numbers'],
-                    $line['batch_no'],
-                    (int) $line['qty'],
-                    $user->BC,
-                    $user->username
-                );
             }
+            $this->warrantyService->reverseSale($invoiceNo, $user->BC, $user->username);
 
-            $this->recordCustomerLedger(
-                $invoiceNo,
-                $customer->Code,
-                $netAmount,
-                0,
+            $cheque = $this->reversalService->cancelPendingCheque(
                 'SALE',
-                $data['invoice_date'],
-                $user
-            );
-            $this->accountingService->postBalanced(
-                'SALES_INVOICE',
                 $invoiceNo,
-                $data['invoice_date'],
-                AccountingService::ACCOUNTS_RECEIVABLE,
-                AccountingService::SALES_INCOME,
-                $netAmount,
+                "Invoice {$invoiceNo} edited: {$reason}",
+                $reversalDate,
                 $user
             );
-
-            if ($advanceApplied > 0) {
-                $this->allocateAdvance($customer, $invoiceNo, $advanceApplied, $user);
-                $this->accountingService->postBalanced(
-                    'CUSTOMER_ADVANCE_APPLIED',
-                    $invoiceNo.'-ADV',
-                    $data['invoice_date'],
-                    AccountingService::CUSTOMER_ADVANCES,
-                    AccountingService::ACCOUNTS_RECEIVABLE,
-                    $advanceApplied,
-                    $user
-                );
-                $this->recordCustomerLedger(
-                    $invoiceNo.'-ADV',
-                    $customer->Code,
-                    0,
-                    $advanceApplied,
-                    'ADVANCE_APPLIED',
-                    $data['invoice_date'],
-                    $user
-                );
+            $glNumbers = [
+                $current,
+                $current.'-ADV',
+                $current.'-CASH_PAYMENT',
+                $current.'-CARD_PAYMENT',
+                $current.'-BANK_TRANSFER',
+            ];
+            if ($cheque) {
+                $glNumbers[] = "CUS-CHQ-{$cheque->id}-RECEIPT";
             }
+            $this->reversalService->reverseGl($glNumbers, $edit, $reversalDate, $user);
+            $this->reversalService->reverseCustomerLedger(
+                [$current, $current.'-ADV', $current.'-PAID'],
+                $edit,
+                $reversalDate,
+                $user
+            );
+            $this->reversalService->releaseAdvance(
+                TCustomerAdvanceAllocation::class,
+                'sales_invoice_no',
+                $invoiceNo,
+                $invoice->customer_code,
+                $user
+            );
+            TInvoiceDeil::query()
+                ->where('Invoice_no', $invoiceNo)
+                ->where('BC', $user->BC)
+                ->delete();
 
-            if ($methodTotal > 0) {
-                $this->recordCustomerLedger(
-                    $invoiceNo.'-PAID',
-                    $customer->Code,
-                    0,
-                    $methodTotal,
-                    'SALE_PAYMENT',
-                    $data['invoice_date'],
-                    $user
-                );
-                $this->postReceivableReceiptMethods('SALES_INVOICE_RECEIPT', $invoiceNo, $data['invoice_date'], $data, $user);
-            }
-
-            if ((float) ($data['cheque_payment'] ?? 0) > 0) {
-                $this->createCustomerCheque(
-                    $invoiceNo,
-                    'SALE',
-                    $data['invoice_date'],
-                    (float) $data['cheque_payment'],
-                    $data['cheque'] ?? [],
-                    $user
-                );
-            }
-
-            return $invoice->load([
-                'customer',
-                'store',
-                'salesman',
-                'bankAccount',
-                'details.item',
-                'advanceAllocations.advance',
+            $invoice = $this->persistInvoice(
+                $data,
+                $user,
+                $invoice,
+                $invoiceNo.'-E'.$edit,
+                $overrideUsed ? $today : $data['invoice_date']
+            );
+            $invoice->update([
+                'edit_count' => $edit,
+                'last_edited_at' => now(),
+                'last_edited_by' => $user->username,
             ]);
+
+            return [
+                'invoice' => $invoice,
+                'before' => $before,
+                'after' => $this->invoiceSnapshot($invoice->load('details.item')),
+                'closed_day_override' => $overrideUsed,
+            ];
         });
+
+        app(ActivityLogger::class)->log(
+            'invoice_edited',
+            'sales',
+            $result['invoice']->Invoice_no,
+            [
+                'old' => $result['before'],
+                'new' => $result['after'] + [
+                    'reason' => $reason,
+                    'closed_day_override' => $result['closed_day_override'],
+                ],
+            ],
+            'SalesInvoice',
+            $result['invoice']->Invoice_no
+        );
+
+        return $result['invoice'];
+    }
+
+    /** @return list<string> human readable reasons the invoice cannot be edited */
+    private function invoiceEditBlockers(TInvoiceSum $invoice, User $user): array
+    {
+        $blockers = [];
+        if ($invoice->status !== 'posted') {
+            $blockers[] = "This invoice is {$invoice->status}; only posted invoices can be edited.";
+        }
+        if ((float) $invoice->returned_amount > 0 || $invoice->returns()->exists()) {
+            $blockers[] = 'Items were returned against this invoice.';
+        }
+        if ($invoice->paymentAllocations()->exists()) {
+            $blockers[] = 'Customer payments were received against this invoice. Cancel them first.';
+        }
+        $cheque = $this->reversalService->findCheque('SALE', $invoice->Invoice_no, $user);
+        if ($cheque && $cheque->status !== 'pending') {
+            $blockers[] = "The cheque for this invoice is already {$cheque->status}.";
+        }
+        $claimNo = $this->warrantyService->saleClaimNo($invoice->Invoice_no, $user->BC);
+        if ($claimNo) {
+            $blockers[] = "Warranty claim {$claimNo} was raised on this invoice.";
+        }
+
+        return $blockers;
+    }
+
+    private function findInvoice(int $invoiceId, User $user, bool $lock = false): TInvoiceSum
+    {
+        return TInvoiceSum::query()
+            ->whereKey($invoiceId)
+            ->where('BC', $user->BC)
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->firstOrFail();
+    }
+
+    /** Compact, log-friendly description of an invoice. */
+    private function invoiceSnapshot(TInvoiceSum $invoice): array
+    {
+        return [
+            'invoice_date' => $invoice->Invoice_date?->format('Y-m-d'),
+            'customer_code' => $invoice->customer_code,
+            'net_amount' => (float) $invoice->Net_Amount,
+            'paid_amount' => (float) $invoice->paid_amount,
+            'credit' => (float) $invoice->Credite,
+            'lines' => $invoice->details->map(fn (TInvoiceDeil $detail) => sprintf(
+                '%s x%d @ %.2f%s',
+                $detail->Item_code,
+                (int) $detail->QTY,
+                (float) $detail->Unit_price,
+                $detail->batch_no ? " ({$detail->batch_no})" : ''
+            ))->implode('; '),
+        ];
     }
 
     public function createCustomerPayment(array $data, User $user): TCustomerPayment

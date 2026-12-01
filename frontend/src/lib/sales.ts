@@ -28,6 +28,7 @@ export interface SalesInvoiceDetail {
   discount_type?: 'amount' | 'percent';
   discount_value?: string | number;
   Net_value: string | number;
+  price_type?: 'retail' | 'wholesale';
   serial_numbers?: string[] | null;
   item?: {
     item_code: string;
@@ -83,6 +84,7 @@ export interface SalesInvoice {
   Invoice_date: string;
   customer_code: string;
   store_id: number;
+  salesman_id?: number | null;
   Customer_NIC: string | null;
   Customer_Name: string | null;
   Customer_Phone?: string | null;
@@ -102,6 +104,9 @@ export interface SalesInvoice {
   paid_amount: string | number;
   payment_status: 'unpaid' | 'partial' | 'paid';
   status: string;
+  edit_count?: number;
+  last_edited_at?: string | null;
+  last_edited_by?: string | null;
   customer?: SalesCustomer;
   store?: PurchaseStore;
   salesman?: Salesperson;

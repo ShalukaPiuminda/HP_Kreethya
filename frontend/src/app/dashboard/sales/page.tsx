@@ -16,6 +16,7 @@ import {
   Layers,
   MapPin,
   Package,
+  PencilLine,
   Phone,
   Plus,
   Printer,
@@ -60,6 +61,8 @@ import {
   Salesperson,
 } from '@/lib/sales';
 import { ChequeEntryFields } from '@/components/cheque-entry-fields';
+import { RecordEditPanel } from '@/components/record-edit-panel';
+import { type RecordEditCheck, restoreSoldStock, SALES_INVOICE_EDIT_MODULE } from '@/lib/record-edit';
 import { CustomerAccountSummary } from '@/components/customer-account-summary';
 import type {
   ChequeBank,
@@ -472,6 +475,7 @@ export default function SalesPage() {
   const confirm = useConfirm();
   const canRead = hasPermission('sales', 'can_read');
   const canCreate = hasPermission('sales', 'can_create');
+  const canEditInvoice = featureEnabled('sales_invoice_edit') && hasPermission(SALES_INVOICE_EDIT_MODULE, 'can_update');
 
   const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
   const [customers, setCustomers] = useState<SalesCustomer[]>([]);
@@ -484,6 +488,11 @@ export default function SalesPage() {
   const [customerQuickAdd, setCustomerQuickAdd] = useState<CustomerQuickAddForm>(blankCustomerQuickAdd);
   const [showCustomerQuickAdd, setShowCustomerQuickAdd] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  // Set while the form edits a posted invoice instead of creating one.
+  const [editing, setEditing] = useState<{ invoice: SalesInvoice; check: RecordEditCheck } | null>(null);
+  const [editReason, setEditReason] = useState('');
+  const [editOverride, setEditOverride] = useState(false);
+  const [editLoadingId, setEditLoadingId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -619,6 +628,8 @@ export default function SalesPage() {
   );
   const needsBankAccount =
     numeric(form.card_payment) > 0 || numeric(form.bank_transfer) > 0;
+  const advanceAvailable = numeric(selectedCustomer?.advance_balance)
+    + (editing && editing.invoice.customer_code === form.customer_code ? numeric(editing.invoice.advance_applied) : 0);
 
   // Option lists are memoized so typing in the form does not rebuild them on every keystroke.
   const customerOptions = useMemo(
@@ -705,7 +716,11 @@ export default function SalesPage() {
           ? 'Choose the bank account for card / bank transfer.'
           : totals.overpaid
             ? 'Payments exceed the invoice net amount.'
-            : null;
+            : editing && editReason.trim().length < 3
+              ? 'Enter the reason for this edit.'
+              : editing?.check.day_closed && !editOverride
+                ? 'Tick the closed day-end override to save.'
+                : null;
 
   const firstShown = pagination.total === 0 ? 0 : (pagination.current_page - 1) * pagination.per_page + 1;
   const lastShown = Math.min(pagination.current_page * pagination.per_page, pagination.total);
@@ -715,10 +730,86 @@ export default function SalesPage() {
   }
 
   const openCreate = () => {
+    setEditing(null);
     setForm(blankForm());
     setNotice(null);
     setScanNotice(null);
     setShowForm(true);
+  };
+
+  const openEdit = async (invoiceId: number) => {
+    setNotice(null);
+    setEditLoadingId(invoiceId);
+    try {
+      const [checkResponse, invoiceResponse] = await Promise.all([
+        api.get<RecordEditCheck>(`/v1/sales-invoices/${invoiceId}/edit-check`),
+        api.get<SalesInvoice>(`/v1/sales-invoices/${invoiceId}`),
+      ]);
+      const check = checkResponse.data;
+      const invoice = invoiceResponse.data;
+      if (!check || !invoice) return;
+      if (!check.can_edit) {
+        setNotice({ type: 'error', message: `Invoice ${invoice.Invoice_no} cannot be edited: ${check.blockers.join(' ')}` });
+        return;
+      }
+
+      // The invoice's own stock goes back on save, so it stays selectable on the form.
+      setInventory((current) => restoreSoldStock(current, invoice.store_id, invoice.details.map((line) => ({
+        item_code: line.Item_code,
+        batch_no: line.batch_no,
+        qty: line.QTY,
+        serial_numbers: line.serial_numbers,
+      }))));
+      setForm({
+        ...blankForm(),
+        invoice_date: invoice.Invoice_date.slice(0, 10),
+        reference_no: invoice.reference_no ?? '',
+        customer_code: invoice.customer_code,
+        store_id: String(invoice.store_id),
+        salesman_id: invoice.salesman_id ? String(invoice.salesman_id) : '',
+        discount: String(numeric(invoice.discount_value)),
+        discount_type: invoice.discount_type ?? 'amount',
+        advance_amount: String(numeric(invoice.advance_applied)),
+        cash_payment: String(numeric(invoice.Cash_Pay)),
+        card_payment: String(numeric(invoice.card_payment)),
+        cheque_payment: String(numeric(invoice.Cheque)),
+        bank_transfer: String(numeric(invoice.bank_transfer)),
+        bank_detail_id: invoice.bank_detail_id ? String(invoice.bank_detail_id) : '',
+        items: invoice.details.map((line) => {
+          const item = inventory.find((candidate) => candidate.item_code === line.Item_code);
+          return {
+            ...blankLine(),
+            item_code: line.Item_code,
+            batch_no: line.batch_no ?? '',
+            qty: String(line.QTY),
+            pricing_mode: getDefaultPricingMode(item),
+            price_type: line.price_type ?? 'retail',
+            unit_price: String(numeric(line.Unit_price)),
+            discount: String(numeric(line.discount_value)),
+            discount_type: line.discount_type ?? 'amount',
+            serial_numbers: (line.serial_numbers ?? []).join('\n'),
+          };
+        }),
+      });
+      setEditing({ invoice, check });
+      setEditReason('');
+      setEditOverride(false);
+      setScanNotice(null);
+      setShowForm(true);
+    } catch (error) {
+      setNotice({ type: 'error', message: getApiErrorMessage(error, 'Unable to open the invoice for editing.') });
+    } finally {
+      setEditLoadingId(null);
+    }
+  };
+
+  const closeForm = () => {
+    setShowForm(false);
+    if (editing) {
+      // Drop the stock that was put back for the edit.
+      setEditing(null);
+      void loadOptions();
+    }
   };
 
   const processScan = async (code: string) => {
@@ -917,51 +1008,17 @@ export default function SalesPage() {
 
   const submitInvoice = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (editing) {
+      await saveEdit();
+      return;
+    }
     setSaving(true);
     setNotice(null);
 
     const printWindow = openPendingPrintWindow();
 
     try {
-      const response = await api.post<SalesInvoice>('/v1/sales-invoices', {
-        invoice_date: form.invoice_date,
-        reference_no: form.reference_no || null,
-        customer_code: form.customer_code,
-        store_id: Number(form.store_id),
-        salesman_id: form.salesman_id ? Number(form.salesman_id) : null,
-        discount: numeric(form.discount),
-        discount_type: form.discount_type,
-        advance_amount: numeric(form.advance_amount),
-        cash_payment: numeric(form.cash_payment),
-        card_payment: numeric(form.card_payment),
-        cheque_payment: numeric(form.cheque_payment),
-        bank_transfer: numeric(form.bank_transfer),
-        bank_detail_id: needsBankAccount ? Number(form.bank_detail_id) : null,
-        items: form.items.map((line) => {
-          const item = inventory.find((candidate) => candidate.item_code === line.item_code);
-          return {
-            item_code: line.item_code,
-            batch_no: item?.is_batch ? line.batch_no : null,
-            qty: Number(line.qty),
-            unit_price: numeric(line.unit_price),
-            price_type: line.price_type,
-            discount: numeric(line.discount),
-            discount_type: line.discount_type,
-            serial_numbers: item?.is_serialized
-              ? parseSerialNumbers(line.serial_numbers)
-              : [],
-          };
-        }),
-        cheque: numeric(form.cheque_payment) > 0
-          ? {
-              bank_id: Number(form.cheque_bank_id),
-              bank_branch_id: Number(form.cheque_bank_branch_id),
-              cheque_no: form.cheque_no,
-              account_no: form.cheque_account_no,
-              due_date: form.cheque_due_date,
-            }
-          : null,
-      });
+      const response = await api.post<SalesInvoice>('/v1/sales-invoices', invoicePayload());
 
       setShowForm(false);
       reloadInvoices(1);
@@ -995,6 +1052,80 @@ export default function SalesPage() {
       setSaving(false);
     }
   };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    const ok = await confirm(confirmFromText(
+      `Save the changes to ${editing.invoice.Invoice_no}? The current invoice is reversed (stock, payments and books) and posted again with the new details.`,
+      { confirmLabel: 'Yes, save changes', cancelLabel: 'Check again', tone: 'warning' }
+    ));
+    if (!ok) return;
+
+    setSaving(true);
+    setNotice(null);
+    try {
+      const response = await api.put<SalesInvoice>(`/v1/sales-invoices/${editing.invoice.id}`, {
+        ...invoicePayload(),
+        reason: editReason.trim(),
+        override_closed_day: editing.check.can_override_closed_day && editOverride,
+      });
+      setShowForm(false);
+      setEditing(null);
+      reloadInvoices();
+      await loadOptions();
+      setNotice({
+        type: 'success',
+        message: `Invoice ${response.data?.Invoice_no ?? editing.invoice.Invoice_no} updated. Stock, payments and the books were re-posted.`,
+      });
+    } catch (error) {
+      setNotice({
+        type: 'error',
+        message: getApiErrorMessage(error, 'Unable to save the invoice changes.'),
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const invoicePayload = () => ({
+    invoice_date: form.invoice_date,
+    reference_no: form.reference_no || null,
+    customer_code: form.customer_code,
+    store_id: Number(form.store_id),
+    salesman_id: form.salesman_id ? Number(form.salesman_id) : null,
+    discount: numeric(form.discount),
+    discount_type: form.discount_type,
+    advance_amount: numeric(form.advance_amount),
+    cash_payment: numeric(form.cash_payment),
+    card_payment: numeric(form.card_payment),
+    cheque_payment: numeric(form.cheque_payment),
+    bank_transfer: numeric(form.bank_transfer),
+    bank_detail_id: needsBankAccount ? Number(form.bank_detail_id) : null,
+    items: form.items.map((line) => {
+      const item = inventory.find((candidate) => candidate.item_code === line.item_code);
+      return {
+        item_code: line.item_code,
+        batch_no: item?.is_batch ? line.batch_no : null,
+        qty: Number(line.qty),
+        unit_price: numeric(line.unit_price),
+        price_type: line.price_type,
+        discount: numeric(line.discount),
+        discount_type: line.discount_type,
+        serial_numbers: item?.is_serialized
+          ? parseSerialNumbers(line.serial_numbers)
+          : [],
+      };
+    }),
+    cheque: numeric(form.cheque_payment) > 0
+      ? {
+          bank_id: Number(form.cheque_bank_id),
+          bank_branch_id: Number(form.cheque_bank_branch_id),
+          cheque_no: form.cheque_no,
+          account_no: form.cheque_account_no,
+          due_date: form.cheque_due_date,
+        }
+      : null,
+  });
 
   return (
     <div className="space-y-6">
@@ -1104,7 +1235,7 @@ export default function SalesPage() {
                 <th className="px-5 py-3.5 text-right">Net</th>
                 <th className="px-5 py-3.5 text-right">Credit</th>
                 <th className="px-5 py-3.5">Status</th>
-                <th className="px-5 py-3.5 text-right">Print</th>
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1117,6 +1248,15 @@ export default function SalesPage() {
                   <td className="px-5 py-4">
                     <div className="font-mono text-xs font-bold text-indigo-700">{invoice.Invoice_no}</div>
                     <div className="mt-1 text-xs text-slate-500">{displayDate(invoice.Invoice_date)}</div>
+                    {(invoice.edit_count ?? 0) > 0 && (
+                      <div
+                        className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700"
+                        title={invoice.last_edited_by ? `Last edited by ${invoice.last_edited_by}` : undefined}
+                      >
+                        <PencilLine className="h-3 w-3" />
+                        Edited{(invoice.edit_count ?? 0) > 1 ? ` ×${invoice.edit_count}` : ''}
+                      </div>
+                    )}
                     {invoice.reference_no && <div className="mt-1 text-xs text-slate-400">Ref: {invoice.reference_no}</div>}
                   </td>
                   <td className="px-5 py-4">
@@ -1133,7 +1273,18 @@ export default function SalesPage() {
                   <td className="px-5 py-4 text-right font-bold text-slate-900">{formatCurrency(numeric(invoice.Net_Amount))}</td>
                   <td className="px-5 py-4 text-right font-semibold text-amber-700">{formatCurrency(numeric(invoice.Credite))}</td>
                   <td className="px-5 py-4"><StatusPill status={invoice.payment_status} /></td>
-                  <td className="px-5 py-4 text-right">
+                  <td className="whitespace-nowrap px-5 py-4 text-right">
+                    {canEditInvoice && invoice.status === 'posted' && (
+                      <button
+                        type="button"
+                        onClick={() => openEdit(invoice.id)}
+                        disabled={editLoadingId !== null || optionsLoading}
+                        className="mr-2 inline-flex items-center gap-2 rounded-lg border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <PencilLine className={`h-3.5 w-3.5 ${editLoadingId === invoice.id ? 'animate-pulse' : ''}`} />
+                        Edit
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openPrint(invoice.id)}
@@ -1184,14 +1335,27 @@ export default function SalesPage() {
 
       {showForm && (
         <OperationModal
-          title="New Sales Invoice"
-          description="Pick the customer and store, add items from live stock, then record how the invoice is paid."
-          icon={ReceiptText}
-          onClose={() => !saving && setShowForm(false)}
+          title={editing ? `Edit Invoice ${editing.invoice.Invoice_no}` : 'New Sales Invoice'}
+          description={editing
+            ? 'Change any detail of the posted invoice. Saving reverses the current invoice and posts it again under the same number.'
+            : 'Pick the customer and store, add items from live stock, then record how the invoice is paid.'}
+          icon={editing ? PencilLine : ReceiptText}
+          onClose={() => !saving && closeForm()}
           width="max-w-[1440px]"
         >
           <form onSubmit={submitInvoice} className="space-y-6 p-6">
             {notice?.type === 'error' && <OperationNotice type="error">{notice.message}</OperationNotice>}
+
+            {editing && (
+              <RecordEditPanel
+                check={editing.check}
+                reason={editReason}
+                onReasonChange={setEditReason}
+                override={editOverride}
+                onOverrideChange={setEditOverride}
+                effect={`Stock, warranties, advance and payments of the current version are reversed and re-posted.${numeric(editing.invoice.Cheque) > 0 ? ' The pending cheque is cancelled: enter the cheque details again if the cheque still applies.' : ''}`}
+              />
+            )}
 
             <FormSection icon={FileText} title="Invoice Details" subtitle="Who is buying, from which store, and when.">
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-12">
@@ -1477,8 +1641,8 @@ export default function SalesPage() {
                       onValueChange={(value) => setForm({ ...form, discount: value })}
                     />
                   </Field>
-                  <Field label="Apply Advance" hint={selectedCustomer ? `Avail. ${formatCurrency(numeric(selectedCustomer.advance_balance))}` : undefined}>
-                    <MoneyInput icon={Wallet} value={form.advance_amount} max={numeric(selectedCustomer?.advance_balance)} onChange={(value) => setForm({ ...form, advance_amount: value })} />
+                  <Field label="Apply Advance" hint={selectedCustomer ? `Avail. ${formatCurrency(advanceAvailable)}` : undefined}>
+                    <MoneyInput icon={Wallet} value={form.advance_amount} max={advanceAvailable} onChange={(value) => setForm({ ...form, advance_amount: value })} />
                   </Field>
                   <Field label="Cash">
                     <MoneyInput icon={Banknote} value={form.cash_payment} onChange={(value) => setForm({ ...form, cash_payment: value })} />
@@ -1560,12 +1724,12 @@ export default function SalesPage() {
 
             <StickyFormFooter
               blockReason={blockReason}
-              readyText={`Ready to post · Net ${formatCurrency(totals.net)}`}
+              readyText={editing ? `Ready to save · Net ${formatCurrency(totals.net)}` : `Ready to post · Net ${formatCurrency(totals.net)}`}
               saving={saving}
-              savingLabel="Posting..."
-              submitLabel="Post & Print Invoice"
-              submitIcon={Printer}
-              onCancel={() => setShowForm(false)}
+              savingLabel={editing ? 'Saving...' : 'Posting...'}
+              submitLabel={editing ? 'Save Changes' : 'Post & Print Invoice'}
+              submitIcon={editing ? PencilLine : Printer}
+              onCancel={closeForm}
             />
           </form>
         </OperationModal>

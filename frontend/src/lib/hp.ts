@@ -306,6 +306,7 @@ export interface HpDetail {
   qty: number;
   returned_qty: number;
   unit_price: string | number;
+  price_type?: 'retail' | 'wholesale';
   discount: string | number;
   discount_type?: 'amount' | 'percent';
   discount_value?: string | number;
@@ -354,9 +355,21 @@ export interface HpAgreement {
   customer_name: string;
   customer_nic: string;
   customer_phone?: string | null;
+  guarantor_1_code?: string | null;
+  guarantor_2_code?: string | null;
   schema_type: string;
   store_id: number;
   store?: Store | null;
+  /** The agreement's own terms, kept so scheme edits do not change it. */
+  document_charge_type?: 'percentage' | 'fixed' | 'range' | null;
+  document_charge_rate?: string | number | null;
+  document_charge_in_capital?: boolean;
+  down_payment_rate?: string | number | null;
+  instalment_rate?: string | number | null;
+  instalment_due_date?: number | null;
+  first_installment_collected?: string | number | null;
+  penalty_rate?: string | number | null;
+  grace_period_days?: number | null;
   document_charge: string | number;
   down_payment: string | number;
   advance_applied: string | number;
@@ -378,6 +391,9 @@ export interface HpAgreement {
   status: string;
   is_cash_converted: boolean;
   is_opening: boolean;
+  edit_count?: number;
+  last_edited_at?: string | null;
+  last_edited_by?: string | null;
   details: HpDetail[];
   instalments: HpInstallment[];
   histories: HpHistory[];

@@ -233,6 +233,13 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Sales invoices', 'Sales returns', 'Customer payments', 'Customer advances'],
       },
       {
+        module: 'sales-invoice-edit',
+        feature: 'sales_invoice_edit',
+        label: 'Edit Sales Invoices',
+        description: 'Change a posted invoice (items, prices, payments, customer). Stock and books are reversed and re-posted under the same number. A reason is required and every edit is logged.',
+        coverage: ['Update = Edit', 'Not possible after returns or customer payments', 'Closed day-end dates need Super Admin', 'Read / Create / Delete are not used'],
+      },
+      {
         module: 'purchases',
         label: 'Purchases',
         description: 'Procurement flow from PO to supplier settlement.',
@@ -243,6 +250,13 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         label: 'Hire Purchase',
         description: 'Agreement creation, conversion, and returns.',
         coverage: ['HP agreements', 'HP to cash conversion', 'HP returns'],
+      },
+      {
+        module: 'hp-edit',
+        feature: 'hp_agreement_edit',
+        label: 'Edit HP Agreements',
+        description: 'Change an active agreement (items, scheme, down payment, guarantors). Stock, schedule and books are reversed and re-posted under the same numbers. A reason is required and every edit is logged.',
+        coverage: ['Update = Edit', 'Only before any installment is collected', 'Closed day-end dates need Super Admin', 'Read / Create / Delete are not used'],
       },
       {
         module: 'installments',

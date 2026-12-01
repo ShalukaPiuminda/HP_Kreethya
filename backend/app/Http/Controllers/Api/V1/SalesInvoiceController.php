@@ -89,6 +89,27 @@ class SalesInvoiceController extends BaseController
         return $this->successResponse($invoice);
     }
 
+    /** Can this invoice be edited right now (and why not)? */
+    public function editCheck(Request $request, int $salesInvoice)
+    {
+        return $this->successResponse(
+            $this->salesService->invoiceEditCheck($salesInvoice, $request->user())
+        );
+    }
+
+    /** Full edit: the posted invoice is reversed and re-posted under the same number. */
+    public function update(Request $request, int $salesInvoice)
+    {
+        $validated = $this->validateInvoice($request) + $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'override_closed_day' => ['nullable', 'boolean'],
+        ]);
+
+        $invoice = $this->salesService->editInvoice($salesInvoice, $validated, $request->user());
+
+        return $this->successResponse($invoice, "Sales invoice {$invoice->Invoice_no} updated.");
+    }
+
     public function printData(Request $request, int $salesInvoice)
     {
         $invoice = TInvoiceSum::query()

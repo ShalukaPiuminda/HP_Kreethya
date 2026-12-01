@@ -81,6 +81,27 @@ class HPController extends BaseController
         return $this->successResponse($agreement, 'Hire purchase agreement created.'.SmsService::statusLabel($sms), 201);
     }
 
+    /** Can this agreement be edited right now (and why not)? */
+    public function editCheck(Request $request, int $id)
+    {
+        return $this->successResponse(
+            $this->hpService->agreementEditCheck($id, $request->user())
+        );
+    }
+
+    /** Full edit: the agreement is reversed and re-posted under the same numbers. */
+    public function update(Request $request, int $id)
+    {
+        $validated = $this->validateAgreement($request) + $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'override_closed_day' => ['nullable', 'boolean'],
+        ]);
+
+        $agreement = $this->hpService->editAgreement($id, $validated, $request->user());
+
+        return $this->successResponse($agreement, "Hire purchase agreement {$agreement->agreement_no} updated.");
+    }
+
     public function storeOpening(Request $request)
     {
         $agreement = $this->hpService->createOpeningAgreement(

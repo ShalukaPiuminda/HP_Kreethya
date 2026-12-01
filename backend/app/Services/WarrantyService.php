@@ -231,6 +231,41 @@ class WarrantyService
         }
     }
 
+    /** Claim number that blocks editing a sale (any claim raised on its warranties), if any. */
+    public function saleClaimNo(string $saleNo, string $BC): ?string
+    {
+        return WarrantyClaim::query()
+            ->where('BC', $BC)
+            ->where('sale_no', $saleNo)
+            ->value('claim_no');
+    }
+
+    /**
+     * Sale / HP edit: undo every warranty the sale created, so the edited lines can be
+     * recorded again. Serialized units go back in stock; non-serialized rows are dropped.
+     */
+    public function reverseSale(string $saleNo, string $BC, string $UID): void
+    {
+        SerialWarranty::query()
+            ->where('BC', $BC)
+            ->where('sale_no', $saleNo)
+            ->lockForUpdate()
+            ->get()
+            ->each(function (SerialWarranty $warranty) use ($UID) {
+                if ($warranty->item_serial_no === null) {
+                    $warranty->delete();
+
+                    return;
+                }
+
+                $this->clearSale($warranty);
+                $warranty->fill(self::CANCEL_FIELDS);
+                $warranty->status = self::STATUS_IN_STOCK;
+                $warranty->UID = $UID;
+                $warranty->save();
+            });
+    }
+
     /**
      * GRN serial correction: drop rows for serials that were replaced and create the new ones.
      */
