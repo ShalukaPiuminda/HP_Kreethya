@@ -1,8 +1,10 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { BadgeCheck, Lock, UsersRound } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
 import { useAuth } from '@/lib/auth-context';
+import { api } from '@/lib/api';
 import { nicFormHooks, normalizeNic, parseNic } from '@/lib/nic';
 import { CustomerLocationInput } from '@/components/customer-location-input';
 
@@ -15,10 +17,13 @@ interface CustomerRecord extends CrudRecord {
   latitude: string | null;
   longitude: string | null;
   location_note: string | null;
+  route_id: number | null;
   advance_balance: string;
   /** True once the customer has a credit sale or HP agreement. */
   nic_locked?: boolean;
 }
+
+type RouteOption = { id: number; name: string; area?: { id: number; name: string } };
 
 /** True when this edit changes the NIC of a locked customer. */
 function changingLockedNic(editing: CustomerRecord | null, nic: unknown) {
@@ -29,6 +34,11 @@ export default function CustomersPage() {
   const { hasPermission } = useAuth();
   const canEditLockedNic = hasPermission('customer-nic', 'can_update');
   const nicHooks = nicFormHooks<CustomerRecord>({ updatesLinkedRecords: true, optional: true });
+  const [routes, setRoutes] = useState<RouteOption[]>([]);
+
+  useEffect(() => {
+    api.getAll<RouteOption>('/v1/routes').then((res) => setRoutes(res.data || [])).catch(() => {});
+  }, []);
 
   return (
     <CrudWorkspace<CustomerRecord>
@@ -39,7 +49,7 @@ export default function CustomersPage() {
       singular="Customer"
       plural="Customers"
       icon={UsersRound}
-      initialValues={{ name: '', NIC: '', nic_change_reason: '', phone: '', address: '', latitude: '', longitude: '', location_note: '' }}
+      initialValues={{ name: '', NIC: '', nic_change_reason: '', phone: '', address: '', route_id: '', latitude: '', longitude: '', location_note: '' }}
       renderFormExtra={(values, onChange) => <CustomerLocationInput values={values} onChange={onChange} />}
       searchKeys={['Code', 'name', 'NIC', 'phone']}
       preparePayload={nicHooks.preparePayload}
@@ -135,6 +145,17 @@ export default function CustomersPage() {
           nullable: true,
           placeholder: '07XXXXXXXX',
           help: 'Used for payment and arrears SMS.',
+        },
+        {
+          name: 'route_id',
+          label: 'Route',
+          type: 'select',
+          nullable: true,
+          valueType: 'number',
+          options: routes.map((route) => ({
+            value: String(route.id),
+            label: route.area?.name ? `${route.name} — ${route.area.name}` : route.name,
+          })),
         },
         {
           name: 'address',

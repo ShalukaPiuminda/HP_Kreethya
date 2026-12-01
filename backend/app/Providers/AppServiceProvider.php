@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Models\Customer;
+use App\Models\MRoute;
+use App\Services\Notifications\RecoveryNotifier;
 use DateTimeInterface;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
@@ -22,6 +25,21 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $notifyRoute = static function (Customer $customer) {
+            $route = $customer->route()->where('BC', $customer->BC)->first();
+            if ($route) app(RecoveryNotifier::class)->customersAssigned($route);
+        };
+        Customer::created($notifyRoute);
+        Customer::updated(static function (Customer $customer) use ($notifyRoute) {
+            if ($customer->wasChanged('route_id')) $notifyRoute($customer);
+        });
+
+        MRoute::saved(static function (MRoute $route) {
+            if ($route->wasChanged('salesman_id') && $route->customers()->where('BC', $route->BC)->exists()) {
+                app(RecoveryNotifier::class)->customersAssigned($route);
+            }
+        });
+
         /*
          * Activity log rows are buffered in memory during the request and written
          * here in one INSERT. On PHP-FPM this runs after the response has been

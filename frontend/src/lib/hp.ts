@@ -10,6 +10,10 @@ export interface HpCustomer {
   NIC: string | null;
   phone?: string | null;
   address?: string | null;
+  latitude?: string | null;
+  longitude?: string | null;
+  location_note?: string | null;
+  route?: { id: number; name: string; area?: { id: number; name: string } | null } | null;
   advance_balance: string | number;
 }
 

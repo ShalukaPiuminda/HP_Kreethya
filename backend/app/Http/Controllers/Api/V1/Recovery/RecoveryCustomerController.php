@@ -1,0 +1,247 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1\Recovery;
+
+use App\Http\Controllers\Api\V1\BaseController;
+use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesSalesmanRoute;
+use App\Models\Customer;
+use App\Models\RecoveryVisit;
+use App\Models\RecoveryPaymentSubmission;
+use App\Models\THirePurchaseSum;
+use App\Models\TInstalment;
+use App\Services\HPService;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+class RecoveryCustomerController extends BaseController
+{
+    use ResolvesSalesmanRoute;
+
+    private const UNPAID_STATUSES = ['pending', 'partial'];
+
+    public function __construct(private readonly HPService $hpService)
+    {
+    }
+
+    public function index(Request $request)
+    {
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'plan' => ['sometimes', 'boolean'],
+            'filter' => ['nullable', Rule::in(['all', 'overdue', 'due_today', 'upcoming', 'visited', 'not_visited'])],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
+        ]);
+
+        $user = $request->user();
+        $route = $this->resolveRoute($user);
+
+        $query = Customer::query()
+            ->where('BC', $user->BC)
+            ->where('route_id', $route->id)
+            ->when($request->boolean('plan'), fn ($q) => $q->whereHas('hpAgreements',
+                fn ($hp) => $hp->where('BC', $user->BC)))
+            ->when($validated['search'] ?? null, function ($q, $search) {
+                $q->where(function ($inner) use ($search) {
+                    $inner->where('name', 'like', "%{$search}%")
+                        ->orWhere('Code', 'like', "%{$search}%")
+                        ->orWhere('phone', 'like', "%{$search}%");
+                });
+            })
+            ->with(['hpAgreements' => fn ($q) => $q->where('BC', $user->BC)->where('status', 'active')->with([
+                'instalments' => fn ($i) => $i->where('BC', $user->BC)->whereIn('status', self::UNPAID_STATUSES)->orderBy('instalment_no'),
+            ])]);
+
+        $customers = $query->orderBy('name')->orderBy('id')->paginate((int) ($validated['per_page'] ?? 50));
+
+        $visitedToday = RecoveryVisit::query()
+            ->where('user_id', $user->id)
+            ->where('BC', $user->BC)->whereDate('created_at', today())
+            ->whereIn('customer_id', $customers->pluck('id'))->pluck('customer_id')->flip();
+
+        $today = today();
+        $collections = RecoveryPaymentSubmission::where('user_id', $user->id)
+            ->where('BC', $user->BC)->whereDate('submitted_at', $today)
+            ->where('status', '!=', 'rejected')->whereIn('customer_id', $customers->pluck('id'))
+            ->pluck('customer_id')->flip();
+        $area = $route->area?->name;
+        $rows = collect($customers->items())->map(function (Customer $customer) use ($today, $visitedToday, $collections, $area) {
+            $visited = $visitedToday->has($customer->id);
+            $summary = $this->summarise($customer, $today, $visited);
+            $arrears = $summary['arrears_amount'];
+            $dueToday = $summary['dueToday'];
+            return $summary + [
+                'area' => $area, 'landmark' => $customer->location_note,
+                'lat' => $customer->latitude, 'lng' => $customer->longitude,
+                'status' => $arrears > 0 ? 'overdue' : ($dueToday > 0 ? 'due_today' : 'upcoming'),
+                'hasDueToday' => $dueToday > 0,
+                'dueNow' => round($arrears + $dueToday, 2), 'arrears' => round($arrears, 2),
+                'visitedToday' => $visited, 'collectedToday' => $collections->has($customer->id),
+            ];
+        });
+
+        $filter = $validated['filter'] ?? 'all';
+        $rows = match ($filter) {
+            'overdue' => $rows->filter(fn ($row) => $row['arrears_amount'] > 0)->values(),
+            'due_today' => $rows->filter(fn ($row) => $row['hasDueToday'])->values(),
+            'upcoming' => $rows->filter(fn ($row) => $row['next_due_date'] && $row['next_due_date'] > $today->toDateString())->values(),
+            'visited' => $rows->filter(fn ($row) => $row['visited_today'])->values(),
+            'not_visited' => $rows->filter(fn ($row) => ! $row['visited_today'])->values(),
+            default => $rows,
+        };
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Customers retrieved.',
+            'data' => $rows,
+            'meta' => [
+                'current_page' => $customers->currentPage(),
+                'last_page' => $customers->lastPage(),
+                'per_page' => $customers->perPage(),
+                'total' => $customers->total(),
+            ],
+        ]);
+    }
+
+    public function show(Request $request, int $id)
+    {
+        $user = $request->user();
+        $customer = $this->authorizedCustomer($id, $user);
+
+        $visit = RecoveryVisit::where('user_id', $user->id)
+            ->where('customer_id', $customer->id)
+            ->whereDate('created_at', today())
+            ->latest('id')
+            ->first();
+
+        return $this->successResponse([
+            'id' => $customer->id,
+            'code' => $customer->Code,
+            'name' => $customer->name,
+            'nic' => $this->maskNic($customer->NIC),
+            'phone' => $customer->phone,
+            'address' => $customer->address,
+            'location_note' => $customer->location_note,
+            'latitude' => $customer->latitude,
+            'longitude' => $customer->longitude,
+            'todays_visit' => $visit ? [
+                'id' => $visit->id,
+                'reference' => $visit->reference_number,
+                'status' => $visit->visit_status,
+                'latitude' => $visit->actual_latitude,
+                'longitude' => $visit->actual_longitude,
+                'accuracy' => $visit->gps_accuracy,
+                'threshold_m' => (int) config('recovery.arrival_distance_threshold_m'),
+                'arrived_at' => $visit->arrived_at?->toIso8601String(),
+                'distance_from_customer' => $visit->distance_from_customer !== null ? round((float) $visit->distance_from_customer, 1) : null,
+            ] : null,
+        ]);
+    }
+
+    public function agreements(Request $request, int $id)
+    {
+        $user = $request->user();
+        $customer = $this->authorizedCustomer($id, $user);
+        $today = today();
+
+        $agreements = THirePurchaseSum::query()
+            ->where('customer_code', $customer->Code)
+            ->where('BC', $user->BC)
+            ->where('status', 'active')
+            ->with([
+                'schema:id,SchemaType,PanaltyCharage,GracePeriodDays',
+                'details:id,invoice_no,item_description',
+                'instalments' => fn ($q) => $q->orderBy('instalment_no'),
+            ])
+            ->orderByDesc('invoice_date')
+            ->get();
+
+        $rows = $agreements->map(fn (THirePurchaseSum $agreement) => $this->summariseAgreement($agreement, $today));
+
+        return $this->successResponse($rows);
+    }
+
+    private function summariseAgreement(THirePurchaseSum $agreement, $today): array
+    {
+        $schedule = $agreement->instalments;
+        $open = $schedule->whereIn('status', self::UNPAID_STATUSES);
+        $overdue = $open->filter(fn (TInstalment $row) => $row->instalment_date->lt($today));
+        $dueToday = $open->filter(fn (TInstalment $row) => $row->instalment_date->isSameDay($today));
+        $next = $open->sortBy(fn (TInstalment $row) => $row->instalment_date->format('Y-m-d').sprintf('%05d', $row->instalment_no))->first();
+
+        $penalty = round($overdue->sum(fn (TInstalment $row) => $this->hpService->calculatePenalty(
+            (float) $row->balance_amount,
+            $row->instalment_date->format('Y-m-d'),
+            (float) $agreement->schema->PanaltyCharage,
+            (int) $agreement->schema->GracePeriodDays,
+            $today->toDateString()
+        )['penalty_amount']), 2);
+
+        $arrears = round((float) $overdue->sum('balance_amount'), 2);
+
+        $pending = RecoveryPaymentSubmission::where('hp_agreement_id', $agreement->id)
+            ->where('status', 'pending')
+            ->latest('submitted_at')
+            ->first();
+
+        return [
+            'id' => $agreement->id,
+            'agreement_no' => $agreement->agreement_no,
+            'item' => $agreement->details->pluck('item_description')->filter()->implode(', '),
+            'agreement_date' => $agreement->invoice_date?->format('Y-m-d'),
+            'outstanding_amount' => round((float) $agreement->outstanding_amount, 2),
+            'arrears_amount' => $arrears,
+            'due_today_amount' => round((float) $dueToday->sum('balance_amount'), 2),
+            'estimated_penalty' => $penalty,
+            'payable_now' => round($arrears + round((float) $dueToday->sum('balance_amount'), 2) + $penalty, 2),
+            'contract_amount' => round((float) $agreement->contract_amount, 2),
+            'instalment_amount' => round((float) $agreement->instalment_amount, 2),
+            'instalment' => round((float) $agreement->instalment, 2),
+            'no_of_instalment' => $agreement->no_of_instalment,
+            'paid_count' => $schedule->where('status', 'paid')->count(),
+            'next_instalment_id' => $next?->id,
+            'next_due_date' => $next?->instalment_date->format('Y-m-d'),
+            'next_due_amount' => $next ? round((float) $next->balance_amount, 2) : 0.0,
+            'pending_submission' => $pending ? [
+                'reference' => $pending->reference_number,
+                'amount' => round((float) $pending->amount, 2),
+                'submitted_at' => $pending->submitted_at?->toIso8601String(),
+            ] : null,
+        ];
+    }
+
+    private function summarise(Customer $customer, $today, bool $visitedToday): array
+    {
+        $agreement = $customer->hpAgreements->first();
+        $unpaid = $customer->hpAgreements->flatMap(fn ($hp) => $hp->instalments);
+        $overdue = $unpaid->filter(fn ($row) => $row->instalment_date->lt($today));
+        $dueToday = $unpaid->filter(fn ($row) => $row->instalment_date->isSameDay($today) && $row->balance_amount > 0);
+        $next = $unpaid->sortBy(fn ($row) => $row->instalment_date->format('Y-m-d').sprintf('%05d', $row->instalment_no))->first();
+
+        return [
+            'id' => $customer->id,
+            'code' => $customer->Code,
+            'name' => $customer->name,
+            'phone' => $customer->phone,
+            'address' => $customer->address,
+            'has_active_agreement' => (bool) $agreement,
+            'agreement_id' => $agreement?->id,
+            'agreement_no' => $agreement?->agreement_no,
+            'agreement_count' => $customer->hpAgreements->count(),
+            'outstanding_amount' => round((float) $unpaid->sum('balance_amount'), 2),
+            'arrears_amount' => round((float) $overdue->sum('balance_amount'), 2),
+            'dueToday' => round((float) $dueToday->sum('balance_amount'), 2),
+            'next_due_date' => $next?->instalment_date->format('Y-m-d'),
+            'next_due_amount' => $next ? round((float) $next->balance_amount, 2) : 0.0,
+            'visited_today' => $visitedToday,
+        ];
+    }
+
+    private function maskNic(?string $nic): ?string
+    {
+        if (! $nic || strlen($nic) < 4) {
+            return $nic;
+        }
+
+        return str_repeat('*', strlen($nic) - 4).substr($nic, -4);
+    }
+}

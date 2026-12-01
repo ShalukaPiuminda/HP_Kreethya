@@ -1153,7 +1153,7 @@ class HPService
     public function options(User $user): array
     {
         return [
-            'customers' => Customer::query()->where('BC', $user->BC)->orderBy('name')->get(),
+            'customers' => Customer::query()->with('route.area')->where('BC', $user->BC)->orderBy('name')->get(),
             'guarantors' => MGuarantor::query()->where('BC', $user->BC)->orderBy('name')->get(),
             'schemas' => MSchema::query()->with('documentChargeRanges')->where('BC', $user->BC)->orderBy('SchemaType')->get(),
             'stores' => Store::query()->where('BC', $user->BC)->orderBy('name')->get(),

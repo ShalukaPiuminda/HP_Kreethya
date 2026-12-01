@@ -10,7 +10,7 @@ class Customer extends Model
     use \App\Models\Concerns\LogsActivity;
 
     protected $table = 'customers';
-    protected $fillable = ['Code', 'name', 'NIC', 'phone', 'address', 'latitude', 'longitude', 'location_note', 'advance_balance', 'BC', 'UID'];
+    protected $fillable = ['Code', 'name', 'NIC', 'phone', 'address', 'latitude', 'longitude', 'location_note', 'route_id', 'advance_balance', 'BC', 'UID'];
     public $timestamps = false;
 
     protected $casts = [
@@ -43,5 +43,15 @@ class Customer extends Model
     public function payments()
     {
         return $this->hasMany(TCustomerPayment::class, 'customer_code', 'Code');
+    }
+
+    public function route()
+    {
+        return $this->belongsTo(MRoute::class, 'route_id');
+    }
+
+    public function hpAgreements()
+    {
+        return $this->hasMany(THirePurchaseSum::class, 'customer_code', 'Code');
     }
 }

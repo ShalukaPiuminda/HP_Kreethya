@@ -458,6 +458,49 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/hp/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'show'])
         ->middleware('role.permission:hire-purchase');
 
+    // ─── HP Recovering App (field collection) ──────────────────
+    // Auth reuses /v1/login, /v1/logout, /v1/user above — no separate login.
+    Route::prefix('v1/recovery')->middleware('role.permission:hp-recovery')->group(function () {
+        Route::get('/profile', [App\Http\Controllers\Api\V1\Recovery\RecoveryProfileController::class, 'show']);
+        Route::get('/notifications', [App\Http\Controllers\Api\V1\Recovery\RecoveryNotificationController::class, 'index']);
+        Route::get('/notifications/unread-count', [App\Http\Controllers\Api\V1\NotificationController::class, 'unreadCount']);
+        Route::post('/notifications/read-all', [App\Http\Controllers\Api\V1\Recovery\RecoveryNotificationController::class, 'markAllRead']);
+        Route::post('/notifications/{id}/read', [App\Http\Controllers\Api\V1\Recovery\RecoveryNotificationController::class, 'markRead'])->whereNumber('id');
+        Route::post('/devices', [App\Http\Controllers\Api\V1\Recovery\RecoveryDeviceController::class, 'store']);
+        Route::delete('/devices', [App\Http\Controllers\Api\V1\Recovery\RecoveryDeviceController::class, 'destroy']);
+        Route::get('/dashboard', [App\Http\Controllers\Api\V1\Recovery\RecoveryDashboardController::class, 'index']);
+        Route::get('/routes', [App\Http\Controllers\Api\V1\Recovery\RecoveryRouteController::class, 'index']);
+
+        Route::get('/customers', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'index']);
+        Route::get('/customers/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'show'])->whereNumber('id');
+        Route::get('/customers/{id}/agreements', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'agreements'])->whereNumber('id');
+
+        Route::get('/agreements/{id}/statement', [App\Http\Controllers\Api\V1\Recovery\RecoveryAgreementController::class, 'statement'])->whereNumber('id');
+
+        Route::get('/visits', [App\Http\Controllers\Api\V1\Recovery\RecoveryVisitController::class, 'index']);
+        Route::get('/visits/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryVisitController::class, 'show'])->whereNumber('id');
+        Route::post('/visits', [App\Http\Controllers\Api\V1\Recovery\RecoveryVisitController::class, 'store'])
+            ->middleware('role.permission:hp-recovery,can_create');
+
+        Route::get('/payments', [App\Http\Controllers\Api\V1\Recovery\RecoveryPaymentController::class, 'index']);
+        Route::get('/payments/by-reference/{reference}', [App\Http\Controllers\Api\V1\Recovery\RecoveryPaymentController::class, 'showByReference']);
+        Route::get('/payments/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryPaymentController::class, 'show'])->whereNumber('id');
+        Route::post('/payments', [App\Http\Controllers\Api\V1\Recovery\RecoveryPaymentController::class, 'store'])
+            ->middleware('role.permission:hp-recovery,can_create');
+    });
+
+    // ─── HP Recovering App: admin approval queue ───────────────
+    Route::prefix('v1/recovery/admin')->middleware('role.permission:hp-recovery')->group(function () {
+        Route::post('/instructions', [App\Http\Controllers\Api\V1\Recovery\RecoveryNotificationController::class, 'sendInstruction'])
+            ->middleware('role.permission:hp-recovery,can_update');
+        Route::get('/submissions', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'index']);
+        Route::get('/submissions/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'show'])->whereNumber('id');
+        Route::post('/submissions/{id}/approve', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'approve'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+        Route::post('/submissions/{id}/reject', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'reject'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+    });
+
     // ─── Reminder Letters (arrears) ───────────────────────────
     Route::get('/v1/reminder-letters', [App\Http\Controllers\Api\V1\ReminderLetterController::class, 'index'])
         ->middleware('role.permission:reminder-letters');

@@ -50,6 +50,7 @@ class CustomerController extends GeneratedCodeCrudController
             'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
             'location_note' => ['nullable', 'string', 'max:500'],
+            'route_id' => ['sometimes', 'nullable', 'integer', Rule::exists('m_routes', 'id')->where('BC', $this->branchCode())],
             // Only used when changing a locked NIC; never stored on the customer.
             'nic_change_reason' => ['nullable', 'string', 'max:255'],
         ];

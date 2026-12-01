@@ -20,14 +20,15 @@ class ExpoPushService
      * @param  Collection<int, DeviceToken>  $tokens
      * @param  array<string, mixed>  $data
      */
-    public function sendToTokens(Collection $tokens, string $title, string $body, array $data = []): void
+    public function sendToTokens(Collection $tokens, string $title, string $body, array $data = [], ?string $channelId = null): void
     {
-        $tokens->chunk(self::CHUNK_SIZE)->each(function (Collection $chunk) use ($title, $body, $data) {
+        $tokens->chunk(self::CHUNK_SIZE)->each(function (Collection $chunk) use ($title, $body, $data, $channelId) {
             $messages = $chunk->map(fn (DeviceToken $token) => [
                 'to' => $token->expo_push_token,
                 'title' => $title,
                 'body' => $body,
                 'data' => $data,
+                ...($channelId ? ['channelId' => $channelId, 'priority' => 'high'] : []),
             ])->values()->all();
 
             try {

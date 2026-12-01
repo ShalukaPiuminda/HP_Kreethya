@@ -18,6 +18,7 @@ import {
   Hash,
   Landmark,
   Layers,
+  Map,
   MapPin,
   Package,
   Percent,
@@ -70,6 +71,7 @@ import { ChequeEntryFields } from '@/components/cheque-entry-fields';
 import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
 import { MobileInput } from '@/components/mobile-input';
 import { SearchSelect } from '@/components/search-select';
+import { CustomerLocationInput } from '@/components/customer-location-input';
 import { StockQtyInput } from '@/components/stock-qty-input';
 import { WarrantyLineBadge } from '@/components/warranty-line-badge';
 import { lineWarranties, warrantySummary } from '@/lib/warranty';
@@ -164,7 +166,13 @@ type PersonQuickAddForm = {
   NIC: string;
   phone: string;
   address: string;
+  route_id: string;
+  latitude: string;
+  longitude: string;
+  location_note: string;
 };
+
+type RouteOption = { id: number; name: string; area?: { id: number; name: string } };
 
 // Installments fall on the same day of the month as the agreement date
 // (e.g. Oct 28 -> Nov 28, Dec 28...). The backend clamps 29-31 to short months.
@@ -238,6 +246,10 @@ const emptyPersonQuickAdd = (): PersonQuickAddForm => ({
   NIC: '',
   phone: '',
   address: '',
+  route_id: '',
+  latitude: '',
+  longitude: '',
+  location_note: '',
 });
 
 type ScanOutcome = { type: 'success' | 'error'; message: string };
@@ -704,6 +716,12 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
   const [quickAddTarget, setQuickAddTarget] = useState<PersonQuickAddTarget | null>(null);
   const [quickAddForm, setQuickAddForm] = useState<PersonQuickAddForm>(emptyPersonQuickAdd);
   const [quickAddSaving, setQuickAddSaving] = useState(false);
+  const [routes, setRoutes] = useState<RouteOption[]>([]);
+
+  useEffect(() => {
+    if (quickAddTarget !== 'customer' || routes.length) return;
+    api.getAll<RouteOption>('/v1/routes').then((res) => setRoutes(res.data || [])).catch(() => {});
+  }, [quickAddTarget, routes.length]);
   const [calculation, setCalculation] = useState<HpCalculation | null>(null);
   // Until the user edits it, the 1st installment field follows the monthly installment.
   const [firstInstallmentTouched, setFirstInstallmentTouched] = useState(false);
@@ -826,6 +844,12 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
         NIC: nic,
         phone: quickAddForm.phone.trim() || null,
         address: quickAddForm.address.trim() || null,
+        ...(quickAddTarget === 'customer' ? {
+          route_id: quickAddForm.route_id ? Number(quickAddForm.route_id) : null,
+          latitude: quickAddForm.latitude || null,
+          longitude: quickAddForm.longitude || null,
+          location_note: quickAddForm.location_note || null,
+        } : {}),
       });
       const created = response.data as { Code?: string } | undefined;
 
@@ -978,6 +1002,12 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
               <span className="inline-flex items-center gap-1.5"><Hash className="h-3.5 w-3.5 text-slate-400" />{selectedCustomer.NIC}</span>
               {selectedCustomer.phone && <span className="inline-flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-slate-400" />{selectedCustomer.phone}</span>}
               {selectedCustomer.address && <span className="inline-flex min-w-0 items-center gap-1.5"><MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" /><span className="truncate">{selectedCustomer.address}</span></span>}
+              {selectedCustomer.route && <span className="inline-flex items-center gap-1.5"><Map className="h-3.5 w-3.5 text-slate-400" />{selectedCustomer.route.area ? `${selectedCustomer.route.name} — ${selectedCustomer.route.area.name}` : selectedCustomer.route.name}</span>}
+              {selectedCustomer.latitude != null && selectedCustomer.longitude != null && (
+                <a href={`https://www.google.com/maps/dir/?api=1&destination=${selectedCustomer.latitude},${selectedCustomer.longitude}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-indigo-700 underline">
+                  <MapPin className="h-3.5 w-3.5" /> Directions ↗
+                </a>
+              )}
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 sm:ml-auto">
                 <Wallet className="h-3.5 w-3.5" />
                 Advance {money(selectedCustomer.advance_balance)}
@@ -1445,6 +1475,30 @@ function AgreementModal({ options, onClose, onCreated }: { options: HpOptions; o
           <OperationField label="Address" className="sm:col-span-2">
             <textarea value={quickAddForm.address} onChange={(event) => setQuickAddForm((current) => ({ ...current, address: event.target.value }))} rows={3} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Postal address" />
           </OperationField>
+          {quickAddTarget === 'customer' && (
+            <>
+              <OperationField label="Route" className="sm:col-span-2">
+                <SearchSelect
+                  value={quickAddForm.route_id}
+                  onChange={(value) => setQuickAddForm((current) => ({ ...current, route_id: value }))}
+                  options={routes.map((route) => ({
+                    value: String(route.id),
+                    label: route.area?.name ? `${route.name} — ${route.area.name}` : route.name,
+                  }))}
+                  placeholder="Select route"
+                  emptyOption="No route"
+                  searchPlaceholder="Search routes..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5"
+                />
+              </OperationField>
+              <div className="sm:col-span-2">
+                <CustomerLocationInput
+                  values={{ latitude: quickAddForm.latitude, longitude: quickAddForm.longitude, location_note: quickAddForm.location_note }}
+                  onChange={(next) => setQuickAddForm((current) => ({ ...current, ...next }))}
+                />
+              </div>
+            </>
+          )}
           <div className="sm:col-span-2">
             <OperationActions saving={quickAddSaving} submitLabel={`Create ${quickAddTarget}`} onCancel={() => setQuickAddTarget(null)} disabled={!quickAddForm.name.trim() || quickAddForm.NIC.trim().length < 9} />
           </div>

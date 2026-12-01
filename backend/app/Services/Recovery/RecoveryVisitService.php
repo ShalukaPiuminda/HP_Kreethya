@@ -1,0 +1,107 @@
+<?php
+
+namespace App\Services\Recovery;
+
+use App\Models\Customer;
+use App\Models\RecoveryVisit;
+use App\Models\User;
+
+class RecoveryVisitService
+{
+    /**
+     * One arrival per customer per salesman per day. A second attempt for
+     * the same day (whatever idempotency key it carries) returns the visit
+     * already on file instead of creating another one.
+     */
+    public function recordArrival(Customer $customer, array $data, User $user): RecoveryVisit
+    {
+        $existing = $this->findTodaysVisit($customer, $user);
+        if ($existing) {
+            return $existing;
+        }
+
+        $customerLat = $customer->latitude !== null ? (float) $customer->latitude : null;
+        $customerLng = $customer->longitude !== null ? (float) $customer->longitude : null;
+        $actualLat = (float) $data['latitude'];
+        $actualLng = (float) $data['longitude'];
+        $accuracy = isset($data['accuracy']) ? (float) $data['accuracy'] : null;
+
+        $distance = ($customerLat !== null && $customerLng !== null)
+            ? $this->haversineMetres($customerLat, $customerLng, $actualLat, $actualLng)
+            : null;
+
+        $status = $this->resolveStatus($customerLat, $customerLng, $distance, $accuracy);
+
+        return RecoveryVisit::create([
+            'user_id' => $user->id,
+            'customer_id' => $customer->id,
+            'hp_agreement_id' => $data['hp_agreement_id'] ?? null,
+            'reference_number' => $this->nextReference($user->BC),
+            'idempotency_key' => $data['idempotency_key'],
+            'customer_latitude' => $customerLat,
+            'customer_longitude' => $customerLng,
+            'actual_latitude' => $actualLat,
+            'actual_longitude' => $actualLng,
+            'gps_accuracy' => $accuracy,
+            'distance_from_customer' => $distance,
+            'arrived_at' => now(),
+            'visit_status' => $status,
+            'notes' => $data['notes'] ?? null,
+            'BC' => $user->BC,
+            'UID' => $user->username,
+        ]);
+    }
+
+    private function findTodaysVisit(Customer $customer, User $user): ?RecoveryVisit
+    {
+        return RecoveryVisit::query()
+            ->where('customer_id', $customer->id)
+            ->where('user_id', $user->id)
+            ->whereDate('created_at', today())
+            ->latest('id')
+            ->first();
+    }
+
+    private function resolveStatus(?float $customerLat, ?float $customerLng, ?float $distanceMetres, ?float $accuracy): string
+    {
+        if ($customerLat === null || $customerLng === null) {
+            return 'location_unavailable';
+        }
+
+        $maxAccuracy = (float) config('recovery.max_gps_accuracy_m');
+        if ($accuracy !== null && $accuracy > $maxAccuracy) {
+            return 'location_mismatch';
+        }
+
+        $threshold = (float) config('recovery.arrival_distance_threshold_m');
+        if ($distanceMetres !== null && $distanceMetres > $threshold) {
+            return 'location_mismatch';
+        }
+
+        return 'arrived';
+    }
+
+    private function nextReference(string $bc): string
+    {
+        $sequence = RecoveryVisit::query()
+            ->where('BC', $bc)
+            ->whereBetween('created_at', [today(), today()->endOfDay()])
+            ->count() + 1;
+
+        return 'RVIS-'.$bc.'-'.now()->format('Ymd').'-'.str_pad((string) $sequence, 4, '0', STR_PAD_LEFT);
+    }
+
+    /** Great-circle distance between two coordinates, in metres. */
+    private function haversineMetres(float $lat1, float $lng1, float $lat2, float $lng2): float
+    {
+        $earthRadiusM = 6371000;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLng = deg2rad($lng2 - $lng1);
+
+        $a = sin($dLat / 2) ** 2
+            + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLng / 2) ** 2;
+        $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
+
+        return round($earthRadiusM * $c, 2);
+    }
+}

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\DeviceToken;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -58,6 +59,11 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
+        $data = $request->validate(['expo_push_token' => ['sometimes', 'string', 'max:100']]);
+        if (isset($data['expo_push_token'])) {
+            DeviceToken::where('user_id', $request->user()->id)
+                ->where('expo_push_token', $data['expo_push_token'])->delete();
+        }
         $request->user()->currentAccessToken()?->delete();
 
         return response()->json([

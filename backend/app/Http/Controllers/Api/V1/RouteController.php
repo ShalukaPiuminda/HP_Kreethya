@@ -22,6 +22,7 @@ class RouteController extends BranchScopedCrudController
     {
         return [
             'name' => [$model ? 'sometimes' : 'required', 'string', 'max:100'],
+            'salesman_id' => ['sometimes', 'nullable', 'integer', Rule::exists('m_salesmen', 'id')->where('BC', $this->branchCode())],
             'area_id' => [
                 $model ? 'sometimes' : 'required',
                 'integer',

@@ -9,6 +9,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -155,6 +156,217 @@ class HPDashboardTest extends TestCase
         $this->getJson('/api/v1/hp/dashboard')->assertForbidden();
         RolePermission::where('role_id', $role->id)->firstOrFail()->delete();
         $this->getJson($overview)->assertForbidden();
+    }
+
+    public function test_recovery_collection_status_filters_keep_the_submission_period(): void
+    {
+        $branch = ['BC' => 'HQ', 'UID' => 'admin'];
+        $employee = DB::table('m_salesmen')->insertGetId($branch + ['name' => 'Salesman']);
+        $user = User::firstOrFail();
+        $user->update(['salesman_id' => $employee]);
+        Sanctum::actingAs($user);
+        $area = DB::table('m_areas')->insertGetId($branch + ['name' => 'Central']);
+        $route = DB::table('m_routes')->insertGetId($branch + ['name' => 'Assigned', 'area_id' => $area, 'salesman_id' => $employee]);
+        $customer = DB::table('customers')->insertGetId($branch + [
+            'Code' => 'C-A', 'name' => 'Customer A', 'NIC' => '901234567V', 'route_id' => $route,
+        ]);
+        $this->agreement('A', '2026-06-01', 1000, 1000, 'active', 'HQ', 0);
+        $agreement = DB::table('t_hire_purchase_sums')->where('invoice_no', 'A')->value('id');
+        $instalment = $this->instalment('A', '2026-06-15', 1000, 1000, 'pending');
+        $this->agreement('A-2', '2026-06-01', 200, 200, 'active', 'HQ', 0);
+        $overdue = $this->instalment('A-2', '2026-06-14', 200, 200, 'pending');
+        DB::table('t_hire_purchase_sums')->where('invoice_no', 'A-2')->update(['customer_code' => 'C-A']);
+        DB::table('t_instalments')->where('id', $overdue)->update(['customer_code' => 'C-A']);
+        DB::table('customers')->insert($branch + [
+            'Code' => 'C-B', 'name' => 'Customer B', 'NIC' => '901234568V', 'route_id' => $route,
+        ]);
+
+        foreach ([
+            ['yesterday', 'approved', 700, today()->subDay()],
+            ['today', 'approved', 200, today()],
+            ['pending', 'pending', 100, today()],
+            ['rejected', 'rejected', 50, today()],
+            ['older-pending', 'pending', 25, today()->subMonth()],
+        ] as [$reference, $status, $amount, $submittedAt]) {
+            DB::table('recovery_payment_submissions')->insert($branch + [
+                'reference_number' => $reference, 'idempotency_key' => $reference,
+                'user_id' => $user->id, 'customer_id' => $customer, 'hp_agreement_id' => $agreement,
+                'instalment_id' => $instalment, 'amount' => $amount, 'status' => $status,
+                'submitted_at' => $submittedAt, 'approved_at' => $status === 'approved' ? now() : null,
+            ]);
+        }
+
+        $history = '/api/v1/recovery/payments';
+        $totals = $this->getJson($history.'?period=today')->assertOk()
+            ->assertJsonCount(3, 'data.items')->assertJsonPath('data.totals.submitted.amount', 350)
+            ->json('data.totals');
+        $this->getJson($history.'?period=today&status=approved')->assertOk()
+            ->assertJsonPath('data.period_label', 'today')->assertJsonPath('data.totals', $totals)
+            ->assertJsonCount(1, 'data.items')->assertJsonPath('data.items.0.reference', 'today');
+        $this->getJson($history.'?period=yesterday&status=approved')->assertOk()
+            ->assertJsonPath('data.period_label', 'yesterday')
+            ->assertJsonPath('data.totals.approved.amount', 700)
+            ->assertJsonCount(1, 'data.items')->assertJsonPath('data.items.0.reference', 'yesterday');
+        $this->getJson($history.'?period=custom&from=2026-06-14&to=2026-06-15&status=approved')->assertOk()
+            ->assertJsonPath('data.totals.submitted.amount', 1050)
+            ->assertJsonPath('data.totals.approved.amount', 900)
+            ->assertJsonCount(2, 'data.items');
+        $this->getJson($history.'?period=custom&from=2026-06-15&to=2026-06-15')->assertOk()
+            ->assertJsonPath('data.totals', $totals);
+        $this->getJson($history.'?period=custom&from=2026-06-15&to=2026-06-14')
+            ->assertUnprocessable()->assertJsonValidationErrors('to');
+        $this->getJson($history.'?period=custom&from=2026-06-15')
+            ->assertUnprocessable()->assertJsonValidationErrors('to');
+        $this->getJson($history.'?period=all&status=pending')->assertOk()
+            ->assertJsonPath('data.totals.pending.amount', 125)
+            ->assertJsonCount(2, 'data.items')->assertJsonPath('data.items.1.reference', 'older-pending');
+        $this->getJson('/api/v1/recovery/customers?filter=due_today')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $customer)
+            ->assertJsonPath('data.0.status', 'overdue')->assertJsonPath('data.0.dueToday', 1000)
+            ->assertJsonPath('data.0.arrears', 200)->assertJsonPath('data.0.outstanding_amount', 1200);
+        $this->getJson('/api/v1/recovery/dashboard')->assertOk()
+            ->assertJsonPath('data.cards.todays_submitted', $totals['submitted']['amount'])
+            ->assertJsonPath('data.cards.todays_collection', $totals['approved']['amount'])
+            ->assertJsonPath('data.cards.todays_pending', $totals['pending']['amount'])
+            ->assertJsonPath('data.cards.pending_approval_amount', 125)
+            ->assertJsonPath('data.cards.hp_outstanding', 1200)
+            ->assertJsonPath('data.cards.hp_arrears', 200)
+            ->assertJsonPath('data.cards.hp_due_today', 1000)
+            ->assertJsonPath('data.cards.due_today_customer_count', 1)
+            ->assertJsonPath('data.cards.daily_collection_target', null)
+            ->assertJsonPath('data.cards.customers_visited', 0)
+            ->assertJsonCount(0, 'data.recent_visits');
+
+        DB::table('branch_dels')->insert(['bccode' => 'HQ', 'name' => 'Head Office']);
+        DB::table('recovery_payment_submissions')->where('reference_number', 'yesterday')
+            ->update(['hp_payment_reference' => 'HP-POSTED']);
+        DB::table('recovery_payment_submissions')->where('reference_number', 'pending')
+            ->update(['hp_payment_reference' => 'HP-PENDING']);
+        foreach ([now(), now()->subMonth()] as $createdAt) {
+            DB::table('recovery_visits')->insert($branch + [
+                'user_id' => $user->id, 'customer_id' => $customer,
+                'visit_status' => 'arrived', 'created_at' => $createdAt,
+            ]);
+        }
+        $this->getJson('/api/v1/recovery/profile')->assertOk()
+            ->assertJsonPath('data.name', 'Salesman')
+            ->assertJsonPath('data.employeeId', sprintf('EMP-%04d', $employee))
+            ->assertJsonPath('data.branch', 'Head Office')
+            ->assertJsonPath('data.areas', ['Central'])
+            ->assertJsonPath('data.stats.monthApproved', 700)
+            ->assertJsonPath('data.stats.monthVisits', 1);
+
+        DB::table('sales_targets')->insert([
+            ['BC' => 'HQ', 'target_year' => 2026, 'target_month' => 6, 'collection_target' => 93000],
+            ['BC' => 'HQ', 'target_year' => 2026, 'target_month' => 5, 'collection_target' => 60000],
+            ['BC' => 'OTHER', 'target_year' => 2026, 'target_month' => 6, 'collection_target' => 5000],
+        ]);
+        DB::table('recovery_visits')->insert($branch + [
+            'user_id' => $user->id, 'customer_id' => $customer, 'created_at' => now(),
+            'reference_number' => 'RECENT-VISIT', 'visit_status' => 'location_mismatch',
+        ]);
+        $this->getJson('/api/v1/recovery/dashboard')->assertOk()
+            ->assertJsonPath('data.cards.daily_collection_target', 3100)
+            ->assertJsonPath('data.cards.customers_visited', 1)
+            ->assertJsonCount(3, 'data.recent_visits')
+            ->assertJsonPath('data.recent_visits.0.reference_number', 'RECENT-VISIT')
+            ->assertJsonPath('data.recent_visits.0.customer.name', 'Customer A')
+            ->assertJsonPath('data.recent_visits.0.visit_status', 'location_mismatch');
+
+        $token = $user->createToken('test-device')->accessToken;
+        $user->withAccessToken($token);
+        DB::table('device_tokens')->insert([
+            ['user_id' => $user->id, 'platform' => 'ios', 'expo_push_token' => 'ExponentPushToken[device]'],
+            ['user_id' => $user->id, 'platform' => 'android', 'expo_push_token' => 'ExponentPushToken[other-device]'],
+        ]);
+        $this->postJson('/api/v1/logout', ['expo_push_token' => 'ExponentPushToken[device]'])->assertOk();
+        $this->assertDatabaseMissing('personal_access_tokens', ['id' => $token->id]);
+        $this->assertDatabaseMissing('device_tokens', ['expo_push_token' => 'ExponentPushToken[device]']);
+        $this->assertDatabaseHas('device_tokens', ['expo_push_token' => 'ExponentPushToken[other-device]']);
+    }
+
+    public function test_recovery_notifications_are_paginated_private_and_created_for_recovery_events(): void
+    {
+        Http::fake(['exp.host/*' => Http::response(['data' => [['status' => 'ok']]])]);
+        $branch = ['BC' => 'HQ', 'UID' => 'admin'];
+        $employee = DB::table('m_salesmen')->insertGetId($branch + ['name' => 'Recovery Officer']);
+        $user = User::firstOrFail();
+        $user->update(['salesman_id' => $employee]);
+        Sanctum::actingAs($user);
+        $area = DB::table('m_areas')->insertGetId($branch + ['name' => 'Central']);
+        $route = DB::table('m_routes')->insertGetId($branch + ['name' => 'HQ route', 'area_id' => $area, 'salesman_id' => $employee]);
+        $this->postJson('/api/v1/recovery/devices', ['token' => 'ExponentPushToken[recovery]', 'platform' => 'android'])->assertOk();
+        $this->postJson('/api/v1/device-tokens', ['expo_push_token' => 'ExponentPushToken[admin]', 'platform' => 'android'])->assertOk();
+        $customer = \App\Models\Customer::create($branch + [
+            'Code' => 'C-A', 'name' => 'Customer A', 'NIC' => '901234567V', 'route_id' => $route,
+        ]);
+        $this->agreement('A', '2026-06-01', 1000, 1000, 'active', 'HQ', 0);
+        $agreement = DB::table('t_hire_purchase_sums')->where('invoice_no', 'A')->value('id');
+        $instalment = $this->instalment('A', '2026-06-15', 1000, 1000, 'pending');
+        $submission = DB::table('recovery_payment_submissions')->insertGetId($branch + [
+            'reference_number' => 'REC-001', 'idempotency_key' => 'REC-001', 'user_id' => $user->id,
+            'customer_id' => $customer->id, 'hp_agreement_id' => $agreement, 'instalment_id' => $instalment,
+            'amount' => 100, 'status' => 'pending', 'submitted_at' => now(),
+        ]);
+        $this->postJson("/api/v1/recovery/admin/submissions/{$submission}/reject", ['reason' => 'Private reason'])
+            ->assertOk();
+        $this->postJson('/api/v1/recovery/admin/instructions', [
+            'user_id' => $user->id, 'title' => 'Private title', 'body' => 'Private instructions',
+        ])->assertCreated();
+
+        Http::assertSent(function ($request) {
+            $message = $request->data()[0];
+            return ($message['data']['type'] ?? null) === 'payment_rejected'
+                && $message['to'] === 'ExponentPushToken[recovery]'
+                && $message['channelId'] === 'collections'
+                && array_keys($message['data']) === ['type', 'collectionReference', 'amount', 'customerName']
+                && !str_contains($request->body(), 'Private reason')
+                && !str_contains($request->body(), '901234567V');
+        });
+        Http::assertNotSent(fn ($request) => str_contains($request->body(), 'Private instructions')
+            || str_contains($request->body(), 'Private title') || str_contains($request->body(), 'ExponentPushToken[admin]'));
+
+        $base = '/api/v1/recovery/notifications';
+        $this->getJson($base)->assertOk()->assertJsonCount(3, 'data.items')
+            ->assertJsonPath('data.items.0.type', 'instruction')
+            ->assertJsonPath('data.items.1.data.collectionId', $submission)
+            ->assertJsonPath('data.items.1.body', 'Collection REC-001 was rejected. Reason: Private reason')
+            ->assertJsonPath('data.items.2.type', 'customers_assigned');
+        $this->getJson('/api/v1/recovery/payments/by-reference/REC-001')->assertOk()->assertJsonPath('data.id', $submission);
+
+        $other = User::create([
+            'username' => 'other', 'email' => 'other@example.com', 'password' => 'password',
+            'role_id' => $user->role_id, 'BC' => 'HQ',
+        ]);
+        $foreign = \App\Models\AppNotification::create(['user_id' => $other->id, 'title' => 'Other', 'body' => 'Private']);
+        $this->postJson("{$base}/{$foreign->id}/read")->assertNotFound();
+        for ($i = 0; $i < 19; $i++) {
+            \App\Models\AppNotification::create(['user_id' => $user->id, 'title' => 'General', 'body' => 'Update']);
+        }
+        $first = $this->getJson($base)->assertOk()->assertJsonCount(20, 'data.items')
+            ->assertJsonPath('data.nextPage', 2)->assertJsonPath('data.unreadCount', 22)->json('data.items.0.id');
+        $this->getJson($base.'?page=2')->assertOk()->assertJsonCount(2, 'data.items')->assertJsonPath('data.nextPage', null);
+        $this->postJson("{$base}/{$first}/read")->assertOk();
+        $this->getJson($base.'/unread-count')->assertOk()->assertJsonPath('data.unread_count', 21);
+        $this->postJson($base.'/read-all')->assertOk();
+        $this->getJson($base.'/unread-count')->assertOk()->assertJsonPath('data.unread_count', 0);
+        $this->assertDatabaseHas('app_notifications', ['id' => $foreign->id, 'read_at' => null]);
+        $approval = DB::table('recovery_payment_submissions')->insertGetId($branch + [
+            'reference_number' => 'REC-002', 'idempotency_key' => 'REC-002', 'user_id' => $user->id,
+            'customer_id' => $customer->id, 'hp_agreement_id' => $agreement, 'instalment_id' => $instalment,
+            'amount' => 1500, 'status' => 'pending', 'submitted_at' => now(),
+        ]);
+        $approvalUrl = "/api/v1/recovery/admin/submissions/{$approval}/approve";
+        $this->postJson($approvalUrl)->assertUnprocessable();
+        $this->getJson($base.'/unread-count')->assertJsonPath('data.unread_count', 0);
+        DB::table('recovery_payment_submissions')->where('id', $approval)->update(['amount' => 100]);
+        $postedReference = $this->postJson($approvalUrl)->assertOk()->json('data.hp_payment_reference');
+        $this->assertNotEmpty($postedReference);
+        $this->assertDatabaseHas('t_hp_installment_payments', ['collection_no' => $postedReference, 'status' => 'posted']);
+        $this->getJson($base)->assertJsonPath('data.items.0.type', 'payment_approved')
+            ->assertJsonPath('data.items.0.data.collectionId', $approval);
+        $this->deleteJson('/api/v1/recovery/devices', ['token' => 'ExponentPushToken[recovery]'])->assertOk();
+        $this->assertDatabaseMissing('device_tokens', ['expo_push_token' => 'ExponentPushToken[recovery]']);
     }
 
     private function agreement(
