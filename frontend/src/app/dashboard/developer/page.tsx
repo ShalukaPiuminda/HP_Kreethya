@@ -22,23 +22,23 @@ interface FeatureRow {
   client_setup: boolean | null;
 }
 
-const categoryByFeature: Record<FeatureKey, string> = {
-  wholesale_pricing: 'Sales and purchasing',
-  sell_above_max_price: 'Sales and purchasing',
-  sales_invoice_edit: 'Sales and purchasing',
-  purchase_return: 'Sales and purchasing',
-  custom_hp_scheme: 'Hire purchase agreements',
-  hp_agreement_edit: 'Hire purchase agreements',
-  split_down_payment: 'Hire purchase agreements',
-  hp_monthly_interest: 'Hire purchase agreements',
-  optional_guarantors: 'Hire purchase agreements',
-  customers_as_guarantors: 'Hire purchase agreements',
-  hp_extras: 'Hire purchase agreements',
-  paid_interest_on_pay_at_once: 'Collections and receipts',
-  installment_receipts: 'Collections and receipts',
-  installment_corrections: 'Collections and receipts',
-  print_designer: 'Document layouts',
-  sms: 'Customer messaging',
+const moduleByFeature: Record<FeatureKey, string> = {
+  sales_invoice_edit: 'Sales',
+  wholesale_pricing: 'Sales',
+  sell_above_max_price: 'Sales',
+  custom_hp_scheme: 'Hire Purchase',
+  hp_agreement_edit: 'Hire Purchase',
+  split_down_payment: 'Hire Purchase',
+  hp_monthly_interest: 'Hire Purchase',
+  optional_guarantors: 'Hire Purchase',
+  paid_interest_on_pay_at_once: 'Hire Purchase',
+  hp_extras: 'Hire Purchase',
+  purchase_return: 'Purchases',
+  customers_as_guarantors: 'Customers',
+  installment_receipts: 'Installments',
+  installment_corrections: 'Installments',
+  print_designer: 'Print Designer',
+  sms: 'SMS',
 };
 
 function Switch({ checked, disabled, label, onToggle }: { checked: boolean; disabled?: boolean; label: string; onToggle: () => void }) {
@@ -127,13 +127,12 @@ export default function DeveloperPage() {
     );
   }
 
-  const categories = new Map<string, FeatureRow[]>();
-  for (const feature of features) {
-    const category = categoryByFeature[feature.key] ?? 'Other features';
-    const rows = categories.get(category) ?? [];
-    rows.push(feature);
-    categories.set(category, rows);
-  }
+  const modules = [...new Set([...Object.values(moduleByFeature), 'Other features'])]
+    .map((name) => ({
+      name,
+      rows: features.filter((feature) => (moduleByFeature[feature.key] ?? 'Other features') === name),
+    }))
+    .filter(({ rows }) => rows.length > 0);
 
   return (
     <div className="space-y-6">
@@ -152,10 +151,10 @@ export default function DeveloperPage() {
             <LoaderCircle className="h-4 w-4 animate-spin" /> Loading features...
           </div>
         ) : (
-          Array.from(categories, ([category, rows]) => (
-            <section key={category} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          modules.map(({ name, rows }) => (
+            <section key={name} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <header className="flex items-center justify-between gap-4 bg-slate-50 px-5 py-3">
-                <h2 className="text-base font-bold text-slate-900">{category}</h2>
+                <h2 className="text-base font-bold text-slate-900">{name}</h2>
                 <span className="text-xs font-medium text-slate-600">{rows.filter((row) => row.enabled).length} of {rows.length} enabled</span>
               </header>
               <div className="grid gap-px border-t border-slate-200 bg-slate-100 md:grid-cols-2">
