@@ -30,6 +30,7 @@ export type FeatureKey =
   | 'installment_corrections'
   | 'hp_monthly_interest'
   | 'sell_above_max_price'
+  | 'purchase_return'
   | 'hp_extras';
 
 export type FeatureMap = Partial<Record<FeatureKey, boolean>> & {

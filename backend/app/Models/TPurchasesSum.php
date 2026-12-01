@@ -9,7 +9,7 @@ class TPurchasesSum extends Model
     use \App\Models\Concerns\LogsActivity;
 
     protected $table = 't_purchases_sums';
-    protected $fillable = ['Invoice_no', 'Ref_no', 'Invoice_date', 'supplier_code', 'purchase_order_no', 'store_id', 'Customer_NIC', 'Customer_Name', 'Customer_Phone', 'Gross_Amount', 'Discount', 'discount_type', 'discount_value', 'Net_Amount', 'cash_payment', 'credit_payment', 'cheque_payment', 'paid_amount', 'payment_status', 'BC', 'UID'];
+    protected $fillable = ['Invoice_no', 'Ref_no', 'Invoice_date', 'supplier_code', 'purchase_order_no', 'store_id', 'Customer_NIC', 'Customer_Name', 'Customer_Phone', 'Gross_Amount', 'Discount', 'discount_type', 'discount_value', 'Net_Amount', 'cash_payment', 'credit_payment', 'cheque_payment', 'paid_amount', 'returned_amount', 'payment_status', 'BC', 'UID'];
     public $timestamps = false;
 
     protected $casts = [
@@ -22,6 +22,7 @@ class TPurchasesSum extends Model
         'credit_payment' => 'decimal:2',
         'cheque_payment' => 'decimal:2',
         'paid_amount' => 'decimal:2',
+        'returned_amount' => 'decimal:2',
     ];
 
     public function supplier()
@@ -42,6 +43,11 @@ class TPurchasesSum extends Model
     public function details()
     {
         return $this->hasMany(TPurchasesDetail::class, 'Invoice_no', 'Invoice_no');
+    }
+
+    public function returns()
+    {
+        return $this->hasMany(TPurchaseReturnSum::class, 'grn_no', 'Invoice_no');
     }
 
     public function allocations()

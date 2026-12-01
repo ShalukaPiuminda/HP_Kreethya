@@ -27,6 +27,7 @@ class Features
     public const INSTALLMENT_CORRECTIONS = 'installment_corrections';
     public const HP_MONTHLY_INTEREST = 'hp_monthly_interest';
     public const SELL_ABOVE_MAX_PRICE = 'sell_above_max_price';
+    public const PURCHASE_RETURN = 'purchase_return';
 
     /** Legacy combined switch for the four HP extra features above. */
     public const HP_EXTRAS = 'hp_extras';
@@ -43,6 +44,7 @@ class Features
         self::INSTALLMENT_CORRECTIONS => 'Receipt Corrections',
         self::HP_MONTHLY_INTEREST => 'Monthly HP Interest Rate',
         self::SELL_ABOVE_MAX_PRICE => 'Sell Above Maximum Price',
+        self::PURCHASE_RETURN => 'Purchase Returns',
     ];
 
     public const DESCRIPTIONS = [
@@ -58,6 +60,7 @@ class Features
         self::INSTALLMENT_CORRECTIONS => 'Correct or cancel recorded installment receipts with reason and audit log (granted per role).',
         self::HP_MONTHLY_INTEREST => 'ON: scheme rate is monthly (interest = principal x rate x installments). OFF: rate is a flat total (interest = principal x rate).',
         self::SELL_ABOVE_MAX_PRICE => 'Allow sales invoices and hire purchase agreements to sell items at unit prices above their configured maximum price.',
+        self::PURCHASE_RETURN => 'Return received GRN items to the supplier, reducing stock and the supplier payable.',
     ];
 
     /** Paid add-ons: shown locked to client users. All other features are hidden while off. */

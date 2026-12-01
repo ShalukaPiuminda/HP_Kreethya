@@ -80,6 +80,7 @@ export interface PurchaseReceiptDetail {
   barcode_print_count?: number;
   barcode_printed_by?: string | null;
   item?: PurchaseItemOption;
+  return_details?: { qty: number; serial_numbers?: string[] | null }[];
 }
 
 /** A GRN line as listed in Barcode Printing. */
@@ -109,6 +110,7 @@ export interface PurchaseReceipt {
   discount_value?: string | number;
   Net_Amount: string | number;
   paid_amount: string | number;
+  returned_amount?: string | number;
   cash_payment?: string | number;
   credit_payment?: string | number;
   cheque_payment?: string | number;
@@ -134,6 +136,35 @@ export interface PurchaseReceipt {
       bank_transfer?: string | number;
     };
   }[];
+}
+
+export interface PurchaseReturnDetail {
+  id: number;
+  purchase_detail_id: number;
+  item_code: string;
+  batch_no: string | null;
+  qty: number;
+  unit_cost: string | number;
+  amount: string | number;
+  serial_numbers?: string[] | null;
+  item?: PurchaseItemOption;
+}
+
+export interface PurchaseReturn {
+  id: number;
+  return_no: string;
+  return_date: string;
+  grn_no: string;
+  supplier_code: string;
+  store_id: number | null;
+  reason: string | null;
+  total_amount: string | number;
+  payable_adjustment: string | number;
+  refund_amount: string | number;
+  refund_method: 'cash' | 'bank_transfer' | null;
+  supplier?: SupplierOption;
+  store?: PurchaseStore;
+  details: PurchaseReturnDetail[];
 }
 
 export interface OutstandingInvoice {

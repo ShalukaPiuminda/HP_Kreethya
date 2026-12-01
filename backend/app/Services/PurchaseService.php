@@ -6,6 +6,8 @@ use App\Models\BankDetail;
 use App\Models\Item;
 use App\Models\Supplier;
 use App\Models\TPurchaseOrderSum;
+use App\Models\TPurchaseReturnDetail;
+use App\Models\TPurchaseReturnSum;
 use App\Models\TPurchasesDetail;
 use App\Models\TPurchasesOrderDetail;
 use App\Models\TPurchasesSum;
@@ -643,11 +645,7 @@ class PurchaseService
                     (float) $purchase->paid_amount + (float) $allocation['amount'],
                     2
                 );
-                $outstandingAfter = round(
-                    (float) $purchase->Net_Amount - (float) $purchase->paid_amount,
-                    2
-                );
-                $purchase->payment_status = $outstandingAfter <= 0.009
+                $purchase->payment_status = $this->purchaseOutstanding($purchase) <= 0.009
                     ? 'paid'
                     : 'partial';
                 $purchase->save();
@@ -678,6 +676,161 @@ class PurchaseService
         });
     }
 
+    public function createReturn(array $data, User $user): TPurchaseReturnSum
+    {
+        return DB::transaction(function () use ($data, $user) {
+            $purchase = TPurchasesSum::query()
+                ->where('Invoice_no', $data['grn_no'])
+                ->where('BC', $user->BC)
+                ->with(['details.item'])
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $returnNo = $this->nextNumber('PR', $user->BC, TPurchaseReturnSum::class, 'return_no');
+            // The header discount is not stored per line, so spread it across lines by net value.
+            $linesNet = (float) $purchase->details->sum('Net_value');
+            $headerFactor = $linesNet > 0 ? (float) $purchase->Net_Amount / $linesNet : 0.0;
+            $preparedLines = [];
+            $returnTotal = 0.0;
+
+            foreach ($data['items'] as $index => $line) {
+                $detail = $purchase->details->firstWhere('id', (int) $line['purchase_detail_id']);
+                if (! $detail) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.purchase_detail_id" => 'The selected line does not belong to this GRN.',
+                    ]);
+                }
+
+                $previousReturns = TPurchaseReturnDetail::query()
+                    ->where('purchase_detail_id', $detail->id)
+                    ->get(['qty', 'serial_numbers']);
+                $receivedQty = (int) $detail->QTY + (int) $detail->free_qty;
+                $returnable = $receivedQty - (int) $previousReturns->sum('qty');
+                $qty = (int) $line['qty'];
+
+                if ($qty > $returnable) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.qty" => "Only {$returnable} units remain returnable.",
+                    ]);
+                }
+
+                $serialNumbers = $line['serial_numbers'] ?? [];
+                if ($detail->item?->is_serialized) {
+                    $returnedSerials = $previousReturns->pluck('serial_numbers')->flatten()->filter();
+                    $availableSerials = collect($detail->serial_numbers ?? [])->diff($returnedSerials);
+                    if (collect($serialNumbers)->diff($availableSerials)->isNotEmpty()) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.serial_numbers" => 'Returned serial numbers must belong to this GRN line and not be returned already.',
+                        ]);
+                    }
+                }
+
+                $unitCost = round((float) $detail->Net_value / max(1, $receivedQty) * $headerFactor, 2);
+                $amount = round($unitCost * $qty, 2);
+                $preparedLines[] = [
+                    'index' => $index,
+                    'detail' => $detail,
+                    'qty' => $qty,
+                    'unit_cost' => $unitCost,
+                    'amount' => $amount,
+                    'serial_numbers' => $serialNumbers,
+                ];
+                $returnTotal += $amount;
+            }
+
+            $returnTotal = round($returnTotal, 2);
+            $payableAdjustment = min($returnTotal, $this->purchaseOutstanding($purchase));
+            $refundAmount = round($returnTotal - $payableAdjustment, 2);
+
+            $return = TPurchaseReturnSum::create([
+                'return_no' => $returnNo,
+                'return_date' => $data['return_date'],
+                'grn_no' => $purchase->Invoice_no,
+                'supplier_code' => $purchase->supplier_code,
+                'store_id' => $purchase->store_id,
+                'reason' => $data['reason'] ?? null,
+                'total_amount' => $returnTotal,
+                'payable_adjustment' => $payableAdjustment,
+                'refund_amount' => $refundAmount,
+                'refund_method' => $refundAmount > 0 ? ($data['refund_method'] ?? 'cash') : null,
+                'BC' => $user->BC,
+                'UID' => $user->username,
+            ]);
+
+            foreach ($preparedLines as $line) {
+                $detail = $line['detail'];
+                TPurchaseReturnDetail::create([
+                    'return_no' => $returnNo,
+                    'purchase_detail_id' => $detail->id,
+                    'item_code' => $detail->Item_code,
+                    'batch_no' => $detail->batch_no,
+                    'store_id' => $detail->store_id,
+                    'qty' => $line['qty'],
+                    'unit_cost' => $line['unit_cost'],
+                    'amount' => $line['amount'],
+                    'serial_numbers' => $line['serial_numbers'],
+                    'BC' => $user->BC,
+                    'UID' => $user->username,
+                ]);
+
+                try {
+                    $this->stockService->dispatchStock(
+                        $returnNo,
+                        'PUR-RET',
+                        $detail->Item_code,
+                        $detail->batch_no,
+                        (int) $detail->store_id,
+                        $line['qty'],
+                        $user->BC,
+                        $user->username,
+                        $line['serial_numbers'] ?: null
+                    );
+                } catch (\InvalidArgumentException|\RuntimeException $exception) {
+                    throw ValidationException::withMessages([
+                        "items.{$line['index']}.qty" => $exception->getMessage(),
+                    ]);
+                }
+
+                $this->warrantyService->recordSupplierReturn(
+                    $detail->item,
+                    $line['serial_numbers'],
+                    $user->BC,
+                    $user->username
+                );
+            }
+
+            $purchase->returned_amount = round((float) $purchase->returned_amount + $returnTotal, 2);
+            $purchase->payment_status = $this->purchaseOutstanding($purchase) <= 0.009
+                ? 'paid'
+                : ((float) $purchase->paid_amount > 0 ? 'partial' : 'unpaid');
+            $purchase->save();
+
+            $this->recordSupplierLedger(
+                $returnNo,
+                $purchase->supplier_code,
+                $returnTotal,
+                0,
+                'PURCHASE_RETURN',
+                $data['return_date'],
+                $user
+            );
+
+            if ($refundAmount > 0) {
+                $this->recordSupplierLedger(
+                    $returnNo.'-REFUND',
+                    $purchase->supplier_code,
+                    0,
+                    $refundAmount,
+                    'PUR_RETURN_REFUND',
+                    $data['return_date'],
+                    $user
+                );
+            }
+
+            return $return->load(['purchase', 'supplier', 'store', 'details.item']);
+        });
+    }
+
     public function supplierOutstanding(string $supplierCode, string $BC): array
     {
         $supplier = $this->findSupplier($supplierCode, $BC);
@@ -695,6 +848,7 @@ class PurchaseService
                     'reference_no' => $purchase->Ref_no,
                     'net_amount' => (float) $purchase->Net_Amount,
                     'paid_amount' => (float) $purchase->paid_amount,
+                    'returned_amount' => (float) $purchase->returned_amount,
                     'outstanding' => $outstanding,
                     'payment_status' => $purchase->payment_status,
                 ];
@@ -764,7 +918,7 @@ class PurchaseService
         return max(
             0,
             round(
-                (float) $purchase->Net_Amount - (float) $purchase->paid_amount,
+                (float) $purchase->Net_Amount - (float) $purchase->paid_amount - (float) $purchase->returned_amount,
                 2
             )
         );

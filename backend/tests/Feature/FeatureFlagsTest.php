@@ -349,6 +349,7 @@ class FeatureFlagsTest extends TestCase
             ->assertJsonFragment(['key' => Features::INSTALLMENT_RECEIPTS, 'premium' => false, 'enabled' => false])
             ->assertJsonFragment(['key' => Features::INSTALLMENT_CORRECTIONS, 'premium' => false, 'enabled' => false])
             ->assertJsonFragment(['key' => Features::SELL_ABOVE_MAX_PRICE, 'premium' => false, 'enabled' => false])
+            ->assertJsonFragment(['key' => Features::PURCHASE_RETURN, 'premium' => false, 'enabled' => false])
             ->assertJsonFragment(['key' => Features::SMS, 'premium' => true]);
 
         $this->putJson('/api/v1/developer/features/'.Features::SPLIT_DOWN_PAYMENT, ['enabled' => true])->assertOk();

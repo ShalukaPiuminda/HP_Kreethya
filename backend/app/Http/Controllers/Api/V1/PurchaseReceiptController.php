@@ -18,7 +18,7 @@ class PurchaseReceiptController extends BaseController
     {
         $receipts = TPurchasesSum::query()
             ->where('BC', $request->user()->BC)
-            ->with(['supplier', 'order', 'store', 'details.item'])
+            ->with(['supplier', 'order', 'store', 'details.item', 'details.returnDetails'])
             ->when($request->query('search'), function ($query, string $search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('Invoice_no', 'like', "%{$search}%")
@@ -77,7 +77,7 @@ class PurchaseReceiptController extends BaseController
         $receipt = TPurchasesSum::query()
             ->whereKey($purchaseReceipt)
             ->where('BC', $request->user()->BC)
-            ->with(['supplier', 'order', 'store', 'details.item', 'allocations.payment'])
+            ->with(['supplier', 'order', 'store', 'details.item', 'details.returnDetails', 'allocations.payment'])
             ->firstOrFail();
 
         return $this->successResponse($receipt);

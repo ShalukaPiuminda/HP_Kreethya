@@ -76,6 +76,21 @@ class WarrantyService
         }
     }
 
+    /** Purchase return: serialized units sent back to the supplier leave the warranty register. */
+    public function recordSupplierReturn(Item $item, ?array $serialNumbers, string $BC, string $UID): void
+    {
+        if (! $item->has_warranty || ! $item->is_serialized || empty($serialNumbers)) {
+            return;
+        }
+
+        SerialWarranty::query()
+            ->where('BC', $BC)
+            ->where('item_code', $item->item_code)
+            ->whereIn('item_serial_no', $serialNumbers)
+            ->where('status', self::STATUS_IN_STOCK)
+            ->update(['status' => self::STATUS_VOID, 'UID' => $UID]);
+    }
+
     public function recordSale(
         string $saleType,
         string $saleNo,

@@ -54,6 +54,10 @@ export const FEATURE_INFO: Record<FeatureKey, { label: string; description: stri
     description:
       'Allow sales invoices and hire purchase agreements to sell items at unit prices above their configured maximum price.',
   },
+  purchase_return: {
+    label: 'Purchase Returns',
+    description: 'Return received GRN items to the supplier, reducing stock and the supplier payable.',
+  },
   hp_extras: {
     label: 'Hire Purchase Extras',
     description: 'Split down payment, optional guarantors, paid interest on pay-at-once, and customers available as guarantors.',

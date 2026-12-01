@@ -135,7 +135,7 @@ class ReportingService
             'total_outstanding' => round($hpOutstanding + $customerReceivables, 2),
             'supplier_payables' => round((float) DB::table('t_purchases_sums')
                 ->where('BC', $user->BC)
-                ->sum(DB::raw('CASE WHEN COALESCE(Net_Amount, 0) - COALESCE(paid_amount, 0) > 0 THEN COALESCE(Net_Amount, 0) - COALESCE(paid_amount, 0) ELSE 0 END')), 2),
+                ->sum(DB::raw('CASE WHEN COALESCE(Net_Amount, 0) - COALESCE(paid_amount, 0) - COALESCE(returned_amount, 0) > 0 THEN COALESCE(Net_Amount, 0) - COALESCE(paid_amount, 0) - COALESCE(returned_amount, 0) ELSE 0 END')), 2),
             'assets' => round((float) $assetTotal, 2),
             'liabilities' => round((float) $liabilityTotal, 2),
             'daily_sales' => $dailySales,
@@ -1004,6 +1004,7 @@ class ReportingService
                     's.Net_Amount',
                     's.Discount',
                     's.paid_amount',
+                    's.returned_amount',
                     's.cash_payment',
                     's.cheque_payment',
                     's.credit_payment'
@@ -1020,6 +1021,7 @@ class ReportingService
                     's.Net_Amount as net_amount',
                     's.Discount as discount',
                     's.paid_amount',
+                    's.returned_amount',
                     's.cash_payment',
                     's.cheque_payment',
                     's.credit_payment',
@@ -1030,7 +1032,7 @@ class ReportingService
                 ->map(function ($row) {
                     $paid = round((float) $row->paid_amount, 2);
                     $net = round((float) $row->net_amount, 2);
-                    $balance = round($net - $paid, 2);
+                    $balance = round($net - $paid - (float) $row->returned_amount, 2);
 
                     return [
                         'invoice_no' => $row->invoice_no,
@@ -1709,6 +1711,7 @@ class ReportingService
             'TRF-OUT' => 'Transfer out',
             'INV' => 'Sales invoice',
             'SAL-RET' => 'Sales return',
+            'PUR-RET' => 'Purchase return',
             'HP-SALE' => 'Hire purchase issue',
             'HP-RET' => 'Hire purchase return',
             'ADJ' => 'Stock adjustment',

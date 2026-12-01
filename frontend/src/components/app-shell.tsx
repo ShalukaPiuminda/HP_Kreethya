@@ -70,6 +70,7 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { useFieldTabbing } from '@/lib/use-popup-keyboard';
 import type { FeatureKey } from '@/lib/auth-types';
+import { FEATURE_INFO } from '@/components/feature-gate';
 import { HelpDeskRobotCompanion } from '@/components/helpdesk-robot-companion';
 import { ThemeSegmented, ThemeToggleButton } from '@/components/theme-toggle';
 
@@ -160,6 +161,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Purchase Orders', href: '/dashboard/purchase-orders', icon: ClipboardList, module: 'purchases' },
       { label: 'Purchase Receipts', href: '/dashboard/purchases', icon: PackageCheck, module: 'purchases' },
+      { label: 'Purchase Returns', href: '/dashboard/purchase-returns', icon: RotateCcw, module: 'purchases', feature: 'purchase_return' },
       { label: 'Supplier Payments', href: '/dashboard/supplier-payments', icon: HandCoins, module: 'purchases' },
       { label: 'Barcode Printing', href: '/dashboard/barcode-printing', icon: Barcode, module: 'purchases' },
     ],
@@ -261,8 +263,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         items: group.items.filter((item) => {
           if (item.developerOnly) return isDeveloper;
           if (item.requiresSmsSetup) return smsSetupVisible && hasPermission('sms-setup', 'can_read');
-          // Locked paid features stay visible so users know they can be bought.
-          if (item.feature && !featureEnabled(item.feature)) return true;
+          // Locked paid features stay visible so users know they can be bought; optional modules stay hidden.
+          if (item.feature && !featureEnabled(item.feature)) return !!FEATURE_INFO[item.feature]?.premium;
           if (item.superAdminOnly) return isSuperAdmin;
           if (!item.module) return true;
           return hasPermission(item.module, 'can_read');
