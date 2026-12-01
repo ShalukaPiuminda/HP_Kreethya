@@ -1,5 +1,6 @@
 'use client';
 
+import { ReturnDetails } from '@/components/sales-record-details';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, RefreshCcw, RotateCcw, Search } from 'lucide-react';
 import {
@@ -29,6 +30,7 @@ interface ReturnLineForm {
 }
 
 export default function SalesReturnsPage() {
+  const [detailRecord, setDetailRecord] = useState<SalesReturn | null>(null);
   const { hasPermission } = useAuth();
   const canRead = hasPermission('sales', 'can_read');
   const canCreate = hasPermission('sales', 'can_create');
@@ -201,8 +203,8 @@ export default function SalesReturnsPage() {
               {loading ? <LoadingTableRow columns={7} label="Loading sales returns..." /> : filteredReturns.length === 0 ? (
                 <tr><td colSpan={7} className="px-5 py-14 text-center text-slate-400">No sales returns found.</td></tr>
               ) : filteredReturns.map((salesReturn) => (
-                <tr key={salesReturn.id} className="hover:bg-slate-50">
-                  <td className="px-5 py-4"><div className="font-mono text-xs font-bold text-indigo-700">{salesReturn.return_no}</div><div className="mt-1 text-xs text-slate-500">{displayDate(salesReturn.return_date)}</div></td>
+                <tr key={salesReturn.id} onClick={() => setDetailRecord(salesReturn)} className="cursor-pointer hover:bg-slate-50">
+                  <td className="px-5 py-4"><button type="button" aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); setDetailRecord(salesReturn); }} className="font-mono text-xs font-bold text-indigo-700 underline-offset-2 hover:underline">{salesReturn.return_no}</button><div className="mt-1 text-xs text-slate-500">{displayDate(salesReturn.return_date)}</div></td>
                   <td className="px-5 py-4"><div className="font-mono text-xs font-semibold">{salesReturn.invoice_no}</div><div className="mt-1 text-xs text-slate-400">{salesReturn.invoice?.Customer_Name || salesReturn.customer_nic}</div></td>
                   <td className="px-5 py-4 text-slate-700">{salesReturn.reason?.reason || '-'}</td>
                   <td className="px-5 py-4 text-right font-bold">{salesReturn.details.reduce((sum, line) => sum + line.qty, 0)}</td>
@@ -215,6 +217,8 @@ export default function SalesReturnsPage() {
           </table>
         </div>
       </section>
+
+      {detailRecord && <ReturnDetails record={detailRecord} onClose={() => setDetailRecord(null)} />}
 
       {showForm && (
         <OperationModal title="New Sales Return" description="Only quantities not previously returned remain selectable." onClose={() => !saving && setShowForm(false)} width="max-w-5xl">

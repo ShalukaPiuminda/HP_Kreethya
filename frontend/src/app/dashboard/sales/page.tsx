@@ -1,5 +1,6 @@
 'use client';
 
+import { InvoiceDetails } from '@/components/sales-record-details';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -468,6 +469,7 @@ function openPendingPrintWindow() {
 const INVOICES_PER_PAGE = 25;
 
 export default function SalesPage() {
+  const [detailRecord, setDetailRecord] = useState<SalesInvoice | null>(null);
   const { hasPermission, featureEnabled } = useAuth();
   // Discount range hints belong to the wholesale pricing feature (developer switch).
   const discountHints = featureEnabled('wholesale_pricing');
@@ -1244,9 +1246,9 @@ export default function SalesPage() {
               ) : invoices.length === 0 ? (
                 <tr><td colSpan={8} className="px-5 py-14 text-center text-slate-400">No sales invoices found.</td></tr>
               ) : invoices.map((invoice) => (
-                <tr key={invoice.id} className="hover:bg-slate-50/80">
+                <tr key={invoice.id} onClick={() => setDetailRecord(invoice)} className="cursor-pointer hover:bg-slate-50/80">
                   <td className="px-5 py-4">
-                    <div className="font-mono text-xs font-bold text-indigo-700">{invoice.Invoice_no}</div>
+                    <button type="button" aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); setDetailRecord(invoice); }} className="font-mono text-xs font-bold text-indigo-700 underline-offset-2 hover:underline">{invoice.Invoice_no}</button>
                     <div className="mt-1 text-xs text-slate-500">{displayDate(invoice.Invoice_date)}</div>
                     {(invoice.edit_count ?? 0) > 0 && (
                       <div
@@ -1273,7 +1275,7 @@ export default function SalesPage() {
                   <td className="px-5 py-4 text-right font-bold text-slate-900">{formatCurrency(numeric(invoice.Net_Amount))}</td>
                   <td className="px-5 py-4 text-right font-semibold text-amber-700">{formatCurrency(numeric(invoice.Credite))}</td>
                   <td className="px-5 py-4"><StatusPill status={invoice.payment_status} /></td>
-                  <td className="whitespace-nowrap px-5 py-4 text-right">
+                  <td onClick={(event) => event.stopPropagation()} className="whitespace-nowrap px-5 py-4 text-right">
                     {canEditInvoice && invoice.status === 'posted' && (
                       <button
                         type="button"
@@ -1332,6 +1334,8 @@ export default function SalesPage() {
           </div>
         </div>
       </section>
+
+      {detailRecord && <InvoiceDetails invoice={detailRecord} onClose={() => setDetailRecord(null)} />}
 
       {showForm && (
         <OperationModal

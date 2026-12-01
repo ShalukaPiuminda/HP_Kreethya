@@ -1,5 +1,6 @@
 'use client';
 
+import { PaymentDetails } from '@/components/sales-record-details';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BadgeDollarSign,
@@ -73,6 +74,7 @@ function blankAccountForm(): AccountForm {
 }
 
 export default function CustomerPaymentsPage() {
+  const [detailRecord, setDetailRecord] = useState<CustomerPayment | null>(null);
   const { hasPermission } = useAuth();
   const canRead = hasPermission('sales', 'can_read');
   const canCreate = hasPermission('sales', 'can_create');
@@ -369,8 +371,8 @@ export default function CustomerPaymentsPage() {
                 {loading ? <LoadingTableRow columns={6} label="Loading payments..." /> : visiblePayments.length === 0 ? (
                   <tr><td colSpan={6} className="px-5 py-14 text-center text-slate-400">No customer payments found.</td></tr>
                 ) : visiblePayments.map((payment) => (
-                  <tr key={payment.id} className="hover:bg-slate-50">
-                    <td className="px-5 py-4"><div className="font-mono text-xs font-bold text-indigo-700">{payment.Payment_no}</div><div className="mt-1 text-xs text-slate-500">{displayDate(payment.Payment_date)}</div></td>
+                  <tr key={payment.id} onClick={() => setDetailRecord(payment)} className="cursor-pointer hover:bg-slate-50">
+                    <td className="px-5 py-4"><button type="button" aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); setDetailRecord(payment); }} className="font-mono text-xs font-bold text-indigo-700 underline-offset-2 hover:underline">{payment.Payment_no}</button><div className="mt-1 text-xs text-slate-500">{displayDate(payment.Payment_date)}</div></td>
                     <td className="px-5 py-4"><div className="font-semibold">{payment.Customer_Name || payment.Customer_NIC}</div><div className="mt-1 text-xs text-slate-400">{payment.Customer_NIC}</div></td>
                     <td className="px-5 py-4"><div className="font-semibold">{payment.allocations.length} invoices</div><div className="mt-1 max-w-xs truncate text-xs text-slate-400">{payment.allocations.map((allocation) => allocation.sales_invoice_no).join(', ')}</div></td>
                     <td className="px-5 py-4 text-right">{formatCurrency(numeric(payment.cash_payment))}</td>
@@ -406,6 +408,8 @@ export default function CustomerPaymentsPage() {
           )}
         </div>
       </section>
+
+      {detailRecord && <PaymentDetails payment={detailRecord} onClose={() => setDetailRecord(null)} />}
 
       {modal && (
         <OperationModal
