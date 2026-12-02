@@ -9,6 +9,10 @@ export const FEATURE_INFO: Record<FeatureKey, { label: string; description: stri
     label: 'Print Designer',
     description: 'Let users with Print Designer edit permission customize and publish document layouts.',
   },
+  number_formats: {
+    label: 'Number Formats',
+    description: 'Let users with Number Formats permission define how HP agreement, HP invoice and sales invoice numbers are built.',
+  },
   sms: {
     label: 'SMS Notifications',
     description:

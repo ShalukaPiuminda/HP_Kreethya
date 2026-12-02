@@ -40,6 +40,18 @@ Route::middleware('auth:sanctum')->group(function () {
             ->middleware('role.permission:print-designer,can_delete');
     });
 
+    // Number Formats: user-defined agreement / invoice numbering (no format = standard numbering)
+    Route::prefix('v1/number-formats')->middleware('feature:number_formats')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\V1\DocumentNumberFormatController::class, 'index'])
+            ->middleware('role.permission:number-format,can_read');
+        Route::post('/{document}/preview', [App\Http\Controllers\Api\V1\DocumentNumberFormatController::class, 'preview'])
+            ->middleware('role.permission:number-format,can_read');
+        Route::put('/{document}', [App\Http\Controllers\Api\V1\DocumentNumberFormatController::class, 'update'])
+            ->middleware('role.permission:number-format,can_update');
+        Route::delete('/{document}', [App\Http\Controllers\Api\V1\DocumentNumberFormatController::class, 'destroy'])
+            ->middleware('role.permission:number-format,can_delete');
+    });
+
     // Push notification device tokens
     Route::post('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'store']);
     Route::delete('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'destroy']);

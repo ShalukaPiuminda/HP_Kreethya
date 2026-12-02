@@ -38,6 +38,7 @@ const moduleByFeature: Record<FeatureKey, string> = {
   installment_receipts: 'Installments',
   installment_corrections: 'Installments',
   print_designer: 'Print Designer',
+  number_formats: 'Number Formats',
   sms: 'SMS',
 };
 

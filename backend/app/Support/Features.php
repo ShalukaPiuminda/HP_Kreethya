@@ -31,6 +31,7 @@ class Features
     public const PURCHASE_RETURN = 'purchase_return';
     public const SALES_INVOICE_EDIT = 'sales_invoice_edit';
     public const HP_AGREEMENT_EDIT = 'hp_agreement_edit';
+    public const NUMBER_FORMATS = 'number_formats';
 
     /** Legacy combined switch for the four HP extra features above. */
     public const HP_EXTRAS = 'hp_extras';
@@ -51,6 +52,7 @@ class Features
         self::PURCHASE_RETURN => 'Purchase Returns',
         self::SALES_INVOICE_EDIT => 'Sales Invoice Editing',
         self::HP_AGREEMENT_EDIT => 'HP Agreement Editing',
+        self::NUMBER_FORMATS => 'Number Formats',
     ];
 
     public const DESCRIPTIONS = [
@@ -70,6 +72,7 @@ class Features
         self::PURCHASE_RETURN => 'Return received GRN items to the supplier, reducing stock and the supplier payable.',
         self::SALES_INVOICE_EDIT => 'Edit posted sales invoices: stock and books are reversed and re-posted under the same number (granted per role; closed days need Super Admin).',
         self::HP_AGREEMENT_EDIT => 'Edit hire purchase agreements before any collection: stock, schedule and books are reversed and re-posted (granted per role; closed days need Super Admin).',
+        self::NUMBER_FORMATS => 'Let users with Number Formats permission define how HP agreement, HP invoice and sales invoice numbers are built. OFF: the standard numbers are used.',
     ];
 
     /** Paid add-ons: shown locked to client users. All other features are hidden while off. */

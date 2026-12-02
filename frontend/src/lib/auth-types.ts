@@ -34,6 +34,7 @@ export type FeatureKey =
   | 'purchase_return'
   | 'sales_invoice_edit'
   | 'hp_agreement_edit'
+  | 'number_formats'
   | 'hp_extras';
 
 export type FeatureMap = Partial<Record<FeatureKey, boolean>> & {

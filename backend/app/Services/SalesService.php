@@ -32,7 +32,8 @@ class SalesService
         private readonly ChequeEntryService $chequeEntryService,
         private readonly WarrantyService $warrantyService,
         private readonly ItemPricingService $pricingService,
-        private readonly DocumentReversalService $reversalService
+        private readonly DocumentReversalService $reversalService,
+        private readonly DocumentNumberService $documentNumbers
     ) {}
 
     public function createAdvance(array $data, User $user): TAdvancCusPayment
@@ -119,7 +120,13 @@ class SalesService
     ): TInvoiceSum {
         $customer = $this->findCustomer($data['customer_code'], $user->BC, true);
         $items = $this->findItems($data['items'], $user->BC);
-        $invoiceNo = $existing?->Invoice_no ?? $this->nextNumber('INV', $user->BC, TInvoiceSum::class, 'Invoice_no');
+        $invoiceNo = $existing?->Invoice_no ?? $this->documentNumbers->next(
+            'sales_invoice',
+            $user->BC,
+            TInvoiceSum::class,
+            'Invoice_no',
+            fn () => $this->nextNumber('INV', $user->BC, TInvoiceSum::class, 'Invoice_no')
+        );
         $postingNo ??= $invoiceNo;
         $postingDate ??= $data['invoice_date'];
         $preparedLines = [];

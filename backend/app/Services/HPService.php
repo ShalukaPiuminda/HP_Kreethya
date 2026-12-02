@@ -40,7 +40,8 @@ class HPService
         private readonly ChequeEntryService $chequeEntryService,
         private readonly WarrantyService $warrantyService,
         private readonly ItemPricingService $pricingService,
-        private readonly DocumentReversalService $reversalService
+        private readonly DocumentReversalService $reversalService,
+        private readonly DocumentNumberService $documentNumbers
     ) {}
 
     public function calculate(array $data, string $branchCode): array
@@ -261,8 +262,8 @@ class HPService
             $user
         );
 
-        $invoiceNo = $existing?->invoice_no ?? $this->nextNumber('HP', $user->BC, THirePurchaseSum::class, 'invoice_no');
-        $agreementNo = $existing?->agreement_no ?? $this->nextNumber('AGR', $user->BC, THirePurchaseSum::class, 'agreement_no');
+        $invoiceNo = $existing?->invoice_no ?? $this->hpNumber('hp_invoice', 'HP', $user->BC, 'invoice_no');
+        $agreementNo = $existing?->agreement_no ?? $this->hpNumber('hp_agreement', 'AGR', $user->BC, 'agreement_no');
         $postingNo ??= $invoiceNo;
         $postingDate ??= $data['invoice_date'];
         $schema = $calc['schema'];
@@ -810,8 +811,8 @@ class HPService
                 throw ValidationException::withMessages(['installments' => 'Opening agreement must have an outstanding installment balance.']);
             }
 
-            $invoiceNo = $this->nextNumber('OHP', $user->BC, THirePurchaseSum::class, 'invoice_no');
-            $agreementNo = $this->nextNumber('AGR', $user->BC, THirePurchaseSum::class, 'agreement_no');
+            $invoiceNo = $this->hpNumber('hp_opening_invoice', 'OHP', $user->BC, 'invoice_no');
+            $agreementNo = $this->hpNumber('hp_agreement', 'AGR', $user->BC, 'agreement_no');
 
             $agreement = THirePurchaseSum::create([
                 'invoice_no' => $invoiceNo,
@@ -2172,8 +2173,8 @@ class HPService
             $contract = (float) $calc['gross_hp_amount'];
             $documentCharge = $calc['document_charge_in_capital'] ? (float) $calc['document_charge'] : 0.0;
 
-            $invoiceNo = $this->nextNumber('RHP', $user->BC, THirePurchaseSum::class, 'invoice_no');
-            $agreementNo = $this->nextNumber('AGR', $user->BC, THirePurchaseSum::class, 'agreement_no');
+            $invoiceNo = $this->hpNumber('hp_reschedule_invoice', 'RHP', $user->BC, 'invoice_no');
+            $agreementNo = $this->hpNumber('hp_agreement', 'AGR', $user->BC, 'agreement_no');
 
             $new = THirePurchaseSum::create([
                 'invoice_no' => $invoiceNo,
@@ -2778,6 +2779,18 @@ class HPService
                     : "Customer {$customer->Code} has an invalid NIC ({$customer->NIC}). A valid NIC is required for HP agreements: correct it on the Customers page first.",
             ]);
         }
+    }
+
+    /** Agreement / invoice number: the user's format when set up, otherwise the standard {PREFIX}-{BC}-{Ymd}-{NNNN}. */
+    private function hpNumber(string $document, string $prefix, string $branchCode, string $column): string
+    {
+        return $this->documentNumbers->next(
+            $document,
+            $branchCode,
+            THirePurchaseSum::class,
+            $column,
+            fn () => $this->nextNumber($prefix, $branchCode, THirePurchaseSum::class, $column)
+        );
     }
 
     public function nextNumber(

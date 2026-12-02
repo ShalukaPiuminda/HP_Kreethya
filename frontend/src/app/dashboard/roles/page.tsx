@@ -361,6 +361,13 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Open designer, save drafts and publish layouts (edit)', 'Remove saved layouts (edit and delete)'],
       },
       {
+        module: 'number-format',
+        feature: 'number_formats',
+        label: 'Number Formats',
+        description: 'Decide how agreement and invoice numbers are built.',
+        coverage: ['View formats and preview numbers (view)', 'Save or switch formats on/off (edit)', 'Go back to the standard number (delete)'],
+      },
+      {
         module: 'companies',
         label: 'Companies',
         description: 'Legal entity and branding details.',

@@ -66,6 +66,7 @@ import {
   SlidersHorizontal,
   Target,
   Printer,
+  Hash,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
@@ -220,6 +221,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Monthly Snapshot', href: '/dashboard/monthly-snapshot', icon: CalendarClock, module: 'monthly-snapshot' },
       { label: 'Reports', href: '/dashboard/reports', icon: ChartNoAxesCombined, module: 'reports' },
       { label: 'Print Designer', href: '/dashboard/developer/print-designer', icon: Printer, module: 'print-designer', feature: 'print_designer', action: 'can_update' },
+      { label: 'Number Formats', href: '/dashboard/number-formats', icon: Hash, module: 'number-format', feature: 'number_formats' },
       { label: 'Report Builder', href: '/dashboard/report-builder', icon: FileCode2, developerOnly: true },
       { label: 'SMS Notifications', href: '/dashboard/sms', icon: MessageSquareText, module: 'sms', feature: 'sms', exact: true },
       { label: 'SMS Setup', href: '/dashboard/sms/setup', icon: SlidersHorizontal, requiresSmsSetup: true },
