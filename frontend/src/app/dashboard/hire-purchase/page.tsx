@@ -110,7 +110,7 @@ import { PriceTypeToggle } from '@/components/price-type-toggle';
 import { IssueSeizureOrderModal } from '@/components/dashboard/hp-seizure-panel';
 import { HP_RESCHEDULE_MODULE, HP_SEIZURE_MODULE, hasSeizedStock, lineSeizureNos, type ReschedulePreview, seizedOption, seizurePrintPath } from '@/lib/hp-seizures';
 import { SeizedLineBadge } from '@/components/hp/seized-line-badge';
-import { batchPrice, discountRange, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
+import { batchPrice, discountRange, maximumUnitPrice, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
 
 type LineForm = {
   item_code: string;
@@ -1462,6 +1462,16 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                       ) : (
                         <input type="number" min="0" step="0.01" value={line.unit_price} placeholder={item ? standardPrice(item, line.price_type).toFixed(2) : '0.00'} onChange={(event) => updateLine(index, { unit_price: event.target.value })} className={`${fieldClass} text-right tabular-nums`} />
                       )}
+                      {allowAboveMax && item && (() => {
+                        const maxPrice = maximumUnitPrice(item, line.price_type, batch);
+                        if (maxPrice === null) return null;
+                        const above = price > maxPrice + 0.005;
+                        return (
+                          <span className={`mt-1 block text-right text-[11px] font-medium ${above ? 'text-amber-600' : 'text-slate-400'}`} title="Configured maximum price (selling above it is allowed)">
+                            {above ? 'Above max ' : 'Max '}{money(maxPrice)}
+                          </span>
+                        );
+                      })()}
                     </LineField>
                     <LineField label="Discount" className="col-span-2 xl:col-span-1">
                       <DiscountInput

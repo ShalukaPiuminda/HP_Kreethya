@@ -102,7 +102,7 @@ import {
 } from '@/components/invoice-form-ui';
 import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
 import { PriceTypeToggle } from '@/components/price-type-toggle';
-import { batchPrice, discountRange, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
+import { batchPrice, discountRange, maximumUnitPrice, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
 
 type BatchPricingMode = 'batch' | 'average' | 'last';
 
@@ -1538,6 +1538,16 @@ export default function SalesPage() {
                         </LineField>
                         <LineField label="Unit Price" required className="md:col-span-2 xl:col-span-1">
                           <input type="number" min="0" step="0.01" value={line.unit_price} onChange={(event) => updateLine(line.key, 'unit_price', event.target.value)} className={`${fieldClass} text-right tabular-nums`} placeholder="0.00" required />
+                          {allowAboveMax && item && (() => {
+                            const maxPrice = maximumUnitPrice(item, line.price_type, batch);
+                            if (maxPrice === null) return null;
+                            const above = line.unit_price !== '' && numeric(line.unit_price) > maxPrice + 0.005;
+                            return (
+                              <span className={`mt-1 block text-right text-[11px] font-medium ${above ? 'text-amber-600' : 'text-slate-400'}`} title="Configured maximum price (selling above it is allowed)">
+                                {above ? 'Above max ' : 'Max '}{formatCurrency(maxPrice)}
+                              </span>
+                            );
+                          })()}
                         </LineField>
                         <LineField label="Discount" className="col-span-2 xl:col-span-1">
                           <DiscountInput

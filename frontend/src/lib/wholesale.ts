@@ -87,6 +87,19 @@ export function minimumUnitPrice(item: StockItem, type: PriceType, batch?: Stock
   return null;
 }
 
+/**
+ * Configured maximum unit price for the line: the price tier's maximum for
+ * wholesale-priced items, else the item's sales-criteria maximum. Null when
+ * the item has no maximum.
+ */
+export function maximumUnitPrice(item: StockItem, type: PriceType, batch?: StockBatch): number | null {
+  if (item.wholesale_enabled) return tierRange(item, type, batch).maxPrice;
+  if (item.sales_criteria_enabled && item.max_sales_price !== null && item.max_sales_price !== undefined) {
+    return num(item.max_sales_price);
+  }
+  return null;
+}
+
 export interface DiscountRange {
   /** Lowest unit price allowed, or null when the item has none. */
   minPrice: number | null;
