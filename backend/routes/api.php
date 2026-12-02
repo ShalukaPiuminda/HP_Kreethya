@@ -519,6 +519,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/hp/{id}/down-payment', [App\Http\Controllers\Api\V1\HPController::class, 'collectDownPayment'])
         ->whereNumber('id')
         ->middleware('role.permission:hire-purchase,can_update');
+    // Reschedule: the remaining balance becomes a new linked agreement ('hp-reschedule' role permission).
+    Route::post('/v1/hp/{id}/reschedule/preview', [App\Http\Controllers\Api\V1\HPController::class, 'reschedulePreview'])
+        ->whereNumber('id')
+        ->middleware('role.permission:hp-reschedule,can_create');
+    Route::post('/v1/hp/{id}/reschedule', [App\Http\Controllers\Api\V1\HPController::class, 'reschedule'])
+        ->whereNumber('id')
+        ->middleware('role.permission:hp-reschedule,can_create');
     // Agreement edits: switched on per installation by the developer ('hp-edit' role permission).
     Route::middleware('feature:hp_agreement_edit')->group(function () {
         Route::get('/v1/hp/{id}/edit-check', [App\Http\Controllers\Api\V1\HPController::class, 'editCheck'])
@@ -530,6 +537,22 @@ Route::middleware('auth:sanctum')->group(function () {
     });
     Route::get('/v1/hp/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'show'])
         ->middleware('role.permission:hire-purchase');
+
+    // ─── HP Seizures (seizing orders, collected goods) ────────
+    Route::get('/v1/hp-seizures', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'index'])
+        ->middleware('role.permission:hp-seizure');
+    Route::post('/v1/hp-seizures', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'store'])
+        ->middleware('role.permission:hp-seizure,can_create');
+    Route::get('/v1/hp-seizures/{seizureNo}', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'show'])
+        ->middleware('role.permission:hp-seizure');
+    Route::get('/v1/hp-seizures/{seizureNo}/print', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'printData'])
+        ->middleware('role.permission:hp-seizure');
+    Route::post('/v1/hp-seizures/{seizureNo}/printed', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'markPrinted'])
+        ->middleware('role.permission:hp-seizure');
+    Route::post('/v1/hp-seizures/{seizureNo}/collect', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'collect'])
+        ->middleware('role.permission:hp-seizure,can_update');
+    Route::post('/v1/hp-seizures/{seizureNo}/cancel', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'cancel'])
+        ->middleware('role.permission:hp-seizure,can_update');
 
     // ─── Reminder Letters (arrears) ───────────────────────────
     Route::get('/v1/reminder-letters', [App\Http\Controllers\Api\V1\ReminderLetterController::class, 'index'])

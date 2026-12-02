@@ -76,6 +76,8 @@ import { SearchSelect } from '@/components/search-select';
 import { ScanInput } from '@/components/scan-input';
 import { StockQtyInput } from '@/components/stock-qty-input';
 import { WarrantyLineBadge } from '@/components/warranty-line-badge';
+import { SeizedLineBadge } from '@/components/hp/seized-line-badge';
+import { hasSeizedStock, lineSeizureNos, seizedOption } from '@/lib/hp-seizures';
 import { findItemByScan } from '@/lib/barcode';
 import { NO_NIC_CONFIRM, nicConfirmMessage, nicError, normalizeNic } from '@/lib/nic';
 import {
@@ -657,6 +659,7 @@ export default function SalesPage() {
           description: qty > 0 ? `${qty} in stock${form.store_id ? '' : ' (all stores)'}` : 'Out of stock',
           keywords: stock.barcode,
           disabled: qty <= 0,
+          ...(form.store_id && hasSeizedStock(stock, Number(form.store_id)) ? { highlight: true, tag: 'Seized stock' } : {}),
         };
       }),
     [inventory, form.store_id]
@@ -1518,7 +1521,7 @@ export default function SalesPage() {
                         <LineField label="Batch" required={Boolean(item?.is_batch)} className="col-span-2 xl:col-span-1">
                           {item?.is_batch ? (
                             <IconSlot icon={Layers}>
-                              <SearchSelect value={line.batch_no} onChange={(value) => updateLine(line.key, 'batch_no', value)} options={batches.map((candidate) => ({ value: candidate.batch_no, label: candidate.batch_no, description: `${candidate.qty_in_hand} in hand` }))} placeholder="Select batch" searchPlaceholder="Search batches..." className={iconInputClass} required />
+                              <SearchSelect value={line.batch_no} onChange={(value) => updateLine(line.key, 'batch_no', value)} options={batches.map((candidate) => ({ value: candidate.batch_no, label: candidate.batch_no, description: `${candidate.qty_in_hand} in hand`, ...seizedOption(candidate.seizure_no) }))} placeholder="Select batch" searchPlaceholder="Search batches..." className={iconInputClass} required />
                             </IconSlot>
                           ) : (
                             <div className="flex h-11 items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-400">
@@ -1585,6 +1588,7 @@ export default function SalesPage() {
                             </Badge>
                           )}
                           {item.is_serialized && <Badge icon={Barcode} tone="indigo">Serialized item</Badge>}
+                          <SeizedLineBadge seizureNos={lineSeizureNos(item, line.batch_no, selectedSerials)} />
                           <WarrantyLineBadge item={item} saleDate={form.invoice_date} />
                         </div>
                       )}
@@ -1610,7 +1614,7 @@ export default function SalesPage() {
                                 }
                                 options={availableSerials
                                   .filter((serial) => serial.serial_no === selectedSerial || !selectedSerials.includes(serial.serial_no))
-                                  .map((serial) => ({ value: serial.serial_no, label: serial.serial_no }))}
+                                  .map((serial) => ({ value: serial.serial_no, label: serial.serial_no, ...seizedOption(serial.seizure_no) }))}
                                 placeholder={`Serial #${serialIndex + 1}`}
                                 searchPlaceholder="Search serial numbers..."
                                 className={fieldClass}

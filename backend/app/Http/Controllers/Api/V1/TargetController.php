@@ -151,7 +151,7 @@ class TargetController extends BaseController
         DB::table('t_instalments as i')
             ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
             ->where('i.BC', $bc)
-            ->whereNotIn('h.status', ['returned'])
+            ->whereNotIn('h.status', ['returned', 'seized', 'rescheduled'])
             ->whereDateIndexed('i.instalment_date', '>=', sprintf('%04d-01-01', $year))
             ->whereDateIndexed('i.instalment_date', '<=', sprintf('%04d-12-31', $year))
             ->get(['i.instalment_date', 'i.instalment_amount'])

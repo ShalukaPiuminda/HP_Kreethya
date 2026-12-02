@@ -262,6 +262,10 @@ class ReminderLetterService
                         'BC' => $branchCode,
                         'UID' => $user->username,
                     ]);
+                    if ($stage === self::STAGE_SEIZURE) {
+                        // The printed seizing order now waits on the Seized Items page for collection.
+                        app(HpSeizureService::class)->issueOrderFromReminderLetter($invoiceNo, (float) $row['arrears_amount'], $user);
+                    }
                     $advanced++;
                 }
             }

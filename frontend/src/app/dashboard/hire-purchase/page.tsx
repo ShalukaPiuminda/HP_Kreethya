@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -27,6 +28,7 @@ import {
   Printer,
   RotateCcw,
   ScrollText,
+  ShieldAlert,
   ShieldCheck,
   ShoppingCart,
   Tag,
@@ -105,6 +107,9 @@ import {
 } from '@/components/invoice-form-ui';
 import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
 import { PriceTypeToggle } from '@/components/price-type-toggle';
+import { IssueSeizureOrderModal } from '@/components/dashboard/hp-seizure-panel';
+import { HP_RESCHEDULE_MODULE, HP_SEIZURE_MODULE, hasSeizedStock, lineSeizureNos, type ReschedulePreview, seizedOption, seizurePrintPath } from '@/lib/hp-seizures';
+import { SeizedLineBadge } from '@/components/hp/seized-line-badge';
 import { batchPrice, discountRange, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
 
 type LineForm = {
@@ -440,6 +445,7 @@ export default function HirePurchasePage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [action, setAction] = useState<AgreementAction | null>(null);
+  const router = useRouter();
   const [editing, setEditing] = useState<AgreementEdit | null>(null);
   const [editLoading, setEditLoading] = useState(false);
 
@@ -583,6 +589,8 @@ export default function HirePurchasePage() {
             <option value="completed">Completed</option>
             <option value="converted">Converted</option>
             <option value="returned">Returned</option>
+            <option value="seized">Seized</option>
+            <option value="rescheduled">Rescheduled</option>
           </select>
         </div>
         <div className="content-scrollbar overflow-x-auto">
@@ -676,10 +684,43 @@ export default function HirePurchasePage() {
           agreement={selected}
           canUpdate={hasPermission('hire-purchase', 'can_update')}
           canEdit={featureEnabled('hp_agreement_edit') && hasPermission(HP_EDIT_MODULE, 'can_update')}
+          canReschedule={hasPermission(HP_RESCHEDULE_MODULE, 'can_create')}
+          canSeize={hasPermission(HP_SEIZURE_MODULE, 'can_create')}
           editLoading={editLoading}
           onEdit={() => openEdit(selected)}
           onClose={() => setSelected(null)}
           onAction={setAction}
+          onOpenAgreement={(id) => void openAgreement(id)}
+        />
+      )}
+
+      {selected && action === 'reschedule' && options && (
+        <RescheduleModal
+          agreement={selected}
+          options={options}
+          onClose={() => setAction(null)}
+          onSaved={(agreement, message) => {
+            setAction(null);
+            setSelected(agreement);
+            setNotice({ type: 'success', text: message || `Balance rescheduled to ${agreement.agreement_no}.` });
+            load();
+          }}
+        />
+      )}
+
+      {selected && action === 'seize' && (
+        <IssueSeizureOrderModal
+          target={{
+            id: selected.id,
+            agreement_no: selected.agreement_no,
+            customer_name: selected.customer_name,
+            outstanding: Number(selected.outstanding_amount || 0) + Number(selected.down_payment_outstanding || 0),
+          }}
+          onClose={() => setAction(null)}
+          onIssued={(seizure) => {
+            setAction(null);
+            router.push(seizurePrintPath(seizure.seizure_no));
+          }}
         />
       )}
 
@@ -1392,13 +1433,13 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                     </span>
                     <LineField label="Item" required className="col-span-2 md:col-span-4 xl:col-span-1">
                       <IconSlot icon={Package}>
-                        <SearchSelect value={line.item_code} onChange={(value) => updateLine(index, { item_code: value, batch_no: '', price_type: 'retail', unit_price: '', serial_numbers: '' })} options={options.items.filter((candidate) => candidate.stores.some((stock) => stock.store_id === selectedStore && stock.qty_in_hand > 0)).map((candidate) => ({ value: candidate.item_code, label: `${candidate.item_code} · ${candidate.item_description}`, description: `${candidate.stores.find((stock) => stock.store_id === selectedStore)?.qty_in_hand ?? 0} in stock`, keywords: candidate.barcode }))} placeholder={form.store_id ? 'Select item' : 'Select a store first'} searchPlaceholder="Search by code, description or barcode..." className={iconInputClass} required />
+                        <SearchSelect value={line.item_code} onChange={(value) => updateLine(index, { item_code: value, batch_no: '', price_type: 'retail', unit_price: '', serial_numbers: '' })} options={options.items.filter((candidate) => candidate.stores.some((stock) => stock.store_id === selectedStore && stock.qty_in_hand > 0)).map((candidate) => ({ value: candidate.item_code, label: `${candidate.item_code} · ${candidate.item_description}`, description: `${candidate.stores.find((stock) => stock.store_id === selectedStore)?.qty_in_hand ?? 0} in stock`, keywords: candidate.barcode, ...(hasSeizedStock(candidate, selectedStore) ? { highlight: true, tag: 'Seized stock' } : {}) }))} placeholder={form.store_id ? 'Select item' : 'Select a store first'} searchPlaceholder="Search by code, description or barcode..." className={iconInputClass} required />
                       </IconSlot>
                     </LineField>
                     <LineField label="Batch" required={Boolean(item?.is_batch)} className="col-span-2 xl:col-span-1">
                       {item?.is_batch ? (
                         <IconSlot icon={Layers}>
-                          <SearchSelect value={line.batch_no} onChange={(value) => updateLine(index, { batch_no: value, serial_numbers: '' })} options={batches.map((candidate) => ({ value: candidate.batch_no, label: candidate.batch_no, description: `${money(candidate.sales_price)} · ${candidate.qty_in_hand} left` }))} placeholder="Select batch" searchPlaceholder="Search batches..." className={iconInputClass} required />
+                          <SearchSelect value={line.batch_no} onChange={(value) => updateLine(index, { batch_no: value, serial_numbers: '' })} options={batches.map((candidate) => ({ value: candidate.batch_no, label: candidate.batch_no, description: `${money(candidate.sales_price)} · ${candidate.qty_in_hand} left`, ...seizedOption(candidate.seizure_no) }))} placeholder="Select batch" searchPlaceholder="Search batches..." className={iconInputClass} required />
                         </IconSlot>
                       ) : (
                         <div className="flex h-11 items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-400">
@@ -1469,6 +1510,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                         </Badge>
                       )}
                       {item.is_serialized && <Badge icon={Barcode} tone="indigo">Serialized item</Badge>}
+                      <SeizedLineBadge seizureNos={lineSeizureNos(item, line.batch_no, selectedSerials)} />
                       <WarrantyLineBadge item={item} saleDate={form.invoice_date} />
                     </div>
                   )}
@@ -1492,7 +1534,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                             }
                             options={availableSerials
                               .filter((serial) => serial.serial_no === selectedSerial || !selectedSerials.includes(serial.serial_no))
-                              .map((serial) => ({ value: serial.serial_no, label: serial.serial_no }))}
+                              .map((serial) => ({ value: serial.serial_no, label: serial.serial_no, ...seizedOption(serial.seizure_no) }))}
                             placeholder={`Serial #${serialIndex + 1}`}
                             searchPlaceholder="Search serial numbers..."
                             className={fieldClass}
@@ -1857,15 +1899,42 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
   );
 }
 
-type AgreementAction = 'convert' | 'return' | 'downpayment';
+type AgreementAction = 'convert' | 'return' | 'downpayment' | 'reschedule' | 'seize';
 
-function AgreementDetail({ agreement, canUpdate, canEdit, editLoading, onEdit, onClose, onAction }: { agreement: HpAgreement; canUpdate: boolean; canEdit: boolean; editLoading: boolean; onEdit: () => void; onClose: () => void; onAction: (action: AgreementAction) => void }) {
+function AgreementDetail({ agreement, canUpdate, canEdit, canReschedule, canSeize, editLoading, onEdit, onClose, onAction, onOpenAgreement }: { agreement: HpAgreement; canUpdate: boolean; canEdit: boolean; canReschedule: boolean; canSeize: boolean; editLoading: boolean; onEdit: () => void; onClose: () => void; onAction: (action: AgreementAction) => void; onOpenAgreement: (id: number) => void }) {
   const downPaymentDue = Number(agreement.down_payment_outstanding || 0);
   const downPaymentAgreed = Number(agreement.down_payment || 0);
+  const openSeizure = agreement.seizures?.find((seizure) => seizure.status === 'ordered');
+  const isActive = agreement.status === 'active';
   return (
     <OperationModal title={agreement.agreement_no} description={`${agreement.customer_name} · ${agreement.customer_nic}`} onClose={onClose} width="max-w-6xl">
       <div className="space-y-6 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3"><StatusPill status={agreement.status} />{agreement.is_opening && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">Opening HP</span>}<div className="flex flex-wrap gap-2"><Link href={`/dashboard/hire-purchase/${agreement.id}/print/agreement`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Agreement</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/downpayment`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Down payment</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/invoice`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Invoice</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/delivery-order`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Truck className="h-4 w-4" /> Delivery Order</Link>{canEdit && agreement.status === 'active' && !agreement.is_opening && <button onClick={onEdit} disabled={editLoading} className="inline-flex items-center gap-2 rounded-xl border border-amber-200 px-4 py-2 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"><PencilLine className={`h-4 w-4 ${editLoading ? 'animate-pulse' : ''}`} /> Edit agreement</button>}{canUpdate && agreement.status === 'active' && <><button onClick={() => onAction('convert')} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><ArrowRightLeft className="h-4 w-4" /> Pay at once</button><button onClick={() => onAction('return')} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700"><RotateCcw className="h-4 w-4" /> Return agreement</button></>}</div></div>
+        {isActive && !openSeizure && (canReschedule || canSeize) && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {canReschedule && (
+              <button onClick={() => onAction('reschedule')} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50"><CalendarClock className="h-4 w-4" /> Reschedule balance</button>
+            )}
+            {canSeize && (
+              <button onClick={() => onAction('seize')} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50"><ShieldAlert className="h-4 w-4" /> Issue seizing order</button>
+            )}
+          </div>
+        )}
+        {openSeizure && (
+          <OperationNotice type="warning">
+            Seizing order <Link href={seizurePrintPath(openSeizure.seizure_no)} className="font-semibold underline">{openSeizure.seizure_no}</Link> was issued on {shortDate(openSeizure.order_date)}. Collect the goods or cancel the order on the <Link href="/dashboard/hp-seizures" className="font-semibold underline">Seized Items</Link> page.
+          </OperationNotice>
+        )}
+        {(agreement.rescheduled_from || agreement.rescheduled_to) && (
+          <div className="flex flex-wrap gap-x-6 gap-y-1 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3 text-sm text-slate-700">
+            {agreement.rescheduled_from && (
+              <span>Rescheduled from <button onClick={() => onOpenAgreement(agreement.rescheduled_from!.id)} className="font-semibold text-indigo-700 underline">{agreement.rescheduled_from.agreement_no}</button></span>
+            )}
+            {agreement.rescheduled_to && (
+              <span>Balance moved to <button onClick={() => onOpenAgreement(agreement.rescheduled_to!.id)} className="font-semibold text-indigo-700 underline">{agreement.rescheduled_to.agreement_no}</button></span>
+            )}
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><OperationMetric label="Contract" value={money(agreement.contract_amount)} /><OperationMetric label="Advance used" value={money(agreement.advance_applied)} tone="emerald" /><OperationMetric label="Down-payment due" value={money(agreement.down_payment_outstanding)} tone={Number(agreement.down_payment_outstanding) ? 'rose' : 'slate'} /><OperationMetric label="Installment outstanding" value={money(agreement.outstanding_amount)} tone="amber" /><OperationMetric label="Monthly target" value={money(agreement.instalment)} tone="indigo" /></div>
         {downPaymentDue > 0 && (
           <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50/70 px-5 py-4">
@@ -2021,6 +2090,109 @@ function AgreementActionModal({ agreement, action, options, onClose, onSaved }: 
         {['card', 'bank_transfer'].includes(method) && <OperationField label="Bank account" required><SearchSelect value={bankId} onChange={setBankId} options={options.bank_accounts.map((bank) => ({ value: String(bank.id), label: bank.bank_name, description: bank.account_no }))} placeholder="Select account" searchPlaceholder="Search bank accounts..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>}
         {action === 'convert' && method === 'cheque' && <ChequeEntryFields banks={options.cheque_banks} value={cheque} onChange={setCheque} />}
         <OperationActions saving={saving} submitLabel={action === 'convert' ? 'Pay at once' : 'Post return'} onCancel={onClose} disabled={action === 'return' && !reason} />
+      </form>
+    </OperationModal>
+  );
+}
+
+/**
+ * Reschedule: the customer's remaining balance is financed again under the chosen scheme on a
+ * new linked agreement (smaller installments); this agreement closes as "rescheduled".
+ */
+function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: HpAgreement; options: HpOptions; onClose: () => void; onSaved: (agreement: HpAgreement, message?: string) => void }) {
+  const [date, setDate] = useState(today());
+  const [schemaType, setSchemaType] = useState(agreement.schema_type);
+  const [dueDay, setDueDay] = useState(String(agreement.instalment_due_date || dueDayFromDate(today())));
+  const [reason, setReason] = useState('');
+  const selectedSchema = options.schemas.find((schema) => schema.SchemaType === schemaType);
+  const isCustom = Boolean(selectedSchema?.is_custom);
+  const [terms, setTerms] = useState<HpSchemeTerms | null>(selectedSchema ? schemeTermsFrom(selectedSchema) : null);
+  const termsError = isCustom && terms ? schemeTermsError(terms) : null;
+  const [preview, setPreview] = useState<ReschedulePreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const schemePayload = isCustom && terms && !termsError ? schemeTermsPayload(terms) : null;
+  const schemeKey = JSON.stringify(schemePayload);
+
+  useEffect(() => {
+    if (!schemaType || termsError) return;
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await api.post<ReschedulePreview>(`/v1/hp/${agreement.id}/reschedule/preview`, {
+          schema_type: schemaType,
+          scheme: JSON.parse(schemeKey),
+        });
+        setPreview(response.data || null);
+        setPreviewError(null);
+      } catch (loadError) {
+        setPreview(null);
+        setPreviewError(getApiErrorMessage(loadError));
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [agreement.id, schemaType, schemeKey, termsError]);
+
+  function chooseScheme(value: string) {
+    setSchemaType(value);
+    const schema = options.schemas.find((item) => item.SchemaType === value);
+    setTerms(schema ? schemeTermsFrom(schema) : null);
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await api.post<HpAgreement>(`/v1/hp/${agreement.id}/reschedule`, {
+        invoice_date: date,
+        schema_type: schemaType,
+        scheme: schemePayload,
+        instalment_due_date: Number(dueDay),
+        reason,
+      });
+      if (response.data) onSaved(response.data, response.message);
+    } catch (submitError) {
+      setError(getApiErrorMessage(submitError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const calc = preview?.calculation;
+  const oldInstallment = Number(agreement.instalment || 0);
+
+  return (
+    <OperationModal title="Reschedule balance" description={`${agreement.agreement_no} · ${agreement.customer_name}`} onClose={onClose} width="max-w-2xl">
+      <form onSubmit={submit} className="space-y-4 p-6">
+        {error && <OperationNotice type="error">{error}</OperationNotice>}
+        <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+          The remaining balance becomes a <span className="font-semibold text-slate-900">new agreement</span> with new installments. This agreement is closed as rescheduled and its unpaid installments are cancelled. The goods stay with the customer.
+        </p>
+        {preview && preview.unpaid_penalty > 0 && (
+          <OperationNotice type="warning">Late charges of {money(preview.unpaid_penalty)} are not carried to the new agreement. Collect or waive them first if needed.</OperationNotice>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <OperationField label="Remaining balance"><input disabled value={money(preview?.balance ?? Number(agreement.outstanding_amount || 0) + Number(agreement.down_payment_outstanding || 0))} className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5" /></OperationField>
+          <OperationField label="Reschedule date" required><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
+          <OperationField label="New scheme" required><SearchSelect value={schemaType} onChange={chooseScheme} options={schemeOptions(options.schemas)} placeholder="Select scheme" searchPlaceholder="Search schemes..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
+          <OperationField label="Installment due day" required help="Day of the month (1-31)."><input type="number" min="1" max="31" value={dueDay} onChange={(event) => setDueDay(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
+        </div>
+        {isCustom && terms && <CustomSchemeTerms terms={terms} onChange={setTerms} error={termsError} />}
+        {previewError && <OperationNotice type="error">{previewError}</OperationNotice>}
+        {calc && (
+          <div className="space-y-1.5 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3 text-sm">
+            <div className="flex justify-between gap-3"><span className="text-slate-600">Balance financed</span><span className="tabular-nums">{money(calc.principal)}</span></div>
+            <div className="flex justify-between gap-3"><span className="text-slate-600">Interest</span><span className="tabular-nums">{money(calc.interest_amount)}</span></div>
+            {calc.document_charge_in_capital && calc.document_charge > 0 && <div className="flex justify-between gap-3"><span className="text-slate-600">Document charge</span><span className="tabular-nums">{money(calc.document_charge)}</span></div>}
+            {calc.rounding_adjustment > 0 && <div className="flex justify-between gap-3"><span className="text-slate-600">Round-up</span><span className="tabular-nums">{money(calc.rounding_adjustment)}</span></div>}
+            <div className="flex justify-between gap-3 border-t border-indigo-100 pt-1.5 font-semibold"><span>New HP value</span><span className="tabular-nums">{money(calc.gross_hp_amount)}</span></div>
+            <div className="flex justify-between gap-3 text-base font-bold text-indigo-900"><span>{calc.no_of_installments} installments of</span><span className="tabular-nums">{money(calc.installment_monthly)}</span></div>
+            {oldInstallment > 0 && <div className="text-xs text-slate-500">Current installment: {money(oldInstallment)}</div>}
+          </div>
+        )}
+        <OperationField label="Reason" required><textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={2} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
+        <OperationActions saving={saving} submitLabel="Reschedule" onCancel={onClose} disabled={!calc || Boolean(termsError) || reason.trim().length < 3 || !dueDay} />
       </form>
     </OperationModal>
   );

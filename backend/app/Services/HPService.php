@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\BankDetail;
 use App\Models\ChequeStatusHistory;
 use App\Models\Customer;
+use App\Models\HpSeizure;
 use App\Models\HpStatusHistory;
 use App\Models\Item;
 use App\Models\ItemBatch;
@@ -655,6 +656,10 @@ class HPService
         $blockers = [];
         if ($agreement->is_opening) {
             $blockers[] = 'Opening (migrated) agreements cannot be edited.';
+        }
+        if ($agreement->rescheduled_from_invoice_no) {
+            // The goods never left stock on this agreement, so an edit (stock reversal + re-dispatch) would be wrong.
+            $blockers[] = "Rescheduled agreements cannot be edited (created from {$agreement->rescheduled_from_invoice_no}).";
         }
         if ($agreement->status !== 'active') {
             $blockers[] = "The agreement is {$agreement->status}; only active agreements can be edited.";
@@ -2091,6 +2096,8 @@ class HPService
             'completed_agreements' => $countFor('completed'),
             'converted_agreements' => $countFor('converted'),
             'returned_agreements' => $countFor('returned'),
+            'seized_agreements' => $countFor('seized'),
+            'rescheduled_agreements' => $countFor('rescheduled'),
             'total_outstanding' => round((float) ($byStatus->get('active')->outstanding ?? 0), 2),
             'total_collected' => round((float) $byStatus->sum('paid'), 2),
             'overdue_installments' => (clone $installments)
@@ -2125,6 +2132,239 @@ class HPService
         ];
     }
 
+    /**
+     * What a reschedule would look like: the customer's remaining balance financed again
+     * under the chosen scheme. Nothing is saved.
+     */
+    public function previewReschedule(int $agreementId, array $data, User $user): array
+    {
+        $agreement = $this->findAgreement($agreementId, $user);
+        $this->assertReschedulable($agreement, $user);
+        $balance = $this->rescheduleBalance($agreement);
+        $calc = $this->rescheduleCalculation($balance, $data, $user);
+        unset($calc['schema']);
+
+        return [
+            'balance' => $balance,
+            'installment_outstanding' => round((float) $agreement->outstanding_amount, 2),
+            'down_payment_outstanding' => round((float) $agreement->down_payment_outstanding, 2),
+            'unpaid_penalty' => $this->unpaidPenalty($agreement),
+            'calculation' => $calc,
+        ];
+    }
+
+    /**
+     * Reschedule an agreement the customer cannot keep paying: the old agreement is closed as
+     * "rescheduled" (its unpaid installments cancelled) and a new linked agreement finances the
+     * remaining balance under the chosen scheme. The goods stay with the customer, so no stock moves.
+     */
+    public function rescheduleAgreement(int $agreementId, array $data, User $user): THirePurchaseSum
+    {
+        return DB::transaction(function () use ($agreementId, $data, $user) {
+            $old = $this->findAgreement($agreementId, $user, true);
+            $old->load('details');
+            $this->assertReschedulable($old, $user);
+            DayEnd::assertOpenOrOverride($data['invoice_date'], $user, false);
+
+            $balance = $this->rescheduleBalance($old);
+            $calc = $this->rescheduleCalculation($balance, $data, $user);
+            $schema = $calc['schema'];
+            $contract = (float) $calc['gross_hp_amount'];
+            $documentCharge = $calc['document_charge_in_capital'] ? (float) $calc['document_charge'] : 0.0;
+
+            $invoiceNo = $this->nextNumber('RHP', $user->BC, THirePurchaseSum::class, 'invoice_no');
+            $agreementNo = $this->nextNumber('AGR', $user->BC, THirePurchaseSum::class, 'agreement_no');
+
+            $new = THirePurchaseSum::create([
+                'invoice_no' => $invoiceNo,
+                'reference_no' => $old->agreement_no,
+                'agreement_no' => $agreementNo,
+                'invoice_date' => $data['invoice_date'],
+                'customer_code' => $old->customer_code,
+                'customer_name' => $old->customer_name,
+                'customer_nic' => $old->customer_nic,
+                'customer_phone' => $old->customer_phone,
+                'customer_address' => $old->customer_address,
+                'guarantor_1_code' => array_key_exists('guarantor_1_code', $data) ? $data['guarantor_1_code'] : $old->guarantor_1_code,
+                'guarantor_2_code' => array_key_exists('guarantor_2_code', $data) ? $data['guarantor_2_code'] : $old->guarantor_2_code,
+                'schema_type' => $schema->SchemaType,
+                'store_id' => $old->store_id,
+                'document_charge_type' => $calc['document_charge_type'] ?? 'percentage',
+                'document_charge_rate' => $calc['document_charge_rate'] ?? 0,
+                'document_charge' => $documentCharge,
+                'down_payment_rate' => 0,
+                'down_payment' => 0,
+                'advance_applied' => 0,
+                'down_payment_outstanding' => 0,
+                'transport' => 0,
+                'instalment_rate' => $schema->InstallmentRate,
+                'instalment_amount' => round($calc['interest_amount'] + $calc['rounding_adjustment'], 2),
+                'no_of_instalment' => $calc['no_of_installments'],
+                'instalment_due_date' => $data['instalment_due_date'] ?? (int) Carbon::parse($data['invoice_date'])->day,
+                'instalment' => $calc['installment_monthly'],
+                'due_amount' => $contract,
+                'gross_amount' => $balance,
+                'discount' => 0,
+                'discount_type' => 'amount',
+                'discount_value' => 0,
+                'net_amount' => $balance,
+                'contract_amount' => $contract,
+                'paid_amount' => 0,
+                'outstanding_amount' => $contract,
+                'returned_amount' => 0,
+                'is_cash_converted' => false,
+                'is_opening' => false,
+                'document_charge_in_capital' => true,
+                'first_installment_collected' => 0,
+                'penalty_rate' => $calc['penalty_rate'],
+                'grace_period_days' => $calc['grace_period_days'],
+                'rescheduled_from_invoice_no' => $old->invoice_no,
+                'status' => 'active',
+                'BC' => $user->BC,
+                'UID' => $user->username,
+            ]);
+
+            // Same goods, valued at their share of the balance being financed again.
+            $lines = $old->details->filter(fn (THirePurchaseDetail $detail) => (int) $detail->qty - (int) $detail->returned_qty > 0)->values();
+            $oldTotal = (float) $lines->sum('net_value');
+            $allocated = 0.0;
+            foreach ($lines as $index => $detail) {
+                $qty = (int) $detail->qty - (int) $detail->returned_qty;
+                $value = $index === $lines->count() - 1
+                    ? round($balance - $allocated, 2)
+                    : round($oldTotal > 0 ? $balance * (float) $detail->net_value / $oldTotal : $balance / $lines->count(), 2);
+                $allocated = round($allocated + $value, 2);
+
+                THirePurchaseDetail::create([
+                    'invoice_no' => $invoiceNo,
+                    'invoice_date' => $data['invoice_date'],
+                    'item_code' => $detail->item_code,
+                    'Item_s_code' => null,
+                    'item_description' => $detail->item_description,
+                    'batch_no' => $detail->batch_no,
+                    'store_id' => $detail->store_id,
+                    'serial_numbers' => $detail->serial_numbers ?? [],
+                    'qty' => $qty,
+                    'returned_qty' => 0,
+                    'unit_price' => round($value / max(1, $qty), 2),
+                    'discount_precentage' => 0,
+                    'discount' => 0,
+                    'discount_type' => 'amount',
+                    'discount_value' => 0,
+                    'net_value' => $value,
+                    'is_cash_converted' => false,
+                    'BC' => $user->BC,
+                    'UID' => $user->username,
+                ]);
+            }
+
+            $this->createSchedule($new, $calc, $user);
+
+            // Old receivable moves onto the new agreement; the added interest and document charge are new income.
+            $this->accountingService->postJournal('HP_RESCHEDULE', $invoiceNo, $data['invoice_date'], [
+                ['account' => AccountingService::HP_RECEIVABLE, 'debit' => $contract],
+                ['account' => AccountingService::HP_RECEIVABLE, 'credit' => $balance, 'reference' => $old->invoice_no],
+                ['account' => AccountingService::HP_INTEREST_INCOME, 'credit' => round($calc['interest_amount'] + $calc['rounding_adjustment'], 2)],
+                ['account' => AccountingService::DOCUMENT_CHARGE_INCOME, 'credit' => $documentCharge],
+            ], $user);
+            $this->recordCustomerLedger($old->invoice_no.'-RS', $old->customer_code, 0, $balance, 'HP_RESCHEDULE', $data['invoice_date'], $user);
+            $this->recordCustomerLedger($invoiceNo, $old->customer_code, $contract, 0, 'HP_AGREEMENT', $data['invoice_date'], $user);
+
+            TInstalment::query()
+                ->where('invoice_no', $old->invoice_no)
+                ->whereIn('status', ['pending', 'partial'])
+                ->update(['balance_amount' => 0, 'status' => 'cancelled', 'UID' => $user->username]);
+            $old->update([
+                'status' => 'rescheduled',
+                'outstanding_amount' => 0,
+                'down_payment_outstanding' => 0,
+                'rescheduled_to_invoice_no' => $invoiceNo,
+                'completed_at' => now(),
+                'UID' => $user->username,
+            ]);
+
+            $terms = "{$calc['no_of_installments']} installments of ".number_format((float) $calc['installment_monthly'], 2);
+            $this->recordHistory(
+                $old,
+                'agreement_rescheduled',
+                'active',
+                'rescheduled',
+                "Balance ".number_format($balance, 2)." rescheduled to {$agreementNo} ({$terms}). Reason: {$data['reason']}",
+                $data['invoice_date'],
+                $user
+            );
+            $this->recordHistory(
+                $new,
+                'created_from_reschedule',
+                null,
+                'active',
+                "Created from {$old->agreement_no}: balance ".number_format($balance, 2).", {$terms}.",
+                $data['invoice_date'],
+                $user
+            );
+
+            return $this->loadAgreement($new->id, $user->BC);
+        });
+    }
+
+    private function assertReschedulable(THirePurchaseSum $agreement, User $user): void
+    {
+        if ($agreement->status !== 'active') {
+            throw ValidationException::withMessages(['agreement' => "The agreement is {$agreement->status}; only active agreements can be rescheduled."]);
+        }
+        if ($this->rescheduleBalance($agreement) <= 0) {
+            throw ValidationException::withMessages(['agreement' => 'The agreement has no remaining balance to reschedule.']);
+        }
+        $openSeizure = HpSeizure::query()
+            ->where('BC', $user->BC)
+            ->where('invoice_no', $agreement->invoice_no)
+            ->where('status', HpSeizure::STATUS_ORDERED)
+            ->value('seizure_no');
+        if ($openSeizure) {
+            throw ValidationException::withMessages(['agreement' => "Seizing order {$openSeizure} is open on this agreement. Cancel it before rescheduling."]);
+        }
+    }
+
+    /** Everything the customer still owes on the agreement: unpaid installments plus any unpaid down payment. */
+    private function rescheduleBalance(THirePurchaseSum $agreement): float
+    {
+        return round((float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding, 2);
+    }
+
+    private function rescheduleCalculation(float $balance, array $data, User $user): array
+    {
+        return $this->calculate([
+            'schema_type' => $data['schema_type'],
+            'net_amount' => $balance,
+            'down_payment' => 0,
+            'transport' => 0,
+            'scheme' => $data['scheme'] ?? null,
+        ], $user->BC);
+    }
+
+    /** Late charges on the agreement's overdue installments (not carried into a reschedule). */
+    private function unpaidPenalty(THirePurchaseSum $agreement): float
+    {
+        $penalty = 0.0;
+        TInstalment::query()
+            ->where('invoice_no', $agreement->invoice_no)
+            ->whereIn('status', ['pending', 'partial'])
+            ->where('is_waived', false)
+            ->whereDate('instalment_date', '<', today())
+            ->where('balance_amount', '>', 0)
+            ->get(['instalment_date', 'balance_amount'])
+            ->each(function (TInstalment $instalment) use ($agreement, &$penalty) {
+                $penalty += $this->calculatePenalty(
+                    (float) $instalment->balance_amount,
+                    $instalment->instalment_date->toDateString(),
+                    $agreement->penaltyRate(),
+                    $agreement->gracePeriodDays()
+                )['penalty_amount'];
+            });
+
+        return round($penalty, 2);
+    }
+
     public function loadAgreement(int $id, string $branchCode): THirePurchaseSum
     {
         return THirePurchaseSum::query()
@@ -2142,6 +2382,9 @@ class HPService
                 'returns.details',
                 'advanceAllocations.advance',
                 'warranties',
+                'seizures.details',
+                'rescheduledFrom',
+                'rescheduledTo',
             ])
             ->firstOrFail();
     }
@@ -2479,7 +2722,7 @@ class HPService
         $customer->save();
     }
 
-    private function recordCustomerLedger(
+    public function recordCustomerLedger(
         string $number,
         string $customerCode,
         float $debit,
@@ -2501,7 +2744,7 @@ class HPService
         ]);
     }
 
-    private function recordHistory(
+    public function recordHistory(
         THirePurchaseSum $agreement,
         string $event,
         ?string $from,
@@ -2537,7 +2780,7 @@ class HPService
         }
     }
 
-    private function nextNumber(
+    public function nextNumber(
         string $prefix,
         string $branchCode,
         string $modelClass,

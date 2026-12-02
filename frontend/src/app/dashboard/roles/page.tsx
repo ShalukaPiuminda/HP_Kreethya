@@ -278,6 +278,18 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Arrears list & print (read)', 'Record letters as printed (create)', 'Letter formats, timing, next print dates (update)'],
       },
       {
+        module: 'hp-seizure',
+        label: 'HP Seizures',
+        description: 'Seizing orders for unpaid agreements and goods brought back to the shop. Collected goods go back into stock at the value entered and the unpaid balance is written off.',
+        coverage: ['Seized Items page & order print (read)', 'Issue seizing orders (create)', 'Collect goods / cancel orders (update)', 'Delete is not used'],
+      },
+      {
+        module: 'hp-reschedule',
+        label: 'HP Reschedule',
+        description: 'Move the remaining balance of an agreement to a new agreement with new installments. The old agreement is closed as rescheduled; the goods stay with the customer.',
+        coverage: ['Create = Reschedule', 'Read / Update / Delete are not used'],
+      },
+      {
         module: 'warranty-claims',
         label: 'Warranty Claims',
         description: 'Receive warranty claims by serial, send to supplier, repair, replace or reject.',

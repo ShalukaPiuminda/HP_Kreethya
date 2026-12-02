@@ -111,6 +111,8 @@ class ReminderLetterTest extends TestCase
 
         $this->assertDatabaseCount('reminder_letter_logs', 8);
         $this->assertDatabaseHas('hp_status_histories', ['invoice_no' => $this->invoiceNo, 'event' => 'seizing_order']);
+        // The printed seizing order now waits on the Seized Items page for collection.
+        $this->assertDatabaseHas('t_hp_seizures', ['invoice_no' => $this->invoiceNo, 'status' => 'ordered']);
     }
 
     public function test_stage_cannot_be_skipped_and_reprint_does_not_advance(): void

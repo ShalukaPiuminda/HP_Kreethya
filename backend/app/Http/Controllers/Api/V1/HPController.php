@@ -499,7 +499,7 @@ class HPController extends BaseController
             'due_from' => ['nullable', 'date'],
             'due_to' => ['nullable', 'date'],
             'schema_type' => ['nullable', 'string', 'max:50'],
-            'agreement_status' => ['nullable', Rule::in(['active', 'completed', 'converted', 'returned'])],
+            'agreement_status' => ['nullable', Rule::in(['active', 'completed', 'converted', 'returned', 'seized', 'rescheduled'])],
             'min_balance' => ['nullable', 'numeric', 'min:0'],
             'overdue' => ['nullable', 'boolean'],
             'sort' => ['nullable', Rule::in($sortColumns)],
@@ -625,6 +625,36 @@ class HPController extends BaseController
             $this->hpService->returnAgreement($id, $validated, $request->user()),
             'Hire purchase return posted.'
         );
+    }
+
+    /** New installment for the remaining balance under the chosen scheme (nothing is saved). */
+    public function reschedulePreview(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'schema_type' => ['required', 'string'],
+            ...$this->schemeOverrideRules(),
+        ]);
+
+        return $this->successResponse($this->hpService->previewReschedule($id, $validated, $request->user()));
+    }
+
+    /** Close the agreement as "rescheduled" and finance its remaining balance on a new linked agreement. */
+    public function reschedule(Request $request, int $id)
+    {
+        $branchCode = $request->user()->BC;
+        $validated = $request->validate([
+            'invoice_date' => ['required', 'date'],
+            'schema_type' => ['required', 'string'],
+            'instalment_due_date' => ['nullable', 'integer', 'min:1', 'max:31'],
+            'guarantor_1_code' => ['sometimes', 'nullable', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
+            'guarantor_2_code' => ['sometimes', 'nullable', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
+            'reason' => ['required', 'string', 'min:3', 'max:1000'],
+            ...$this->schemeOverrideRules(),
+        ]);
+
+        $agreement = $this->hpService->rescheduleAgreement($id, $validated, $request->user());
+
+        return $this->successResponse($agreement, "Balance rescheduled to new agreement {$agreement->agreement_no}.", 201);
     }
 
     public function dashboard(Request $request, HPDashboardService $dashboard)

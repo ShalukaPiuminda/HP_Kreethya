@@ -39,6 +39,7 @@ import {
   MessageSquareWarning,
   Package,
   PackageCheck,
+  PackageX,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
@@ -154,6 +155,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Installments', href: '/dashboard/installments', icon: CalendarClock, module: 'installments' },
       { label: 'HP to Cash', href: '/dashboard/hp-conversion', icon: RefreshCcw, module: 'hire-purchase' },
       { label: 'Reminder Letters', href: '/dashboard/reminder-letters', icon: FileWarning, module: 'reminder-letters' },
+      { label: 'Seized Items', href: '/dashboard/hp-seizures', icon: PackageX, module: 'hp-seizure' },
     ],
   },
   {

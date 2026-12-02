@@ -51,7 +51,7 @@ class HPDashboardService
             'active_contract_value' => round((float) ($active->contract ?? 0), 2),
             'active_paid' => round((float) ($active->paid ?? 0), 2),
             'active_outstanding' => round((float) ($active->outstanding ?? 0), 2),
-            'status_counts' => collect(['active', 'completed', 'converted', 'returned'])
+            'status_counts' => collect(['active', 'completed', 'converted', 'returned', 'seized', 'rescheduled'])
                 ->map(fn (string $status) => [
                     'status' => $status,
                     'agreements' => (int) ($byStatus->get($status)->agreements ?? 0),
@@ -179,7 +179,7 @@ class HPDashboardService
         $dueInPeriod = (float) DB::table('t_instalments as i')
             ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
             ->where('i.BC', $branch)
-            ->whereNotIn('h.status', ['returned'])
+            ->whereNotIn('h.status', ['returned', 'seized', 'rescheduled'])
             ->whereDateIndexed('i.instalment_date', '>=', $from)
             ->whereDateIndexed('i.instalment_date', '<=', $to)
             ->sum('i.instalment_amount');
@@ -206,7 +206,7 @@ class HPDashboardService
         $due = DB::table('t_instalments as i')
             ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
             ->where('i.BC', $branch)
-            ->whereNotIn('h.status', ['returned'])
+            ->whereNotIn('h.status', ['returned', 'seized', 'rescheduled'])
             ->whereDateIndexed('i.instalment_date', '>=', $from)
             ->whereDateIndexed('i.instalment_date', '<=', $to)
             ->selectRaw('i.instalment_date as day, SUM(i.instalment_amount) as total')

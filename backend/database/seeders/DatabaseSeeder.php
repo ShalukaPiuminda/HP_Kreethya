@@ -90,6 +90,8 @@ class DatabaseSeeder extends Seeder
             'sales-return-reasons',
             'sms',
             'reminder-letters',
+            'hp-seizure',
+            'hp-reschedule',
             'help-desk',
             'stock-adjustments',
             'warranty-claims',

@@ -9,7 +9,7 @@ class THirePurchaseSum extends Model
     use \App\Models\Concerns\LogsActivity;
 
     protected $table = 't_hire_purchase_sums';
-    protected $fillable = ['invoice_no', 'reference_no', 'opening_reference_no', 'opening_note', 'agreement_no', 'invoice_date', 'customer_code', 'customer_name', 'customer_nic', 'customer_phone', 'customer_address', 'guarantor_1_code', 'guarantor_2_code', 'schema_type', 'store_id', 'document_charge_type', 'document_charge_rate', 'document_charge', 'down_payment_rate', 'down_payment', 'advance_applied', 'down_payment_outstanding', 'transport', 'instalment_rate', 'instalment_amount', 'no_of_instalment', 'instalment_due_date', 'instalment', 'due_amount', 'gross_amount', 'discount', 'discount_type', 'discount_value', 'net_amount', 'contract_amount', 'paid_amount', 'outstanding_amount', 'returned_amount', 'is_cash_converted', 'is_opening', 'document_charge_in_capital', 'first_installment_collected', 'penalty_rate', 'grace_period_days', 'status', 'converted_at', 'completed_at', 'edit_count', 'last_edited_at', 'last_edited_by', 'BC', 'UID'];
+    protected $fillable = ['invoice_no', 'reference_no', 'opening_reference_no', 'opening_note', 'agreement_no', 'invoice_date', 'customer_code', 'customer_name', 'customer_nic', 'customer_phone', 'customer_address', 'guarantor_1_code', 'guarantor_2_code', 'schema_type', 'store_id', 'document_charge_type', 'document_charge_rate', 'document_charge', 'down_payment_rate', 'down_payment', 'advance_applied', 'down_payment_outstanding', 'transport', 'instalment_rate', 'instalment_amount', 'no_of_instalment', 'instalment_due_date', 'instalment', 'due_amount', 'gross_amount', 'discount', 'discount_type', 'discount_value', 'net_amount', 'contract_amount', 'paid_amount', 'outstanding_amount', 'returned_amount', 'is_cash_converted', 'is_opening', 'document_charge_in_capital', 'first_installment_collected', 'penalty_rate', 'grace_period_days', 'status', 'converted_at', 'completed_at', 'edit_count', 'last_edited_at', 'last_edited_by', 'rescheduled_from_invoice_no', 'rescheduled_to_invoice_no', 'BC', 'UID'];
     public $timestamps = false;
 
     protected $casts = [
@@ -112,6 +112,25 @@ class THirePurchaseSum extends Model
     public function returns()
     {
         return $this->hasMany(THirePurchaseReturnSum::class, 'invoice_no', 'invoice_no');
+    }
+
+    public function seizures()
+    {
+        return $this->hasMany(HpSeizure::class, 'invoice_no', 'invoice_no')->orderByDesc('id');
+    }
+
+    /** The agreement this one replaced through a reschedule. */
+    public function rescheduledFrom()
+    {
+        return $this->belongsTo(self::class, 'rescheduled_from_invoice_no', 'invoice_no')
+            ->select(['id', 'invoice_no', 'agreement_no', 'status']);
+    }
+
+    /** The new agreement created when this one was rescheduled. */
+    public function rescheduledTo()
+    {
+        return $this->belongsTo(self::class, 'rescheduled_to_invoice_no', 'invoice_no')
+            ->select(['id', 'invoice_no', 'agreement_no', 'status']);
     }
 
     public function advanceAllocations()

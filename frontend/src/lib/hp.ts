@@ -394,6 +394,12 @@ export interface HpAgreement {
   edit_count?: number;
   last_edited_at?: string | null;
   last_edited_by?: string | null;
+  /** Reschedule links: the agreement this one replaced, and the one that replaced it. */
+  rescheduled_from_invoice_no?: string | null;
+  rescheduled_to_invoice_no?: string | null;
+  rescheduled_from?: HpAgreementLink | null;
+  rescheduled_to?: HpAgreementLink | null;
+  seizures?: HpSeizureSummary[];
   details: HpDetail[];
   instalments: HpInstallment[];
   histories: HpHistory[];
@@ -401,11 +407,29 @@ export interface HpAgreement {
   returns: HpReturn[];
 }
 
+export interface HpAgreementLink {
+  id: number;
+  invoice_no: string;
+  agreement_no: string;
+  status: string;
+}
+
+/** Seizing order as shown on the agreement (full type in lib/hp-seizures). */
+export interface HpSeizureSummary {
+  id: number;
+  seizure_no: string;
+  status: 'ordered' | 'collected' | 'cancelled';
+  order_date: string;
+  collected_date?: string | null;
+}
+
 export interface HpSummary {
   active_agreements: number;
   completed_agreements: number;
   converted_agreements: number;
   returned_agreements: number;
+  seized_agreements?: number;
+  rescheduled_agreements?: number;
   total_outstanding: number;
   total_collected: number;
   overdue_installments: number;

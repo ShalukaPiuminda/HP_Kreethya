@@ -29,12 +29,16 @@ export interface StockBatch {
   wholesale_max_price?: number | null;
   qty_in_hand: number;
   stock_value: number;
+  /** Set when the batch holds goods repossessed from an HP customer. */
+  seizure_no?: string | null;
 }
 
 export interface StockSerial {
   serial_no: string;
   store_id: number;
   store_name: string;
+  /** Set when this unit was repossessed from an HP customer. */
+  seizure_no?: string | null;
 }
 
 export interface StockItem {
