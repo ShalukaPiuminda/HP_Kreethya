@@ -355,6 +355,7 @@ export interface HpAgreement {
   customer_name: string;
   customer_nic: string;
   customer_phone?: string | null;
+  customer_address?: string | null;
   guarantor_1_code?: string | null;
   guarantor_2_code?: string | null;
   schema_type: string;

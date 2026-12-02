@@ -2095,18 +2095,39 @@ function AgreementActionModal({ agreement, action, options, onClose, onSaved }: 
   );
 }
 
+/** Each item's share of the balance being rescheduled (same split as the server; the last line takes the remainder). */
+function rescheduleLineValues(details: HpAgreement['details'], balance: number): number[] {
+  const total = details.reduce((sum, detail) => sum + Number(detail.net_value || 0), 0);
+  let allocated = 0;
+  return details.map((detail, index) => {
+    const value = index === details.length - 1
+      ? Math.round((balance - allocated) * 100) / 100
+      : Math.round((total > 0 ? balance * Number(detail.net_value || 0) / total : balance / details.length) * 100) / 100;
+    allocated = Math.round((allocated + value) * 100) / 100;
+    return value;
+  });
+}
+
 /**
- * Reschedule: the customer's remaining balance is financed again under the chosen scheme on a
- * new linked agreement (smaller installments); this agreement closes as "rescheduled".
+ * Reschedule: the HP form opened with the agreement's values. The remaining balance is financed
+ * again under the chosen scheme on a new linked agreement (smaller installments); this agreement
+ * closes as "rescheduled". Customer and goods stay the same, so only the terms are editable.
  */
 function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: HpAgreement; options: HpOptions; onClose: () => void; onSaved: (agreement: HpAgreement, message?: string) => void }) {
+  const { featureEnabled } = useAuth();
+  const optionalGuarantors = featureEnabled('optional_guarantors');
   const [date, setDate] = useState(today());
   const [schemaType, setSchemaType] = useState(agreement.schema_type);
   const [dueDay, setDueDay] = useState(String(agreement.instalment_due_date || dueDayFromDate(today())));
+  const [guarantor1, setGuarantor1] = useState(agreement.guarantor_1_code || '');
+  const [guarantor2, setGuarantor2] = useState(agreement.guarantor_2_code || '');
   const [reason, setReason] = useState('');
   const selectedSchema = options.schemas.find((schema) => schema.SchemaType === schemaType);
   const isCustom = Boolean(selectedSchema?.is_custom);
-  const [terms, setTerms] = useState<HpSchemeTerms | null>(selectedSchema ? schemeTermsFrom(selectedSchema) : null);
+  const [terms, setTerms] = useState<HpSchemeTerms | null>(() => {
+    if (!selectedSchema?.is_custom) return null;
+    return termsFromAgreement(agreement, schemeTermsFrom(selectedSchema));
+  });
   const termsError = isCustom && terms ? schemeTermsError(terms) : null;
   const [preview, setPreview] = useState<ReschedulePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -2114,6 +2135,16 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
   const [error, setError] = useState<string | null>(null);
   const schemePayload = isCustom && terms && !termsError ? schemeTermsPayload(terms) : null;
   const schemeKey = JSON.stringify(schemePayload);
+
+  const installmentOutstanding = Number(agreement.outstanding_amount || 0);
+  const downPaymentDue = Number(agreement.down_payment_outstanding || 0);
+  const balance = preview?.balance ?? Math.round((installmentOutstanding + downPaymentDue) * 100) / 100;
+  const details = agreement.details.filter((detail) => detail.qty - detail.returned_qty > 0);
+  const lineValues = rescheduleLineValues(details, balance);
+  const guarantorName = (code: string) => options.guarantors.find((guarantor) => guarantor.Code === code)?.name;
+  const calc = preview?.calculation;
+  const currentInstallment = Number(agreement.instalment || 0);
+  const paidInstallments = agreement.instalments.filter((installment) => installment.status === 'paid').length;
 
   useEffect(() => {
     if (!schemaType || termsError) return;
@@ -2127,20 +2158,34 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
         setPreviewError(null);
       } catch (loadError) {
         setPreview(null);
-        setPreviewError(getApiErrorMessage(loadError));
+        setPreviewError(getApiErrorMessage(loadError, 'Could not calculate the new installment plan.'));
       }
-    }, 300);
+    }, 250);
     return () => window.clearTimeout(timer);
   }, [agreement.id, schemaType, schemeKey, termsError]);
 
   function chooseScheme(value: string) {
     setSchemaType(value);
+    setPreview(null);
     const schema = options.schemas.find((item) => item.SchemaType === value);
-    setTerms(schema ? schemeTermsFrom(schema) : null);
+    setTerms(schema?.is_custom ? schemeTermsFrom(schema) : null);
   }
+
+  const blockReason = !date
+    ? 'Enter the reschedule date.'
+    : !schemaType
+      ? 'Select the new scheme.'
+      : !optionalGuarantors && !guarantor1
+        ? 'Select the primary guarantor.'
+        : !dueDay || Number(dueDay) < 1 || Number(dueDay) > 31
+          ? 'Enter an installment due day from 1 to 31.'
+          : termsError
+            ?? (previewError || (!calc ? 'Calculating the new installment plan...' : null))
+            ?? (reason.trim().length < 3 ? 'Enter the reason for the reschedule.' : null);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (blockReason) return;
     setSaving(true);
     setError(null);
     try {
@@ -2149,7 +2194,9 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
         schema_type: schemaType,
         scheme: schemePayload,
         instalment_due_date: Number(dueDay),
-        reason,
+        guarantor_1_code: guarantor1 || null,
+        guarantor_2_code: guarantor1 && guarantor2 ? guarantor2 : null,
+        reason: reason.trim(),
       });
       if (response.data) onSaved(response.data, response.message);
     } catch (submitError) {
@@ -2159,40 +2206,192 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
     }
   }
 
-  const calc = preview?.calculation;
-  const oldInstallment = Number(agreement.instalment || 0);
-
   return (
-    <OperationModal title="Reschedule balance" description={`${agreement.agreement_no} · ${agreement.customer_name}`} onClose={onClose} width="max-w-2xl">
-      <form onSubmit={submit} className="space-y-4 p-6">
+    <OperationModal
+      title={`Reschedule ${agreement.agreement_no}`}
+      description="The remaining balance becomes a new agreement with new installments. This agreement closes as rescheduled; the goods stay with the customer and no stock moves."
+      icon={CalendarClock}
+      onClose={() => !saving && onClose()}
+      width="max-w-[1440px]"
+    >
+      <form onSubmit={submit} className="space-y-6 p-6">
         {error && <OperationNotice type="error">{error}</OperationNotice>}
-        <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          The remaining balance becomes a <span className="font-semibold text-slate-900">new agreement</span> with new installments. This agreement is closed as rescheduled and its unpaid installments are cancelled. The goods stay with the customer.
-        </p>
-        {preview && preview.unpaid_penalty > 0 && (
-          <OperationNotice type="warning">Late charges of {money(preview.unpaid_penalty)} are not carried to the new agreement. Collect or waive them first if needed.</OperationNotice>
-        )}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <OperationField label="Remaining balance"><input disabled value={money(preview?.balance ?? Number(agreement.outstanding_amount || 0) + Number(agreement.down_payment_outstanding || 0))} className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5" /></OperationField>
-          <OperationField label="Reschedule date" required><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-          <OperationField label="New scheme" required><SearchSelect value={schemaType} onChange={chooseScheme} options={schemeOptions(options.schemas)} placeholder="Select scheme" searchPlaceholder="Search schemes..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-          <OperationField label="Installment due day" required help="Day of the month (1-31)."><input type="number" min="1" max="31" value={dueDay} onChange={(event) => setDueDay(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-        </div>
-        {isCustom && terms && <CustomSchemeTerms terms={terms} onChange={setTerms} error={termsError} />}
-        {previewError && <OperationNotice type="error">{previewError}</OperationNotice>}
-        {calc && (
-          <div className="space-y-1.5 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3 text-sm">
-            <div className="flex justify-between gap-3"><span className="text-slate-600">Balance financed</span><span className="tabular-nums">{money(calc.principal)}</span></div>
-            <div className="flex justify-between gap-3"><span className="text-slate-600">Interest</span><span className="tabular-nums">{money(calc.interest_amount)}</span></div>
-            {calc.document_charge_in_capital && calc.document_charge > 0 && <div className="flex justify-between gap-3"><span className="text-slate-600">Document charge</span><span className="tabular-nums">{money(calc.document_charge)}</span></div>}
-            {calc.rounding_adjustment > 0 && <div className="flex justify-between gap-3"><span className="text-slate-600">Round-up</span><span className="tabular-nums">{money(calc.rounding_adjustment)}</span></div>}
-            <div className="flex justify-between gap-3 border-t border-indigo-100 pt-1.5 font-semibold"><span>New HP value</span><span className="tabular-nums">{money(calc.gross_hp_amount)}</span></div>
-            <div className="flex justify-between gap-3 text-base font-bold text-indigo-900"><span>{calc.no_of_installments} installments of</span><span className="tabular-nums">{money(calc.installment_monthly)}</span></div>
-            {oldInstallment > 0 && <div className="text-xs text-slate-500">Current installment: {money(oldInstallment)}</div>}
+
+        <FormSection icon={FileText} title="Agreement Details" subtitle="Same customer and store as the current agreement.">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-12">
+            <Field label="Reschedule Date" required className="xl:col-span-2">
+              <IconSlot icon={CalendarDays}>
+                <input type="date" value={date} onChange={(event) => { setDate(event.target.value); setDueDay(dueDayFromDate(event.target.value)); }} className={iconInputClass} required />
+              </IconSlot>
+            </Field>
+            <Field label="Replaces Agreement" className="xl:col-span-3">
+              <IconSlot icon={Hash}>
+                <input value={agreement.agreement_no} disabled className={`${iconInputClass} bg-slate-100`} />
+              </IconSlot>
+            </Field>
+            <Field label="Customer" className="md:col-span-2 xl:col-span-4">
+              <IconSlot icon={UserRound}>
+                <input value={`${agreement.customer_name} · ${agreement.customer_code}`} disabled className={`${iconInputClass} bg-slate-100`} />
+              </IconSlot>
+            </Field>
+            <Field label="Store" className="md:col-span-2 xl:col-span-3">
+              <IconSlot icon={Warehouse}>
+                <input value={options.stores.find((store) => store.id === agreement.store_id)?.name ?? '—'} disabled className={`${iconInputClass} bg-slate-100`} />
+              </IconSlot>
+            </Field>
           </div>
-        )}
-        <OperationField label="Reason" required><textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={2} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-        <OperationActions saving={saving} submitLabel="Reschedule" onCancel={onClose} disabled={!calc || Boolean(termsError) || reason.trim().length < 3 || !dueDay} />
+          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+            <span className="inline-flex items-center gap-2 font-semibold text-slate-900"><UserRound className="h-4 w-4 text-indigo-500" />{agreement.customer_name}</span>
+            {agreement.customer_nic && <span className="inline-flex items-center gap-1.5"><Hash className="h-3.5 w-3.5 text-slate-400" />{agreement.customer_nic}</span>}
+            {agreement.customer_phone && <span className="inline-flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-slate-400" />{agreement.customer_phone}</span>}
+            {agreement.customer_address && <span className="inline-flex min-w-0 items-center gap-1.5"><MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" /><span className="truncate">{agreement.customer_address}</span></span>}
+          </div>
+        </FormSection>
+
+        <FormSection icon={ShieldCheck} title="Guarantors & Scheme" subtitle="Who backs the new agreement and how the balance is repaid.">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-12">
+            <Field label="Primary Guarantor" hint={optionalGuarantors ? 'Optional' : undefined} required={!optionalGuarantors} className="md:col-span-2 xl:col-span-4">
+              <IconSlot icon={UserCheck}>
+                <SearchSelect value={guarantor1} onChange={(value) => { setGuarantor1(value); if (!value || guarantor2 === value) setGuarantor2(''); }} options={options.guarantors.map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} placeholder={optionalGuarantors ? 'No guarantor' : 'Select primary guarantor'} emptyOption={optionalGuarantors ? 'No guarantor' : undefined} searchPlaceholder="Search by name or NIC..." className={iconInputClass} required={!optionalGuarantors} />
+              </IconSlot>
+            </Field>
+            <Field label="Second Guarantor" className="xl:col-span-3">
+              <IconSlot icon={Users}>
+                <SearchSelect value={guarantor2} disabled={!guarantor1} onChange={setGuarantor2} options={options.guarantors.filter((guarantor) => guarantor.Code !== guarantor1).map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select second guarantor" emptyOption="Not required" searchPlaceholder="Search by name or NIC..." className={iconInputClass} />
+              </IconSlot>
+            </Field>
+            <Field label="New Scheme" required className="xl:col-span-3">
+              <IconSlot icon={Layers}>
+                <SearchSelect value={schemaType} onChange={chooseScheme} options={schemeOptions(options.schemas)} placeholder="Select scheme" searchPlaceholder="Search schemes..." className={iconInputClass} required />
+              </IconSlot>
+            </Field>
+            <Field label="Installment Due Day" required className="xl:col-span-2">
+              <IconSlot icon={CalendarClock}>
+                <input type="number" min="1" max="31" value={dueDay} onChange={(event) => setDueDay(event.target.value)} className={`${iconInputClass} tabular-nums`} required />
+              </IconSlot>
+            </Field>
+          </div>
+          {selectedSchema && !isCustom && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Badge icon={CalendarClock} tone="indigo">{selectedSchema.NoOfInstallment} installments</Badge>
+              <Badge icon={Percent}>Rate {Number(selectedSchema.InstallmentRate)}%{featureEnabled('hp_monthly_interest') ? ' / month' : ''}</Badge>
+              <Badge icon={FileText}>
+                Document charge{' '}
+                {selectedSchema.DocumentChargeType === 'fixed'
+                  ? `LKR ${Number(selectedSchema.DocumentChargeAmount || 0).toLocaleString()}`
+                  : selectedSchema.DocumentChargeType === 'range'
+                    ? 'Tiered range'
+                    : `${Number(selectedSchema.DocumentCharagePrecentage)}%`}
+              </Badge>
+              <Badge icon={Banknote}>No down payment on a reschedule</Badge>
+            </div>
+          )}
+          {(agreement.guarantor_1_code !== (guarantor1 || null) || (agreement.guarantor_2_code || '') !== guarantor2) && (
+            <p className="mt-3 text-xs text-amber-700">
+              Guarantors changed from {[agreement.guarantor_1_code, agreement.guarantor_2_code].filter(Boolean).map((code) => guarantorName(code!) || code).join(', ') || 'none'}.
+            </p>
+          )}
+        </FormSection>
+
+        <FormSection icon={ShoppingCart} title="Contract Items" subtitle="The goods stay with the customer. Each item carries its share of the remaining balance." bodyClassName="p-0">
+          <div className="content-scrollbar overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-5 py-3">Item</th>
+                  <th className="px-5 py-3">Batch / serials</th>
+                  <th className="px-5 py-3 text-right">Qty</th>
+                  <th className="px-5 py-3 text-right">Original value</th>
+                  <th className="px-5 py-3 text-right">Rescheduled value</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {details.map((detail, index) => (
+                  <tr key={detail.id}>
+                    <td className="px-5 py-3"><div className="font-medium text-slate-900">{detail.item_code}</div><div className="text-xs text-slate-500">{detail.item_description}</div></td>
+                    <td className="px-5 py-3 text-slate-600">{[detail.batch_no, ...(detail.serial_numbers || [])].filter(Boolean).join(', ') || '—'}</td>
+                    <td className="px-5 py-3 text-right tabular-nums">{detail.qty - detail.returned_qty}</td>
+                    <td className="px-5 py-3 text-right tabular-nums text-slate-500">{money(detail.net_value)}</td>
+                    <td className="px-5 py-3 text-right font-semibold tabular-nums text-slate-900">{money(lineValues[index])}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </FormSection>
+
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="min-w-0 space-y-6">
+            {isCustom && terms && <CustomSchemeTerms className="shadow-sm" terms={terms} onChange={setTerms} error={termsError} />}
+            <FormSection icon={Wallet} title="Current Agreement" subtitle="What the customer has paid and still owes.">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <OperationMetric label="Contract" value={money(agreement.contract_amount)} />
+                <OperationMetric label="Paid so far" value={money(agreement.paid_amount)} tone="emerald" help={`${paidInstallments} of ${agreement.instalments.length} installments paid`} />
+                <OperationMetric label="Installments unpaid" value={money(installmentOutstanding)} tone="amber" />
+                <OperationMetric label="Current installment" value={money(currentInstallment)} tone="indigo" />
+              </div>
+              {downPaymentDue > 0 && (
+                <p className="mt-3 text-xs text-slate-600">Includes unpaid down payment of <span className="font-semibold text-rose-700">{money(downPaymentDue)}</span>.</p>
+              )}
+              {preview && preview.unpaid_penalty > 0 && (
+                <div className="mt-3"><OperationNotice type="warning">Late charges of {money(preview.unpaid_penalty)} are not carried to the new agreement. Collect or waive them first if needed.</OperationNotice></div>
+              )}
+              <div className="mt-4">
+                <Field label="Reason for reschedule" required>
+                  <textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} placeholder="e.g. Customer cannot pay the current installment" className={fieldClass} required />
+                </Field>
+              </div>
+            </FormSection>
+          </div>
+
+          <SummaryCard icon={Calculator} title="New Agreement Summary" meta={`${details.length} ${details.length === 1 ? 'line' : 'lines'}`}>
+            <div className="space-y-2.5 px-5 py-4">
+              <SummaryRow label="Installments unpaid" value={money(installmentOutstanding)} />
+              {downPaymentDue > 0 && <SummaryRow label="Down payment unpaid" value={money(downPaymentDue)} />}
+              <SummaryHighlight label="Balance to reschedule" value={money(balance)} />
+            </div>
+            {calc ? (
+              <>
+                <div className="space-y-2.5 border-t border-slate-200 px-5 py-4">
+                  <SummaryRow label="Interest" value={money(calc.interest_amount)} />
+                  <SummaryRow label="Document charge" value={money(calc.document_charge_in_capital ? calc.document_charge : 0)} />
+                  {Number(calc.rounding_adjustment || 0) > 0 && <SummaryRow label="Installment round-up" value={`+ ${money(calc.rounding_adjustment)}`} tone="rose" />}
+                  <SummaryRow label="New HP value" value={money(calc.gross_hp_amount)} />
+                </div>
+                <div className="flex items-center justify-between border-t border-indigo-200 bg-indigo-50 px-5 py-4">
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-800"><CalendarClock className="h-4 w-4" />Monthly × {calc.no_of_installments}</span>
+                  <span className="text-lg font-bold tabular-nums text-indigo-950">{money(calc.installment_monthly)}</span>
+                </div>
+                {currentInstallment > 0 && (
+                  <div className="border-t border-slate-200 px-5 py-3 text-xs text-slate-500">
+                    Was {money(currentInstallment)} a month
+                    {calc.installment_monthly < currentInstallment && <span className="font-semibold text-emerald-700"> · {money(currentInstallment - calc.installment_monthly)} less</span>}
+                  </div>
+                )}
+              </>
+            ) : previewError ? (
+              <div className="flex items-start gap-2 border-t border-rose-200 bg-rose-50 px-5 py-4 text-xs font-medium text-rose-700">
+                <Calculator className="mt-px h-4 w-4 shrink-0 text-rose-500" />
+                {previewError}
+              </div>
+            ) : (
+              <div className="flex items-start gap-2 border-t border-slate-200 bg-slate-50 px-5 py-4 text-xs text-slate-500">
+                <Calculator className="mt-px h-4 w-4 shrink-0 text-slate-400" />
+                Calculating the new installment plan...
+              </div>
+            )}
+          </SummaryCard>
+        </div>
+
+        <StickyFormFooter
+          blockReason={blockReason}
+          readyText={`Ready to reschedule${calc ? ` · ${calc.no_of_installments} × ${money(calc.installment_monthly)}` : ''}`}
+          saving={saving}
+          savingLabel="Rescheduling..."
+          submitLabel="Reschedule Agreement"
+          submitIcon={CalendarClock}
+          onCancel={onClose}
+        />
       </form>
     </OperationModal>
   );
