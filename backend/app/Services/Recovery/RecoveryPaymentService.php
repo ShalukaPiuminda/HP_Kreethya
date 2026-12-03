@@ -87,10 +87,6 @@ class RecoveryPaymentService
             'UID' => $user->username,
         ]);
 
-        if (config('recovery.auto_approve_verified_visits') && $visit->visit_status === 'arrived') {
-            $submission = $this->approve($submission, $user);
-        }
-
         $this->notifier->collectionSubmitted($submission);
 
         return $submission;

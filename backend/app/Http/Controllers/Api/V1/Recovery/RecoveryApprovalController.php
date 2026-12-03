@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Recovery;
 
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Models\RecoveryPaymentSubmission;
+use App\Models\User;
 use App\Services\Recovery\RecoveryPaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -14,6 +15,8 @@ use Illuminate\Validation\Rule;
  */
 class RecoveryApprovalController extends BaseController
 {
+    private const STATUSES = ['pending', 'approved', 'rejected', 'reversed'];
+
     public function __construct(private readonly RecoveryPaymentService $payments)
     {
     }
@@ -21,18 +24,37 @@ class RecoveryApprovalController extends BaseController
     public function index(Request $request)
     {
         $validated = $request->validate([
-            'status' => ['nullable', Rule::in(['pending', 'approved', 'rejected', 'reversed'])],
+            'status' => ['nullable', Rule::in(self::STATUSES)],
+            'salesman_id' => ['nullable', 'integer'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
 
-        $submissions = RecoveryPaymentSubmission::query()
+        $base = RecoveryPaymentSubmission::query()
             ->where('BC', $request->user()->BC)
-            ->when($validated['status'] ?? 'pending', fn ($q, $status) => $q->where('status', $status))
+            ->when($validated['salesman_id'] ?? null, fn ($q, $salesmanId) => $q->whereIn(
+                'user_id',
+                User::where('salesman_id', $salesmanId)->where('BC', $request->user()->BC)->pluck('id')
+            ));
+
+        // Totals cover every status for the current salesman filter, regardless
+        // of which status the table rows below are narrowed to.
+        $totals = [];
+        foreach (self::STATUSES as $key) {
+            $totals[$key] = ['amount' => 0.0, 'count' => 0];
+        }
+        foreach ((clone $base)->selectRaw('status, COUNT(*) as c, SUM(amount) as a')->groupBy('status')->get() as $row) {
+            if (isset($totals[$row->status])) {
+                $totals[$row->status] = ['amount' => round((float) $row->a, 2), 'count' => (int) $row->c];
+            }
+        }
+
+        $submissions = (clone $base)
+            ->when($validated['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
             ->with(['customer:id,Code,name,latitude,longitude,location_note', 'hpAgreement:id,agreement_no', 'user:id,username', 'visit'])
-            ->orderBy('submitted_at')
+            ->orderByDesc('submitted_at')
             ->paginate((int) ($validated['per_page'] ?? 50));
 
-        return $this->paginatedResponse($submissions, 'Submissions retrieved.');
+        return $this->paginatedResponse($submissions, 'Submissions retrieved.', ['totals' => $totals]);
     }
 
     public function show(Request $request, int $id)

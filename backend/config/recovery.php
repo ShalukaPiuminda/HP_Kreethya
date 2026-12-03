@@ -16,8 +16,4 @@ return [
     // reminder, and what time of day that reminder job runs.
     'due_reminder_days_before' => (int) env('RECOVERY_DUE_REMINDER_DAYS_BEFORE', 3),
     'due_reminder_time' => env('RECOVERY_DUE_REMINDER_TIME', '08:00'),
-
-    // Collections against a GPS-verified "arrived" visit post straight to the
-    // HP ledger instead of waiting for manual admin approval.
-    'auto_approve_verified_visits' => (bool) env('RECOVERY_AUTO_APPROVE_VERIFIED_VISITS', true),
 ];

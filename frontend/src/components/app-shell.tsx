@@ -259,6 +259,12 @@ const NAV_GROUPS: NavGroup[] = [
         module: 'hire-purchase',
       },
       {
+        label: 'Field Collections',
+        href: '/dashboard/recovery-collections',
+        icon: HandCoins,
+        module: 'hp-recovery',
+      },
+      {
         label: 'Installments',
         href: '/dashboard/installments',
         icon: CalendarClock,

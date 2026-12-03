@@ -1,0 +1,491 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Eye, HandCoins, XCircle } from 'lucide-react';
+import {
+  LoadingTableRow,
+  OperationHeader,
+  OperationMetric,
+  OperationModal,
+  OperationNotice,
+  StatusPill,
+} from '@/components/operation-ui';
+import { SearchSelect } from '@/components/search-select';
+import { useConfirm, useConfirmInput } from '@/components/confirm-dialog';
+import { api, getApiErrorMessage } from '@/lib/api';
+import { money, shortDate } from '@/lib/hp';
+import { useAuth } from '@/lib/auth-context';
+import type { Salesperson } from '@/lib/sales';
+
+interface SubmissionCustomer {
+  id: number;
+  name: string;
+  phone?: string | null;
+}
+
+interface SubmissionAgreement {
+  id: number;
+  agreement_no: string;
+}
+
+interface SubmissionUser {
+  id: number;
+  username: string;
+}
+
+interface SubmissionVisit {
+  visit_status: 'arrived' | 'location_mismatch' | 'location_unavailable';
+  distance_from_customer: string | number | null;
+  gps_accuracy: string | number | null;
+  arrived_at: string | null;
+}
+
+interface Submission {
+  id: number;
+  reference_number: string;
+  amount: string | number;
+  submitted_at: string;
+  status: 'pending' | 'approved' | 'rejected' | 'reversed';
+  rejection_reason: string | null;
+  customer: SubmissionCustomer | null;
+  hp_agreement: SubmissionAgreement | null;
+  user: SubmissionUser | null;
+  visit: SubmissionVisit | null;
+}
+
+interface StatusTotal {
+  count: number;
+  amount: number;
+}
+
+interface SubmissionTotals {
+  pending: StatusTotal;
+  approved: StatusTotal;
+  rejected: StatusTotal;
+  reversed: StatusTotal;
+}
+
+const ZERO_TOTALS: SubmissionTotals = {
+  pending: { count: 0, amount: 0 },
+  approved: { count: 0, amount: 0 },
+  rejected: { count: 0, amount: 0 },
+  reversed: { count: 0, amount: 0 },
+};
+
+const VISIT_META: Record<string, { label: string; className: string }> = {
+  arrived: {
+    label: 'Location verified',
+    className: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  },
+  location_mismatch: {
+    label: 'Location mismatch',
+    className: 'bg-rose-50 text-rose-700 ring-rose-200',
+  },
+  location_unavailable: {
+    label: 'No registered location',
+    className: 'bg-slate-100 text-slate-600 ring-slate-200',
+  },
+};
+
+function VisitBadge({ visit }: { visit: SubmissionVisit | null }) {
+  if (!visit) return <span className="text-xs text-slate-400">—</span>;
+  const meta =
+    VISIT_META[visit.visit_status] ?? VISIT_META.location_unavailable;
+  return (
+    <span
+      className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${meta.className}`}
+    >
+      {meta.label}
+    </span>
+  );
+}
+
+export default function RecoveryCollectionsPage() {
+  const { hasPermission } = useAuth();
+  const canRead = hasPermission('hp-recovery', 'can_read');
+  const canUpdate = hasPermission('hp-recovery', 'can_update');
+
+  const [salespeople, setSalespeople] = useState<Salesperson[]>([]);
+  const [salesmanId, setSalesmanId] = useState('');
+  const [status, setStatus] = useState('');
+  const [rows, setRows] = useState<Submission[]>([]);
+  const [totals, setTotals] = useState<SubmissionTotals>(ZERO_TOTALS);
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [selected, setSelected] = useState<Submission | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAll<Salesperson>('/v1/salesmen')
+      .then((response) => {
+        if (!cancelled) setSalespeople(response.data || []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!canRead) return;
+    setLoading(true);
+    try {
+      const query = new URLSearchParams();
+      if (salesmanId) query.set('salesman_id', salesmanId);
+      if (status) query.set('status', status);
+      const path = query.toString()
+        ? `/v1/recovery/admin/submissions?${query}`
+        : '/v1/recovery/admin/submissions';
+      const response = await api.getAll<Submission>(path);
+      setRows(response.data || []);
+      const extra = response as unknown as { totals?: SubmissionTotals };
+      setTotals(extra.totals ?? ZERO_TOTALS);
+    } catch (error) {
+      setNotice({ type: 'error', text: getApiErrorMessage(error) });
+    } finally {
+      setLoading(false);
+    }
+  }, [canRead, salesmanId, status]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(load, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  const confirm = useConfirm();
+  const confirmInput = useConfirmInput();
+
+  async function approveSubmission(row: Submission) {
+    if (
+      !(await confirm({
+        title: `Approve ${row.reference_number}?`,
+        message: `Rs. ${money(row.amount)} will be posted to the HP ledger as cash.`,
+        confirmLabel: 'Approve',
+        tone: 'success',
+      }))
+    )
+      return;
+    try {
+      await api.post(`/v1/recovery/admin/submissions/${row.id}/approve`, {});
+      setNotice({
+        type: 'success',
+        text: `${row.reference_number} approved and posted.`,
+      });
+      setSelected(null);
+      load();
+    } catch (error) {
+      setNotice({ type: 'error', text: getApiErrorMessage(error) });
+    }
+  }
+
+  async function rejectSubmission(row: Submission) {
+    const reason = await confirmInput({
+      title: `Reject ${row.reference_number}?`,
+      message: 'The salesman will be notified with this reason.',
+      inputLabel: 'Rejection reason',
+      placeholder: 'Why is this collection being rejected?',
+      confirmLabel: 'Reject',
+      cancelLabel: 'Keep pending',
+      tone: 'danger',
+      multiline: true,
+    });
+    if (!reason) return;
+    try {
+      await api.post(`/v1/recovery/admin/submissions/${row.id}/reject`, {
+        reason,
+      });
+      setNotice({ type: 'success', text: `${row.reference_number} rejected.` });
+      setSelected(null);
+      load();
+    } catch (error) {
+      setNotice({ type: 'error', text: getApiErrorMessage(error) });
+    }
+  }
+
+  const salesmanOptions = useMemo(
+    () =>
+      salespeople.map((person) => ({
+        value: String(person.id),
+        label: person.name,
+      })),
+    [salespeople],
+  );
+
+  if (!canRead) {
+    return (
+      <OperationNotice type="error">
+        You do not have permission to view field collections.
+      </OperationNotice>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <OperationHeader
+        eyebrow="Hire Purchase"
+        title="Field Collections"
+        description="Review cash collections submitted from the field by salesmen, then approve them to post to the HP ledger or reject them with a reason."
+        icon={HandCoins}
+      />
+      {notice && (
+        <OperationNotice type={notice.type}>{notice.text}</OperationNotice>
+      )}
+
+      <section className="grid gap-4 sm:grid-cols-3">
+        <OperationMetric
+          label="Pending"
+          value={money(totals.pending.amount)}
+          help={`${totals.pending.count} collection(s)`}
+          tone="amber"
+        />
+        <OperationMetric
+          label="Approved"
+          value={money(totals.approved.amount)}
+          help={`${totals.approved.count} collection(s)`}
+          tone="emerald"
+        />
+        <OperationMetric
+          label="Rejected"
+          value={money(totals.rejected.amount)}
+          help={`${totals.rejected.count} collection(s)`}
+          tone="rose"
+        />
+      </section>
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-4">
+          <SearchSelect
+            value={salesmanId}
+            onChange={setSalesmanId}
+            options={salesmanOptions}
+            placeholder="All salesmen"
+            emptyOption="All salesmen"
+            searchPlaceholder="Search salesmen..."
+            wrapperClassName="w-64"
+          />
+          <select
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+            className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+          >
+            <option value="">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="reversed">Reversed</option>
+          </select>
+        </div>
+        <div className="content-scrollbar overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+              <tr>
+                <th className="px-5 py-3">Reference</th>
+                <th className="px-5 py-3">Customer</th>
+                <th className="px-5 py-3">Agreement</th>
+                <th className="px-5 py-3">Salesman</th>
+                <th className="px-5 py-3">Amount</th>
+                <th className="px-5 py-3">Visit</th>
+                <th className="px-5 py-3">Status</th>
+                <th className="px-5 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <LoadingTableRow columns={8} label="Loading collections..." />
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-5 py-14 text-center text-slate-400"
+                  >
+                    No collections match this view.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-4">
+                      <button
+                        type="button"
+                        onClick={() => setSelected(row)}
+                        className="font-semibold text-indigo-600 hover:underline"
+                      >
+                        {row.reference_number}
+                      </button>
+                      <div className="text-xs text-slate-500">
+                        {shortDate(row.submitted_at)}
+                      </div>
+                    </td>
+                    <td className="px-5 py-4">{row.customer?.name ?? '—'}</td>
+                    <td className="px-5 py-4">
+                      {row.hp_agreement?.agreement_no ?? '—'}
+                    </td>
+                    <td className="px-5 py-4">{row.user?.username ?? '—'}</td>
+                    <td className="px-5 py-4 font-semibold">
+                      {money(row.amount)}
+                    </td>
+                    <td className="px-5 py-4">
+                      <VisitBadge visit={row.visit} />
+                    </td>
+                    <td className="px-5 py-4">
+                      <StatusPill status={row.status} />
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setSelected(row)}
+                          className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                        >
+                          <Eye className="h-4 w-4" /> View
+                        </button>
+                        {row.status === 'pending' && canUpdate && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => approveSubmission(row)}
+                              className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                            >
+                              <CheckCircle2 className="h-4 w-4" /> Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => rejectSubmission(row)}
+                              className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                            >
+                              <XCircle className="h-4 w-4" /> Reject
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {selected && (
+        <OperationModal
+          title={selected.reference_number}
+          description={selected.customer?.name}
+          onClose={() => setSelected(null)}
+          width="max-w-2xl"
+          icon={HandCoins}
+        >
+          <div className="space-y-6 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <StatusPill status={selected.status} />
+              {selected.status === 'pending' && canUpdate && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => rejectSubmission(selected)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50"
+                  >
+                    <XCircle className="h-4 w-4" /> Reject
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => approveSubmission(selected)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                  >
+                    <CheckCircle2 className="h-4 w-4" /> Approve &amp; post
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <OperationMetric
+                label="Amount"
+                value={money(selected.amount)}
+                tone="indigo"
+              />
+              <OperationMetric
+                label="Visit verification"
+                value={visitMetaFor(selected.visit).label}
+                tone={visitMetaFor(selected.visit).tone}
+                help={
+                  selected.visit
+                    ? [
+                        selected.visit.distance_from_customer != null
+                          ? `${Math.round(Number(selected.visit.distance_from_customer))} m away`
+                          : 'Distance unavailable',
+                        selected.visit.gps_accuracy != null
+                          ? `±${Math.round(Number(selected.visit.gps_accuracy))} m accuracy`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : undefined
+                }
+              />
+            </div>
+
+            <section className="overflow-hidden rounded-2xl border border-slate-200">
+              <div className="divide-y divide-slate-100 px-5">
+                <InfoRow
+                  label="Customer"
+                  value={selected.customer?.name ?? '—'}
+                />
+                <InfoRow
+                  label="Phone"
+                  value={selected.customer?.phone ?? '—'}
+                />
+                <InfoRow
+                  label="Agreement"
+                  value={selected.hp_agreement?.agreement_no ?? '—'}
+                />
+                <InfoRow
+                  label="Collected by"
+                  value={selected.user?.username ?? '—'}
+                />
+                <InfoRow
+                  label="Submitted"
+                  value={shortDate(selected.submitted_at)}
+                />
+              </div>
+            </section>
+
+            {selected.status === 'rejected' && selected.rejection_reason && (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-rose-500">
+                  Rejection reason
+                </p>
+                {selected.rejection_reason}
+              </div>
+            )}
+          </div>
+        </OperationModal>
+      )}
+    </div>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-3 text-sm">
+      <span className="text-slate-500">{label}</span>
+      <span className="text-right font-semibold text-slate-900">{value}</span>
+    </div>
+  );
+}
+
+function visitMetaFor(visit: SubmissionVisit | null): {
+  label: string;
+  tone: 'emerald' | 'rose' | 'slate';
+} {
+  if (!visit) return { label: 'No visit recorded', tone: 'slate' };
+  if (visit.visit_status === 'arrived')
+    return { label: 'Location verified', tone: 'emerald' };
+  if (visit.visit_status === 'location_mismatch')
+    return { label: 'Location mismatch', tone: 'rose' };
+  return { label: 'No registered location', tone: 'slate' };
+}

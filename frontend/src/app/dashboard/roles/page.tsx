@@ -92,18 +92,44 @@ const PRESETS: {
     key: 'full',
     label: 'Full',
     icon: ShieldCheck,
-    className: 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100',
+    className:
+      'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100',
   },
 ];
 
 const PERM_MAP: Record<
   Preset,
-  { can_read: boolean; can_create: boolean; can_update: boolean; can_delete: boolean }
+  {
+    can_read: boolean;
+    can_create: boolean;
+    can_update: boolean;
+    can_delete: boolean;
+  }
 > = {
-  none: { can_read: false, can_create: false, can_update: false, can_delete: false },
-  view: { can_read: true, can_create: false, can_update: false, can_delete: false },
-  editor: { can_read: true, can_create: true, can_update: true, can_delete: false },
-  full: { can_read: true, can_create: true, can_update: true, can_delete: true },
+  none: {
+    can_read: false,
+    can_create: false,
+    can_update: false,
+    can_delete: false,
+  },
+  view: {
+    can_read: true,
+    can_create: false,
+    can_update: false,
+    can_delete: false,
+  },
+  editor: {
+    can_read: true,
+    can_create: true,
+    can_update: true,
+    can_delete: false,
+  },
+  full: {
+    can_read: true,
+    can_create: true,
+    can_update: true,
+    can_delete: true,
+  },
 };
 
 const MODULE_CATEGORIES: ModuleCategory[] = [
@@ -117,32 +143,52 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         module: 'customers',
         label: 'Customers',
         description: 'Customer profile setup and account ownership.',
-        coverage: ['Customer master', 'HP customer picks', 'Sales customer picks'],
+        coverage: [
+          'Customer master',
+          'HP customer picks',
+          'Sales customer picks',
+        ],
       },
       {
         module: 'customer-nic',
         label: 'Edit NIC (credit / HP customers)',
-        description: 'Change the NIC of a customer who already has credit sales or HP agreements. A reason is required and logged.',
-        coverage: ['Edit permission unlocks the NIC field', 'Customers without credit or HP can be edited with Customers permission'],
+        description:
+          'Change the NIC of a customer who already has credit sales or HP agreements. A reason is required and logged.',
+        coverage: [
+          'Edit permission unlocks the NIC field',
+          'Customers without credit or HP can be edited with Customers permission',
+        ],
       },
       {
         module: 'items',
         label: 'Items & Inventory',
         description: 'Item master, stock operations, and batch visibility.',
-        coverage: ['Items', 'Stock levels', 'Stock transfers', 'Reorder alerts', 'Opening stock'],
+        coverage: [
+          'Items',
+          'Stock levels',
+          'Stock transfers',
+          'Reorder alerts',
+          'Opening stock',
+        ],
       },
-          {
-      module: 'price-revisions',
-      label: 'Price Revisions',
-      description: 'Change batch and standard sales prices with a reason and full history.',
-      coverage: ['Price history (read)', 'Sales price changes (create)', 'Purchase price changes and reversals stay Super Admin only'],
-    },
-    {
-      module: 'stock-adjustments',
-      label: 'Stock Adjustments',
-      description: 'Correct stock to a physical count with a required reason and note.',
-      coverage: ['Stock adjustments', 'Adjustment log'],
-    },
+      {
+        module: 'price-revisions',
+        label: 'Price Revisions',
+        description:
+          'Change batch and standard sales prices with a reason and full history.',
+        coverage: [
+          'Price history (read)',
+          'Sales price changes (create)',
+          'Purchase price changes and reversals stay Super Admin only',
+        ],
+      },
+      {
+        module: 'stock-adjustments',
+        label: 'Stock Adjustments',
+        description:
+          'Correct stock to a physical count with a required reason and note.',
+        coverage: ['Stock adjustments', 'Adjustment log'],
+      },
       {
         module: 'suppliers',
         label: 'Suppliers',
@@ -227,19 +273,38 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         module: 'sales',
         label: 'Sales',
         description: 'Sales invoices, returns, and customer collections.',
-        coverage: ['Sales invoices', 'Sales returns', 'Customer payments', 'Customer advances'],
+        coverage: [
+          'Sales invoices',
+          'Sales returns',
+          'Customer payments',
+          'Customer advances',
+        ],
       },
       {
         module: 'purchases',
         label: 'Purchases',
         description: 'Procurement flow from PO to supplier settlement.',
-        coverage: ['Purchase orders', 'Purchase receipts / GRN', 'Supplier payments'],
+        coverage: [
+          'Purchase orders',
+          'Purchase receipts / GRN',
+          'Supplier payments',
+        ],
       },
       {
         module: 'hire-purchase',
         label: 'Hire Purchase',
         description: 'Agreement creation, conversion, and returns.',
         coverage: ['HP agreements', 'HP to cash conversion', 'HP returns'],
+      },
+      {
+        module: 'hp-recovery',
+        label: 'Field Collections',
+        description:
+          'Review and process cash collections submitted by salesmen in the field.',
+        coverage: [
+          'View submitted collections (read)',
+          'Approve or reject collections (update)',
+        ],
       },
       {
         module: 'installments',
@@ -251,25 +316,41 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         module: 'reminder-letters',
         label: 'Reminder Letters',
         description: 'Arrears list, reminder letters 1-3 and seizing orders.',
-        coverage: ['Arrears list & print (read)', 'Record letters as printed (create)', 'Letter formats, timing, next print dates (update)'],
+        coverage: [
+          'Arrears list & print (read)',
+          'Record letters as printed (create)',
+          'Letter formats, timing, next print dates (update)',
+        ],
       },
       {
         module: 'warranty-claims',
         label: 'Warranty Claims',
-        description: 'Receive warranty claims by serial, send to supplier, repair, replace or reject.',
-        coverage: ['Claims list (read)', 'New claims (create)', 'Status changes & unit replacement (update)'],
+        description:
+          'Receive warranty claims by serial, send to supplier, repair, replace or reject.',
+        coverage: [
+          'Claims list (read)',
+          'New claims (create)',
+          'Status changes & unit replacement (update)',
+        ],
       },
       {
         module: 'warranty-lookup',
         label: 'Serial Lookup',
-        description: 'Look up a serial number for warranty status, sale, supplier and history.',
+        description:
+          'Look up a serial number for warranty status, sale, supplier and history.',
         coverage: ['Serial warranty lookup'],
       },
       {
         module: 'service',
         label: 'Service',
-        description: 'Service tickets, dispatches, repairs, and service billing.',
-        coverage: ['Service tickets', 'Supplier dispatches', 'Service invoicing', 'Service payments'],
+        description:
+          'Service tickets, dispatches, repairs, and service billing.',
+        coverage: [
+          'Service tickets',
+          'Supplier dispatches',
+          'Service invoicing',
+          'Service payments',
+        ],
       },
     ],
   },
@@ -282,26 +363,47 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
       {
         module: 'accounts',
         label: 'Finance & Treasury',
-        description: 'Ledger, vouchers, cheque clearing, expenses, and banking.',
-        coverage: ['Cheque clearing', 'Chart of accounts', 'Vouchers', 'Expenses', 'Banking'],
+        description:
+          'Ledger, vouchers, cheque clearing, expenses, and banking.',
+        coverage: [
+          'Cheque clearing',
+          'Chart of accounts',
+          'Vouchers',
+          'Expenses',
+          'Banking',
+        ],
       },
       {
         module: 'reports',
         label: 'Reports',
         description: 'Overview, trial balance, and day-end close.',
-        coverage: ['Overview report', 'Trial balance', 'Day-end preview', 'Day-end closing'],
+        coverage: [
+          'Overview report',
+          'Trial balance',
+          'Day-end preview',
+          'Day-end closing',
+        ],
       },
       {
         module: 'sms',
         label: 'SMS Notifications (Premium)',
-        description: 'View the SMS log, send custom messages and arrears reminders, resend or delete entries.',
-        coverage: ['SMS log (read)', 'Send / resend / custom SMS (create)', 'Delete log entries (delete)'],
+        description:
+          'View the SMS log, send custom messages and arrears reminders, resend or delete entries.',
+        coverage: [
+          'SMS log (read)',
+          'Send / resend / custom SMS (create)',
+          'Delete log entries (delete)',
+        ],
       },
       {
         module: 'sms-setup',
         label: 'SMS Setup (Premium)',
-        description: 'SMS templates, reminder timing and send switches. Only available after the vendor turns on SMS setup for this system.',
-        coverage: ['Open SMS Setup page (view)', 'Save settings & send test SMS (edit)'],
+        description:
+          'SMS templates, reminder timing and send switches. Only available after the vendor turns on SMS setup for this system.',
+        coverage: [
+          'Open SMS Setup page (view)',
+          'Save settings & send test SMS (edit)',
+        ],
       },
     ],
   },
@@ -345,7 +447,10 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         module: 'help-desk',
         label: 'Help Desk',
         description: 'Support requests sent to the system provider.',
-        coverage: ['View request status (read)', 'Submit new requests (create)'],
+        coverage: [
+          'View request status (read)',
+          'Submit new requests (create)',
+        ],
       },
       {
         module: 'settings',
@@ -358,28 +463,42 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
 ];
 
 const ALL_MODULES = Array.from(
-  new Set(MODULE_CATEGORIES.flatMap((category) => category.items.map((item) => item.module)))
+  new Set(
+    MODULE_CATEGORIES.flatMap((category) =>
+      category.items.map((item) => item.module),
+    ),
+  ),
 );
 
 const DEFAULT_EXPANDED = Object.fromEntries(
-  MODULE_CATEGORIES.map((category, index) => [category.name, index < 2])
+  MODULE_CATEGORIES.map((category, index) => [category.name, index < 2]),
 ) as Record<string, boolean>;
 
 export default function RolesPage() {
   const { isSuperAdmin, loading: authLoading } = useAuth();
   const router = useRouter();
   const [roles, setRoles] = useState<Role[]>([]);
-  const [permissions, setPermissions] = useState<Record<number, Record<string, Permission>>>({});
+  const [permissions, setPermissions] = useState<
+    Record<number, Record<string, Permission>>
+  >({});
   const [selectedRole, setSelectedRole] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveStatus, setSaveStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle');
   const [searchMod, setSearchMod] = useState('');
-  const [selectedMods, setSelectedMods] = useState<Record<string, Set<string>>>({});
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(DEFAULT_EXPANDED);
+  const [selectedMods, setSelectedMods] = useState<Record<string, Set<string>>>(
+    {},
+  );
+  const [expanded, setExpanded] =
+    useState<Record<string, boolean>>(DEFAULT_EXPANDED);
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ name: '', description: '' });
-  const [notice, setNotice] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
+  const [notice, setNotice] = useState<{
+    type: 'error' | 'success';
+    message: string;
+  } | null>(null);
 
   const fetchRoles = useCallback(async () => {
     setNotice(null);
@@ -392,7 +511,9 @@ export default function RolesPage() {
           if (current && roleRows.some((role) => role.id === current)) {
             return current;
           }
-          const editableRole = roleRows.find((role) => role.name !== 'Super Admin');
+          const editableRole = roleRows.find(
+            (role) => role.name !== 'Super Admin',
+          );
           return editableRole?.id ?? roleRows[0]?.id ?? null;
         });
       }
@@ -408,7 +529,9 @@ export default function RolesPage() {
 
   const fetchPermissions = useCallback(async (roleId: number) => {
     try {
-      const response = await api.get<Permission[]>(`/v1/permissions?role_id=${roleId}`);
+      const response = await api.get<Permission[]>(
+        `/v1/permissions?role_id=${roleId}`,
+      );
       if (response.success && response.data) {
         const map: Record<string, Permission> = {};
         response.data.forEach((permission) => {
@@ -459,31 +582,39 @@ export default function RolesPage() {
 
   const getPerm = useCallback(
     (roleId: number, module: string) => permissions[roleId]?.[module],
-    [permissions]
+    [permissions],
   );
 
   const getPreset = useCallback(
     (roleId: number, module: string): Preset => {
       const permission = getPerm(roleId, module);
       if (!permission?.can_read) return 'none';
-      if (permission.can_delete && permission.can_create && permission.can_update) return 'full';
+      if (
+        permission.can_delete &&
+        permission.can_create &&
+        permission.can_update
+      )
+        return 'full';
       if (permission.can_create && permission.can_update) return 'editor';
       return 'view';
     },
-    [getPerm]
+    [getPerm],
   );
 
-  const setPreset = useCallback((roleId: number, module: string, preset: Preset) => {
-    const values = PERM_MAP[preset];
-    setPermissions((current) => {
-      const rolePermissions = { ...(current[roleId] || {}) };
-      rolePermissions[module] = {
-        ...(rolePermissions[module] || { module, role_id: roleId }),
-        ...values,
-      } as Permission;
-      return { ...current, [roleId]: rolePermissions };
-    });
-  }, []);
+  const setPreset = useCallback(
+    (roleId: number, module: string, preset: Preset) => {
+      const values = PERM_MAP[preset];
+      setPermissions((current) => {
+        const rolePermissions = { ...(current[roleId] || {}) };
+        rolePermissions[module] = {
+          ...(rolePermissions[module] || { module, role_id: roleId }),
+          ...values,
+        } as Permission;
+        return { ...current, [roleId]: rolePermissions };
+      });
+    },
+    [],
+  );
 
   const toggleModSelection = (categoryName: string, module: string) => {
     setSelectedMods((current) => {
@@ -513,15 +644,17 @@ export default function RolesPage() {
   };
 
   const toggleExpanded = (categoryName: string) => {
-    setExpanded((current) => ({ ...current, [categoryName]: !current[categoryName] }));
+    setExpanded((current) => ({
+      ...current,
+      [categoryName]: !current[categoryName],
+    }));
   };
 
   const setAllExpanded = (value: boolean) => {
     setExpanded(
-      Object.fromEntries(MODULE_CATEGORIES.map((category) => [category.name, value])) as Record<
-        string,
-        boolean
-      >
+      Object.fromEntries(
+        MODULE_CATEGORIES.map((category) => [category.name, value]),
+      ) as Record<string, boolean>,
     );
   };
 
@@ -529,11 +662,13 @@ export default function RolesPage() {
     roleId: number,
     categoryName: string,
     modules: string[],
-    preset: Preset
+    preset: Preset,
   ) => {
     const selected = selectedMods[categoryName];
     const targets =
-      selected && selected.size > 0 ? modules.filter((module) => selected.has(module)) : modules;
+      selected && selected.size > 0
+        ? modules.filter((module) => selected.has(module))
+        : modules;
 
     targets.forEach((module) => setPreset(roleId, module, preset));
 
@@ -554,7 +689,10 @@ export default function RolesPage() {
         await fetchRoles();
         setSelectedRole(createdRole.id);
         setPermissions((current) => ({ ...current, [createdRole.id]: {} }));
-        setNotice({ type: 'success', message: `Role "${createdRole.name}" created.` });
+        setNotice({
+          type: 'success',
+          message: `Role "${createdRole.name}" created.`,
+        });
       }
     } catch (error: unknown) {
       setNotice({
@@ -567,7 +705,15 @@ export default function RolesPage() {
   const confirm = useConfirm();
   const saveAll = async () => {
     if (!selectedRole || isSuperAdminRole) return;
-    if (!(await confirm(saveChangesConfirm(`permissions for ${currentRole?.name ?? 'this role'}`, 'Users with this role will get the new access rights the next time they load a page.')))) return;
+    if (
+      !(await confirm(
+        saveChangesConfirm(
+          `permissions for ${currentRole?.name ?? 'this role'}`,
+          'Users with this role will get the new access rights the next time they load a page.',
+        ),
+      ))
+    )
+      return;
 
     setSaving(true);
     setSaveStatus('saving');
@@ -585,9 +731,12 @@ export default function RolesPage() {
         };
       });
 
-      const response = await api.put<Permission[]>(`/v1/permissions/${selectedRole}`, {
-        permissions: payload,
-      });
+      const response = await api.put<Permission[]>(
+        `/v1/permissions/${selectedRole}`,
+        {
+          permissions: payload,
+        },
+      );
 
       if (response.success && response.data) {
         const map: Record<string, Permission> = {};
@@ -596,14 +745,20 @@ export default function RolesPage() {
         });
         setPermissions((current) => ({ ...current, [selectedRole]: map }));
         setSaveStatus('saved');
-        setNotice({ type: 'success', message: 'Permission matrix saved successfully.' });
+        setNotice({
+          type: 'success',
+          message: 'Permission matrix saved successfully.',
+        });
         window.setTimeout(() => setSaveStatus('idle'), 2000);
       }
     } catch (error: unknown) {
       setSaveStatus('error');
       setNotice({
         type: 'error',
-        message: getApiErrorMessage(error, 'Unable to save the permission matrix.'),
+        message: getApiErrorMessage(
+          error,
+          'Unable to save the permission matrix.',
+        ),
       });
       window.setTimeout(() => setSaveStatus('idle'), 3000);
     } finally {
@@ -628,12 +783,14 @@ export default function RolesPage() {
           return target.includes(normalizedSearch);
         }),
       })).filter((category) => category.items.length > 0),
-    [normalizedSearch]
+    [normalizedSearch],
   );
 
   const accessibleCount = useMemo(() => {
     if (!currentRole || isSuperAdminRole) return ALL_MODULES.length;
-    return ALL_MODULES.filter((module) => getPreset(activeRoleId, module) !== 'none').length;
+    return ALL_MODULES.filter(
+      (module) => getPreset(activeRoleId, module) !== 'none',
+    ).length;
   }, [activeRoleId, currentRole, getPreset, isSuperAdminRole]);
 
   if (loading) {
@@ -666,14 +823,18 @@ export default function RolesPage() {
         }
       />
 
-      {notice && <OperationNotice type={notice.type}>{notice.message}</OperationNotice>}
+      {notice && (
+        <OperationNotice type={notice.type}>{notice.message}</OperationNotice>
+      )}
 
       <section className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             Roles
           </div>
-          <div className="mt-2 text-2xl font-bold text-slate-950">{roles.length}</div>
+          <div className="mt-2 text-2xl font-bold text-slate-950">
+            {roles.length}
+          </div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -726,7 +887,9 @@ export default function RolesPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-slate-900">{role.name}</span>
+                          <span className="text-sm font-semibold text-slate-900">
+                            {role.name}
+                          </span>
                           {locked && (
                             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
                               Locked
@@ -737,7 +900,9 @@ export default function RolesPage() {
                           {role.description || 'No description provided.'}
                         </p>
                       </div>
-                      {active && <Check className="mt-0.5 h-4 w-4 text-indigo-600" />}
+                      {active && (
+                        <Check className="mt-0.5 h-4 w-4 text-indigo-600" />
+                      )}
                     </div>
                   </button>
                 );
@@ -752,7 +917,9 @@ export default function RolesPage() {
               <div className="flex flex-col gap-4 border-b border-slate-200 p-4 xl:flex-row xl:items-center xl:justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-lg font-bold text-slate-950">{currentRole.name}</span>
+                    <span className="text-lg font-bold text-slate-950">
+                      {currentRole.name}
+                    </span>
                     {isSuperAdminRole && (
                       <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-slate-500">
                         Implicit full access
@@ -760,7 +927,8 @@ export default function RolesPage() {
                     )}
                   </div>
                   <p className="mt-1 text-sm text-slate-500">
-                    {currentRole.description || 'Use the matrix below to define what this role can access.'}
+                    {currentRole.description ||
+                      'Use the matrix below to define what this role can access.'}
                   </p>
                 </div>
 
@@ -806,26 +974,35 @@ export default function RolesPage() {
 
               <div className="flex flex-wrap items-center gap-4 p-4 text-xs font-medium text-slate-500">
                 <span>
-                  {saveStatus === 'saving' && 'Persisting permission changes...'}
+                  {saveStatus === 'saving' &&
+                    'Persisting permission changes...'}
                   {saveStatus === 'saved' && 'Changes saved.'}
                   {saveStatus === 'error' && 'Save failed. Please retry.'}
-                  {saveStatus === 'idle' && 'Select one module, a subset, or an entire category before applying a preset.'}
+                  {saveStatus === 'idle' &&
+                    'Select one module, a subset, or an entire category before applying a preset.'}
                 </span>
               </div>
             </section>
 
             {isSuperAdminRole && (
               <OperationNotice type="success">
-                Super Admin keeps implicit access to every module and cannot be edited from the matrix.
+                Super Admin keeps implicit access to every module and cannot be
+                edited from the matrix.
               </OperationNotice>
             )}
 
             {filteredCategories.map((category) => {
-              const modules = Array.from(new Set(category.items.map((item) => item.module)));
+              const modules = Array.from(
+                new Set(category.items.map((item) => item.module)),
+              );
               const selected = selectedMods[category.name];
               const selectedCount = selected?.size ?? 0;
-              const allSelected = modules.length > 0 && modules.every((module) => selected?.has(module));
-              const enabledCount = modules.filter((module) => getPreset(activeRoleId, module) !== 'none').length;
+              const allSelected =
+                modules.length > 0 &&
+                modules.every((module) => selected?.has(module));
+              const enabledCount = modules.filter(
+                (module) => getPreset(activeRoleId, module) !== 'none',
+              ).length;
               const isOpen = expanded[category.name];
 
               return (
@@ -850,7 +1027,9 @@ export default function RolesPage() {
                         <category.icon className="h-5 w-5 text-slate-700" />
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-slate-800">{category.name}</span>
+                            <span className="text-sm font-semibold text-slate-800">
+                              {category.name}
+                            </span>
                             <span className="text-xs text-slate-400">
                               {enabledCount}/{modules.length} enabled
                             </span>
@@ -861,7 +1040,8 @@ export default function RolesPage() {
                             )}
                           </div>
                           <p className="mt-1 text-xs text-slate-500">
-                            Expand to assign presets to individual modules and covered functions.
+                            Expand to assign presets to individual modules and
+                            covered functions.
                           </p>
                         </div>
                       </button>
@@ -869,7 +1049,9 @@ export default function RolesPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => toggleCategorySelection(category.name, modules)}
+                          onClick={() =>
+                            toggleCategorySelection(category.name, modules)
+                          }
                           disabled={isSuperAdminRole}
                           className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                         >
@@ -878,7 +1060,9 @@ export default function RolesPage() {
                         {selectedCount > 0 && (
                           <button
                             type="button"
-                            onClick={() => clearCategorySelection(category.name)}
+                            onClick={() =>
+                              clearCategorySelection(category.name)
+                            }
                             disabled={isSuperAdminRole}
                             className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                           >
@@ -896,14 +1080,16 @@ export default function RolesPage() {
                                   activeRoleId,
                                   category.name,
                                   modules,
-                                  preset.key
+                                  preset.key,
                                 )
                               }
                               disabled={isSuperAdminRole}
                               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${preset.className}`}
                             >
                               <Icon className="h-3.5 w-3.5" />
-                              {selectedCount > 0 ? `Apply ${preset.label}` : preset.label}
+                              {selectedCount > 0
+                                ? `Apply ${preset.label}`
+                                : preset.label}
                             </button>
                           );
                         })}
@@ -927,7 +1113,9 @@ export default function RolesPage() {
                             <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
                               <button
                                 type="button"
-                                onClick={() => toggleModSelection(category.name, item.module)}
+                                onClick={() =>
+                                  toggleModSelection(category.name, item.module)
+                                }
                                 disabled={isSuperAdminRole}
                                 className="flex flex-1 items-start gap-3 text-left disabled:cursor-not-allowed"
                               >
@@ -949,7 +1137,9 @@ export default function RolesPage() {
                                       {item.module}
                                     </span>
                                   </div>
-                                  <p className="mt-1 text-sm text-slate-500">{item.description}</p>
+                                  <p className="mt-1 text-sm text-slate-500">
+                                    {item.description}
+                                  </p>
                                   <div className="mt-3 flex flex-wrap gap-2">
                                     {item.coverage.map((coverage) => (
                                       <span
@@ -973,7 +1163,13 @@ export default function RolesPage() {
                                     <button
                                       key={presetOption.key}
                                       type="button"
-                                      onClick={() => setPreset(activeRoleId, item.module, presetOption.key)}
+                                      onClick={() =>
+                                        setPreset(
+                                          activeRoleId,
+                                          item.module,
+                                          presetOption.key,
+                                        )
+                                      }
                                       disabled={isSuperAdminRole}
                                       className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                                         preset === presetOption.key
@@ -1004,7 +1200,11 @@ export default function RolesPage() {
                 disabled={saving || isSuperAdminRole}
                 className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
-                {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                {saving ? (
+                  <LoaderCircle className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
                 {saving ? 'Saving...' : 'Save All Changes'}
               </button>
             </div>
@@ -1027,7 +1227,9 @@ export default function RolesPage() {
             <OperationField label="Role name" required>
               <input
                 value={form.name}
-                onChange={(event) => setForm({ ...form, name: event.target.value })}
+                onChange={(event) =>
+                  setForm({ ...form, name: event.target.value })
+                }
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
                 placeholder="e.g. Branch Manager"
                 required
@@ -1037,7 +1239,9 @@ export default function RolesPage() {
             <OperationField label="Description">
               <textarea
                 value={form.description}
-                onChange={(event) => setForm({ ...form, description: event.target.value })}
+                onChange={(event) =>
+                  setForm({ ...form, description: event.target.value })
+                }
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
                 rows={4}
                 placeholder="What can this role do?"
