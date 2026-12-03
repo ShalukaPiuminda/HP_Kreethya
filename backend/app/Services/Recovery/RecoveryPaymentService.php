@@ -10,6 +10,7 @@ use App\Models\TInstalment;
 use App\Models\User;
 use App\Services\HPService;
 use App\Services\Notifications\RecoveryNotifier;
+use App\Services\Sms\SmsService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -22,8 +23,11 @@ class RecoveryPaymentService
 {
     private const UNPAID_STATUSES = ['pending', 'partial'];
 
-    public function __construct(private readonly HPService $hpService, private readonly RecoveryNotifier $notifier)
-    {
+    public function __construct(
+        private readonly HPService $hpService,
+        private readonly RecoveryNotifier $notifier,
+        private readonly SmsService $sms,
+    ) {
     }
 
     public function submit(THirePurchaseSum $agreement, RecoveryVisit $visit, array $data, User $user): RecoveryPaymentSubmission
@@ -67,7 +71,7 @@ class RecoveryPaymentService
             ]);
         }
 
-        return RecoveryPaymentSubmission::create([
+        $submission = RecoveryPaymentSubmission::create([
             'reference_number' => $this->nextReference($user->BC),
             'user_id' => $user->id,
             'customer_id' => $data['customer_id'],
@@ -82,6 +86,14 @@ class RecoveryPaymentService
             'BC' => $user->BC,
             'UID' => $user->username,
         ]);
+
+        if (config('recovery.auto_approve_verified_visits') && $visit->visit_status === 'arrived') {
+            $submission = $this->approve($submission, $user);
+        }
+
+        $this->notifier->collectionSubmitted($submission);
+
+        return $submission;
     }
 
     public function approve(RecoveryPaymentSubmission $submission, User $admin): RecoveryPaymentSubmission
@@ -126,6 +138,8 @@ class RecoveryPaymentService
             ]);
 
             $this->notifier->payment($locked);
+            $this->sms->notifyRecoveryPayment($agreement, (float) $locked->amount, $admin);
+
             return $locked;
         });
     }

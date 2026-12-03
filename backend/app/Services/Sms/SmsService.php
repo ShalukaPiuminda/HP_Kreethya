@@ -33,6 +33,7 @@ class SmsService
             'advance' => 'Dear {customer_name}, we received an advance payment of Rs.{paid_amount} (Ref {invoice_no}). Thank you - {company_name}',
             'arrears' => 'Dear {customer_name}, your installment for {invoice_no} of Rs.{arrears_amount} is overdue since {due_date}. Please settle soon - {company_name}',
             'reminder' => 'Dear {customer_name}, your installment of Rs.{amount} for {invoice_no} is due on {due_date} - {company_name}',
+            'recovery_payment' => 'Dear {customer_name}, your payment of Rs.{paid_amount} for {invoice_no} is done. Outstanding balance: Rs.{balance}. Thank you - {company_name}',
         ],
     ];
 
@@ -181,6 +182,34 @@ class SmsService
             ]);
 
             return $this->send('payment', $this->hpPhone($agreement), $message, [
+                'invoice_no' => $agreement->invoice_no,
+                'customer_code' => $agreement->customer_code,
+                'customer_name' => $agreement->customer_name,
+                'BC' => $agreement->BC,
+            ], $user);
+        });
+    }
+
+    /**
+     * Payment-done confirmation for a field cash collection (hp-recovering app).
+     */
+    public function notifyRecoveryPayment(THirePurchaseSum $agreement, float $paidAmount, User $user): string
+    {
+        return $this->guard(function () use ($agreement, $paidAmount, $user) {
+            $settings = $this->settings();
+            if (!$settings['send_payment'] || $paidAmount <= 0) {
+                return 'disabled';
+            }
+
+            $message = $this->render($settings['templates']['recovery_payment'], [
+                'customer_name' => $agreement->customer_name,
+                'invoice_no' => $agreement->agreement_no ?: $agreement->invoice_no,
+                'paid_amount' => $paidAmount,
+                'amount' => $paidAmount,
+                'balance' => (float) $agreement->outstanding_amount,
+            ]);
+
+            return $this->send('recovery_payment', $this->hpPhone($agreement), $message, [
                 'invoice_no' => $agreement->invoice_no,
                 'customer_code' => $agreement->customer_code,
                 'customer_name' => $agreement->customer_name,

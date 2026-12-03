@@ -59,9 +59,12 @@ class RecoveryCustomerController extends BaseController
             ->whereIn('customer_id', $customers->pluck('id'))->pluck('customer_id')->flip();
 
         $today = today();
+        // Only a fully approved submission counts as "collected" — a still-pending
+        // one means the salesman visited and submitted, but the money isn't
+        // confirmed posted yet, so the stop should still read as just "Visited".
         $collections = RecoveryPaymentSubmission::where('user_id', $user->id)
             ->where('BC', $user->BC)->whereDate('submitted_at', $today)
-            ->where('status', '!=', 'rejected')->whereIn('customer_id', $customers->pluck('id'))
+            ->where('status', 'approved')->whereIn('customer_id', $customers->pluck('id'))
             ->pluck('customer_id')->flip();
         $area = $route->area?->name;
         $rows = collect($customers->items())->map(function (Customer $customer) use ($today, $visitedToday, $collections, $area) {
@@ -155,7 +158,19 @@ class RecoveryCustomerController extends BaseController
             ->orderByDesc('invoice_date')
             ->get();
 
-        $rows = $agreements->map(fn (THirePurchaseSum $agreement) => $this->summariseAgreement($agreement, $today));
+        // Agreements with money payable now (arrears/due today) lead the list,
+        // so the salesman sees what needs collecting before anything else.
+        $rows = $agreements->map(fn (THirePurchaseSum $agreement) => $this->summariseAgreement($agreement, $today))
+            ->sort(function (array $a, array $b) {
+                $aDue = $a['payable_now'] > 0;
+                $bDue = $b['payable_now'] > 0;
+                if ($aDue !== $bDue) {
+                    return $aDue ? -1 : 1;
+                }
+
+                return ($a['next_due_date'] ?? '9999') <=> ($b['next_due_date'] ?? '9999');
+            })
+            ->values();
 
         return $this->successResponse($rows);
     }

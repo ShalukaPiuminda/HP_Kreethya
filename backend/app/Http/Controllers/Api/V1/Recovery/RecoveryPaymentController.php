@@ -74,7 +74,11 @@ class RecoveryPaymentController extends BaseController
             throw $e;
         }
 
-        return $this->successResponse($this->present($submission), 'Collection submitted and awaiting admin approval.', 201);
+        return $this->successResponse(
+            $this->present($submission),
+            $submission->status === 'approved' ? 'Collection recorded and posted.' : 'Collection submitted and awaiting admin approval.',
+            201
+        );
     }
 
     private const STATUSES = ['pending', 'approved', 'rejected', 'reversed'];
