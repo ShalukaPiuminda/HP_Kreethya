@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Map, Route as RouteIcon } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
+import { api } from '@/lib/api';
+import type { Collector } from '@/lib/collectors';
 
 interface AreaRecord extends CrudRecord {
   name: string;
@@ -12,13 +14,23 @@ interface AreaRecord extends CrudRecord {
 interface RouteRecord extends CrudRecord {
   name: string;
   area_id: number;
+  collector_id: number | null;
   area?: { id: number; name: string };
+  collector?: { id: number; name: string } | null;
 }
 
 export default function AreasPage() {
   const [areas, setAreas] = useState<AreaRecord[]>([]);
+  const [collectors, setCollectors] = useState<Collector[]>([]);
   const handleAreasChange = useCallback((records: AreaRecord[]) => {
     setAreas(records);
+  }, []);
+
+  useEffect(() => {
+    api
+      .getAll<Collector>('/v1/collectors')
+      .then((response) => setCollectors(response.data || []))
+      .catch(() => {});
   }, []);
 
   return (
@@ -67,7 +79,7 @@ export default function AreasPage() {
         singular="Route"
         plural="Routes"
         icon={RouteIcon}
-        initialValues={{ name: '', area_id: '' }}
+        initialValues={{ name: '', area_id: '', collector_id: '' }}
         searchKeys={['name']}
         fields={[
           {
@@ -87,6 +99,18 @@ export default function AreasPage() {
               label: area.name,
             })),
           },
+          {
+            name: 'collector_id',
+            label: 'Collector',
+            type: 'select',
+            nullable: true,
+            valueType: 'number',
+            help: 'The field collector assigned to this route — required for them to use the HP-Recovering app.',
+            options: collectors.map((collector) => ({
+              value: String(collector.id),
+              label: collector.name,
+            })),
+          },
         ]}
         columns={[
           {
@@ -100,6 +124,11 @@ export default function AreasPage() {
             key: 'area',
             label: 'Area',
             render: (record) => record.area?.name || '-',
+          },
+          {
+            key: 'collector',
+            label: 'Collector',
+            render: (record) => record.collector?.name || '-',
           },
         ]}
       />

@@ -22,7 +22,7 @@ class RouteController extends BranchScopedCrudController
     {
         return [
             'name' => [$model ? 'sometimes' : 'required', 'string', 'max:100'],
-            'salesman_id' => ['sometimes', 'nullable', 'integer', Rule::exists('m_salesmen', 'id')->where('BC', $this->branchCode())],
+            'collector_id' => ['sometimes', 'nullable', 'integer', Rule::exists('collectors', 'id')->where('BC', $this->branchCode())],
             'area_id' => [
                 $model ? 'sometimes' : 'required',
                 'integer',
@@ -34,7 +34,7 @@ class RouteController extends BranchScopedCrudController
 
     protected function relationships(): array
     {
-        return ['area'];
+        return ['area', 'collector'];
     }
 
     protected function searchableColumns(): array

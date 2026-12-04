@@ -9,8 +9,8 @@ use App\Services\Notifications\RecoveryNotifier;
 /**
  * Push-notification analog of Sms\InstallmentReminderService::sendDueReminders() —
  * same "due in N days, unpaid, active agreement" query, but aimed at the
- * salesman responsible for the customer instead of texting the customer.
- * One batched push per salesman per day, not one per installment.
+ * collector responsible for the customer instead of texting the customer.
+ * One batched push per collector per day, not one per installment.
  */
 class DueReminderService
 {
@@ -20,24 +20,24 @@ class DueReminderService
     {
     }
 
-    /** @return array<int,int> salesman user_id => count of due-soon customers notified */
+    /** @return array<int,int> collector user_id => count of due-soon customers notified */
     public function runDaily(): array
     {
         $days = (int) config('recovery.due_reminder_days_before');
         $dueDate = today()->addDays($days);
 
-        $bySalesman = TInstalment::query()
+        $byCollector = TInstalment::query()
             ->whereIn('status', self::UNPAID_STATUSES)
             ->whereDate('instalment_date', $dueDate)
             ->where('balance_amount', '>', 0)
             ->with('sum.customer.route')
             ->get()
-            ->filter(fn (TInstalment $instalment) => $instalment->sum?->status === 'active' && $instalment->sum->customer?->route?->salesman_id)
-            ->groupBy(fn (TInstalment $instalment) => $instalment->sum->customer->route->salesman_id);
+            ->filter(fn (TInstalment $instalment) => $instalment->sum?->status === 'active' && $instalment->sum->customer?->route?->collector_id)
+            ->groupBy(fn (TInstalment $instalment) => $instalment->sum->customer->route->collector_id);
 
         $counts = [];
-        foreach ($bySalesman as $salesmanId => $instalments) {
-            $user = User::where('salesman_id', $salesmanId)->first();
+        foreach ($byCollector as $collectorId => $instalments) {
+            $user = User::where('collector_id', $collectorId)->first();
             if (! $user) {
                 continue;
             }

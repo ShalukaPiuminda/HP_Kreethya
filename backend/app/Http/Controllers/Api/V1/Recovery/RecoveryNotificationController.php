@@ -50,7 +50,7 @@ class RecoveryNotificationController extends BaseController
             'title' => ['required', 'string', 'max:100'],
             'body' => ['required', 'string', 'max:1000'],
         ]);
-        $employee = User::where('BC', $request->user()->BC)->whereNotNull('salesman_id')->findOrFail($data['user_id']);
+        $employee = User::where('BC', $request->user()->BC)->whereNotNull('collector_id')->findOrFail($data['user_id']);
         $notifier->instruction($employee, $data['title'], $data['body']);
 
         return $this->successResponse(null, 'Instruction sent.', 201);

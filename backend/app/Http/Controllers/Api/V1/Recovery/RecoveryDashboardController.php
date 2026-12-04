@@ -3,17 +3,18 @@
 namespace App\Http\Controllers\Api\V1\Recovery;
 
 use App\Http\Controllers\Api\V1\BaseController;
-use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesSalesmanRoute;
+use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorRoute;
 use App\Models\Customer;
 use App\Models\RecoveryPaymentSubmission;
 use App\Models\RecoveryVisit;
+use App\Models\CollectorTarget;
 use App\Models\SalesTarget;
 use App\Models\TInstalment;
 use Illuminate\Http\Request;
 
 class RecoveryDashboardController extends BaseController
 {
-    use ResolvesSalesmanRoute;
+    use ResolvesCollectorRoute;
 
     private const UNPAID_STATUSES = ['pending', 'partial'];
 
@@ -25,7 +26,14 @@ class RecoveryDashboardController extends BaseController
 
         $customers = Customer::where('BC', $user->BC)->where('route_id', $route->id)->get(['id', 'Code']);
         $customerCodes = $customers->pluck('Code');
-        $monthlyTarget = (float) SalesTarget::where('BC', $user->BC)
+
+        $personalTarget = $user->collector_id ? (float) CollectorTarget::where('BC', $user->BC)
+            ->where('collector_id', $user->collector_id)
+            ->where('target_year', $today->year)
+            ->where('target_month', $today->month)
+            ->value('collection_target') : 0.0;
+        $targetIsPersonal = $personalTarget > 0;
+        $monthlyTarget = $targetIsPersonal ? $personalTarget : (float) SalesTarget::where('BC', $user->BC)
             ->where('target_year', $today->year)
             ->where('target_month', $today->month)
             ->value('collection_target');
@@ -82,6 +90,7 @@ class RecoveryDashboardController extends BaseController
                 'todays_submitted' => $todaysSubmitted,
                 'todays_pending' => $todaysPending,
                 'daily_collection_target' => $dailyTarget,
+                'target_is_personal' => $targetIsPersonal,
                 'hp_outstanding' => $hpOutstanding,
                 'hp_arrears' => $hpArrears,
                 'hp_due_today' => $hpDueToday,

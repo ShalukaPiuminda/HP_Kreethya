@@ -13,10 +13,10 @@ class RecoveryProfileController extends BaseController
 {
     public function show(Request $request)
     {
-        $user = $request->user()->load(['role', 'salesman']);
+        $user = $request->user()->load(['role', 'collector']);
 
-        $routes = $user->salesman_id
-            ? MRoute::with('area')->where('salesman_id', $user->salesman_id)->where('BC', $user->BC)->get()
+        $routes = $user->collector_id
+            ? MRoute::with('area')->where('collector_id', $user->collector_id)->where('BC', $user->BC)->get()
             : collect();
         $branch = BranchDel::where('bccode', $user->BC)->first(['name', 'latitude as lat', 'longitude as lng']);
         $now = now();
@@ -25,15 +25,15 @@ class RecoveryProfileController extends BaseController
         return $this->successResponse([
             'id' => $user->id,
             'username' => $user->username,
-            'name' => $user->salesman?->name ?? $user->username,
-            'employeeId' => $user->salesman_id ? sprintf('EMP-%04d', $user->salesman_id) : null,
-            'phone' => $user->salesman?->phone,
-            'photoUrl' => $user->salesman?->photo_url ?? $user->photo_url,
+            'name' => $user->collector?->name ?? $user->username,
+            'employeeId' => $user->collector_id ? sprintf('COL-%04d', $user->collector_id) : null,
+            'phone' => $user->collector?->phone,
+            'photoUrl' => $user->photo_url,
             'email' => $user->email,
             'role' => $user->role?->name,
             'branch' => $branch?->name ?? $user->BC,
             'branch_location' => $branch,
-            'salesman' => $user->salesman,
+            'collector' => $user->collector,
             'route' => $routes->first(),
             'areas' => $routes->pluck('area.name')->filter()->unique()->values(),
             'stats' => [

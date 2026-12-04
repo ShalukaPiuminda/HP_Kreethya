@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Recovery;
 
 use App\Http\Controllers\Api\V1\BaseController;
-use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesSalesmanRoute;
+use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorRoute;
 use App\Models\RecoveryPaymentSubmission;
 use App\Models\RecoveryVisit;
 use App\Models\THirePurchaseSum;
@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 class RecoveryPaymentController extends BaseController
 {
-    use ResolvesSalesmanRoute;
+    use ResolvesCollectorRoute;
 
     public function __construct(private readonly RecoveryPaymentService $payments)
     {

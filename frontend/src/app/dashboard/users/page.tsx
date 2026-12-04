@@ -64,7 +64,10 @@ export default function UsersPage() {
     e.preventDefault();
     setNotice(null);
     try {
-      await api.post('/v1/users', { ...form, role_id: parseInt(form.role_id) });
+      await api.post('/v1/users', {
+        ...form,
+        role_id: parseInt(form.role_id),
+      });
       setShowCreate(false);
       setForm({ username: '', email: '', password: '', role_id: '' });
       fetchData();

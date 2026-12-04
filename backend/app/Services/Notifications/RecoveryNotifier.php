@@ -38,11 +38,11 @@ class RecoveryNotifier
 
     public function customersAssigned(MRoute $route): void
     {
-        if (! $route->salesman_id) {
+        if (! $route->collector_id) {
             return;
         }
 
-        $users = User::where('salesman_id', $route->salesman_id)->where('BC', $route->BC)->pluck('id');
+        $users = User::where('collector_id', $route->collector_id)->where('BC', $route->BC)->pluck('id');
         foreach ($users as $id) {
             $this->record($id, 'Customers assigned', 'Review the updated customers on your assigned route.',
                 ['type' => 'customers_assigned'], 'Your customer assignments have changed.', ['type' => 'customers_assigned']);

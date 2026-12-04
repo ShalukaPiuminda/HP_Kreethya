@@ -35,7 +35,7 @@ class AppServiceProvider extends ServiceProvider
         });
 
         MRoute::saved(static function (MRoute $route) {
-            if ($route->wasChanged('salesman_id') && $route->customers()->where('BC', $route->BC)->exists()) {
+            if ($route->wasChanged('collector_id') && $route->customers()->where('BC', $route->BC)->exists()) {
                 app(RecoveryNotifier::class)->customersAssigned($route);
             }
         });

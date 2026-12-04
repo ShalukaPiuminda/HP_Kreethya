@@ -8,21 +8,21 @@ use App\Models\User;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Centralises the ownership check behind every recovery endpoint: a salesman
+ * Centralises the ownership check behind every recovery endpoint: a collector
  * may only see customers/agreements on the single route assigned to them.
  */
-trait ResolvesSalesmanRoute
+trait ResolvesCollectorRoute
 {
     private function resolveRoute(User $user): MRoute
     {
-        if (! $user->salesman_id) {
-            throw ValidationException::withMessages(['salesman_id' => 'No salesman profile linked to this account.']);
+        if (! $user->collector_id) {
+            throw ValidationException::withMessages(['collector_id' => 'No collector profile linked to this account.']);
         }
 
-        $route = MRoute::where('salesman_id', $user->salesman_id)->where('BC', $user->BC)->first();
+        $route = MRoute::where('collector_id', $user->collector_id)->where('BC', $user->BC)->first();
 
         if (! $route) {
-            throw ValidationException::withMessages(['route_id' => 'No route is currently assigned to this salesman.']);
+            throw ValidationException::withMessages(['route_id' => 'No route is currently assigned to this collector.']);
         }
 
         return $route;

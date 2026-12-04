@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Recovery;
 
 use App\Http\Controllers\Api\V1\BaseController;
-use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesSalesmanRoute;
+use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorRoute;
 use App\Models\RecoveryPaymentSubmission;
 use App\Models\THirePurchaseSum;
 use App\Models\TInstalment;
@@ -17,7 +17,7 @@ use Illuminate\Http\Request;
  */
 class RecoveryAgreementController extends BaseController
 {
-    use ResolvesSalesmanRoute;
+    use ResolvesCollectorRoute;
 
     private const UNPAID_STATUSES = ['pending', 'partial'];
 

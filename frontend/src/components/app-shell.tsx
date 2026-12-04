@@ -205,6 +205,12 @@ const NAV_GROUPS: NavGroup[] = [
         module: 'salesmen',
       },
       {
+        label: 'Collectors',
+        href: '/dashboard/collectors',
+        icon: UsersRound,
+        module: 'collectors',
+      },
+      {
         label: 'Return Reasons',
         href: '/dashboard/sales-return-reasons',
         icon: MessageSquareWarning,
@@ -262,6 +268,18 @@ const NAV_GROUPS: NavGroup[] = [
         label: 'Field Collections',
         href: '/dashboard/recovery-collections',
         icon: HandCoins,
+        module: 'hp-recovery',
+      },
+      {
+        label: 'Collector Targets',
+        href: '/dashboard/recovery-targets',
+        icon: Target,
+        module: 'hp-recovery',
+      },
+      {
+        label: 'Collector Summary',
+        href: '/dashboard/recovery-summary',
+        icon: ChartNoAxesCombined,
         module: 'hp-recovery',
       },
       {

@@ -13,7 +13,7 @@ export default function SalespeoplePage() {
   return (
     <CrudWorkspace<SalespersonRecord>
       title="Salespeople"
-      description="Maintain branch sales representatives used by invoices, routes, and performance reporting."
+      description="Maintain branch sales representatives used by Sales invoices and reporting."
       endpoint="/v1/salesmen"
       module="salesmen"
       singular="Salesperson"

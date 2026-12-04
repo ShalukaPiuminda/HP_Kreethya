@@ -25,18 +25,18 @@ class RecoveryApprovalController extends BaseController
     {
         $validated = $request->validate([
             'status' => ['nullable', Rule::in(self::STATUSES)],
-            'salesman_id' => ['nullable', 'integer'],
+            'collector_id' => ['nullable', 'integer'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
 
         $base = RecoveryPaymentSubmission::query()
             ->where('BC', $request->user()->BC)
-            ->when($validated['salesman_id'] ?? null, fn ($q, $salesmanId) => $q->whereIn(
+            ->when($validated['collector_id'] ?? null, fn ($q, $collectorId) => $q->whereIn(
                 'user_id',
-                User::where('salesman_id', $salesmanId)->where('BC', $request->user()->BC)->pluck('id')
+                User::where('collector_id', $collectorId)->where('BC', $request->user()->BC)->pluck('id')
             ));
 
-        // Totals cover every status for the current salesman filter, regardless
+        // Totals cover every status for the current collector filter, regardless
         // of which status the table rows below are narrowed to.
         $totals = [];
         foreach (self::STATUSES as $key) {

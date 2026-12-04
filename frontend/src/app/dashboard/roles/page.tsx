@@ -264,6 +264,12 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Salespeople'],
       },
       {
+        module: 'collectors',
+        label: 'Collectors',
+        description: 'Manage collector accounts and logins for the HP-Recovering app.',
+        coverage: ['Create, edit, and delete collectors'],
+      },
+      {
         module: 'sales-return-reasons',
         label: 'Return Reasons',
         description: 'Controlled reasons for sales returns.',
@@ -300,7 +306,7 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         module: 'hp-recovery',
         label: 'Field Collections',
         description:
-          'Review and process cash collections submitted by salesmen in the field.',
+          'Review and process cash collections submitted by collectors in the field.',
         coverage: [
           'View submitted collections (read)',
           'Approve or reject collections (update)',

@@ -15,7 +15,7 @@ import { useConfirm, useConfirmInput } from '@/components/confirm-dialog';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { money, shortDate } from '@/lib/hp';
 import { useAuth } from '@/lib/auth-context';
-import type { Salesperson } from '@/lib/sales';
+import type { Collector } from '@/lib/collectors';
 
 interface SubmissionCustomer {
   id: number;
@@ -105,8 +105,8 @@ export default function RecoveryCollectionsPage() {
   const canRead = hasPermission('hp-recovery', 'can_read');
   const canUpdate = hasPermission('hp-recovery', 'can_update');
 
-  const [salespeople, setSalespeople] = useState<Salesperson[]>([]);
-  const [salesmanId, setSalesmanId] = useState('');
+  const [collectors, setCollectors] = useState<Collector[]>([]);
+  const [collectorId, setCollectorId] = useState('');
   const [status, setStatus] = useState('');
   const [rows, setRows] = useState<Submission[]>([]);
   const [totals, setTotals] = useState<SubmissionTotals>(ZERO_TOTALS);
@@ -120,9 +120,9 @@ export default function RecoveryCollectionsPage() {
   useEffect(() => {
     let cancelled = false;
     api
-      .getAll<Salesperson>('/v1/salesmen')
+      .getAll<Collector>('/v1/collectors')
       .then((response) => {
-        if (!cancelled) setSalespeople(response.data || []);
+        if (!cancelled) setCollectors(response.data || []);
       })
       .catch(() => {});
     return () => {
@@ -135,7 +135,7 @@ export default function RecoveryCollectionsPage() {
     setLoading(true);
     try {
       const query = new URLSearchParams();
-      if (salesmanId) query.set('salesman_id', salesmanId);
+      if (collectorId) query.set('collector_id', collectorId);
       if (status) query.set('status', status);
       const path = query.toString()
         ? `/v1/recovery/admin/submissions?${query}`
@@ -149,7 +149,7 @@ export default function RecoveryCollectionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead, salesmanId, status]);
+  }, [canRead, collectorId, status]);
 
   useEffect(() => {
     const timer = window.setTimeout(load, 0);
@@ -185,7 +185,7 @@ export default function RecoveryCollectionsPage() {
   async function rejectSubmission(row: Submission) {
     const reason = await confirmInput({
       title: `Reject ${row.reference_number}?`,
-      message: 'The salesman will be notified with this reason.',
+      message: 'The collector will be notified with this reason.',
       inputLabel: 'Rejection reason',
       placeholder: 'Why is this collection being rejected?',
       confirmLabel: 'Reject',
@@ -206,13 +206,13 @@ export default function RecoveryCollectionsPage() {
     }
   }
 
-  const salesmanOptions = useMemo(
+  const collectorOptions = useMemo(
     () =>
-      salespeople.map((person) => ({
+      collectors.map((person) => ({
         value: String(person.id),
         label: person.name,
       })),
-    [salespeople],
+    [collectors],
   );
 
   if (!canRead) {
@@ -259,12 +259,12 @@ export default function RecoveryCollectionsPage() {
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-4">
           <SearchSelect
-            value={salesmanId}
-            onChange={setSalesmanId}
-            options={salesmanOptions}
-            placeholder="All salesmen"
-            emptyOption="All salesmen"
-            searchPlaceholder="Search salesmen..."
+            value={collectorId}
+            onChange={setCollectorId}
+            options={collectorOptions}
+            placeholder="All collectors"
+            emptyOption="All collectors"
+            searchPlaceholder="Search collectors..."
             wrapperClassName="w-64"
           />
           <select
@@ -286,7 +286,7 @@ export default function RecoveryCollectionsPage() {
                 <th className="px-5 py-3">Reference</th>
                 <th className="px-5 py-3">Customer</th>
                 <th className="px-5 py-3">Agreement</th>
-                <th className="px-5 py-3">Salesman</th>
+                <th className="px-5 py-3">Collector</th>
                 <th className="px-5 py-3">Amount</th>
                 <th className="px-5 py-3">Visit</th>
                 <th className="px-5 py-3">Status</th>
