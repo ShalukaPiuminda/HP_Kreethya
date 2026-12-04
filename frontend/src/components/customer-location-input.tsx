@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Map as LeafletMap, CircleMarker } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { looksLikeMapsLink, parseCoordinatesFromText, resolveLocationLink } from '@/lib/location-link';
 
 export function CustomerLocationInput({ values, onChange }: {
   values: Record<string, string>;
@@ -14,6 +15,7 @@ export function CustomerLocationInput({ values, onChange }: {
   const latest = useRef({ values, onChange });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [detecting, setDetecting] = useState(false);
   const [error, setError] = useState('');
   const hasPin = values.latitude !== '' && values.longitude !== '' && Number.isFinite(Number(values.latitude)) && Number.isFinite(Number(values.longitude));
 
@@ -75,13 +77,42 @@ export function CustomerLocationInput({ values, onChange }: {
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   }
 
+  async function handleLandmarkPaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const text = event.clipboardData.getData('text');
+    if (!text) return;
+
+    const direct = parseCoordinatesFromText(text);
+    if (direct) {
+      const { onChange: change } = latest.current;
+      change({ ...latest.current.values, latitude: direct.lat.toFixed(7), longitude: direct.lng.toFixed(7) });
+      setOpen(true);
+      setError('Location detected from the pasted link. Check the pin on the map before saving.');
+      return;
+    }
+
+    if (looksLikeMapsLink(text)) {
+      setDetecting(true);
+      const resolved = await resolveLocationLink(text);
+      setDetecting(false);
+      if (resolved) {
+        const { onChange: change } = latest.current;
+        change({ ...latest.current.values, latitude: resolved.lat.toFixed(7), longitude: resolved.lng.toFixed(7) });
+        setOpen(true);
+        setError('Location detected from the pasted link. Check the pin on the map before saving.');
+      } else {
+        setError('Could not detect a location from that link. Enter coordinates manually, or choose a pin on the map.');
+      }
+    }
+  }
+
   const button = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50';
   return <section className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
     <div><h3 className="font-semibold text-slate-900">Customer location <span className="text-xs font-normal text-slate-500">Optional</span></h3>
       <p className="mt-1 text-xs text-slate-600">Place a pin at the house or accessible entrance for deliveries and collection visits. Saved when you save the customer.</p></div>
     <label className="block text-sm font-medium text-slate-700">Landmark / directions
-      <textarea value={values.location_note} onChange={(event) => onChange({ ...values, location_note: event.target.value })} maxLength={500} placeholder="Blue gate opposite the temple" rows={2} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2" />
+      <textarea value={values.location_note} onChange={(event) => onChange({ ...values, location_note: event.target.value })} onPaste={handleLandmarkPaste} maxLength={500} placeholder="Blue gate opposite the temple, or paste a Google Maps / WhatsApp location link" rows={2} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2" />
     </label>
+    {detecting && <p role="status" className="text-xs text-slate-500">Detecting location from pasted link…</p>}
     <div className="flex flex-wrap gap-2">
       <button type="button" className={button} onClick={() => setOpen(!open)}>{open ? 'Hide map' : 'Choose on map'}</button>
       <button type="button" className={button} onClick={locate} disabled={busy}>{busy ? 'Finding location…' : 'Use current location'}</button>

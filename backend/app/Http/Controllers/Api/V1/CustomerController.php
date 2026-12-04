@@ -9,7 +9,10 @@ use App\Services\CustomerSnapshotService;
 use App\Support\Nic;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -160,6 +163,85 @@ class CustomerController extends GeneratedCodeCrudController
             ->where('role_id', $user->role_id)
             ->where('module', 'customer-nic')
             ->value('can_update');
+    }
+
+    /**
+     * Resolves a pasted Google Maps link (including maps.app.goo.gl short links,
+     * which hide the coordinates behind a redirect the browser can't follow
+     * itself due to CORS) down to a latitude/longitude pair.
+     */
+    public function resolveLocationLink(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'url' => ['required', 'string', 'max:2048', 'regex:/^https?:\/\//i'],
+        ]);
+
+        $host = strtolower((string) parse_url($validated['url'], PHP_URL_HOST));
+        $allowedHosts = ['google.com', 'www.google.com', 'maps.google.com', 'goo.gl', 'maps.app.goo.gl'];
+        if ($host === '' || ! in_array($host, $allowedHosts, true)) {
+            return $this->errorResponse('Only Google Maps links are supported.', 422);
+        }
+
+        $url = $validated['url'];
+        $body = '';
+        try {
+            for ($hop = 0; $hop < 5; $hop++) {
+                // Google serves a cookie-consent interstitial instead of the real
+                // page to requests with no cookies at all (which every server-side
+                // fetch is, by default) — this header is the standard bypass.
+                $response = Http::timeout(5)
+                    ->withHeaders(['Cookie' => 'CONSENT=YES+1', 'User-Agent' => 'Mozilla/5.0'])
+                    ->withOptions(['allow_redirects' => false])
+                    ->get($url);
+                $body = $response->body();
+                if ($response->status() < 300 || $response->status() >= 400) {
+                    break;
+                }
+                $next = $response->header('Location');
+                if (! $next) {
+                    break;
+                }
+                $url = $next;
+            }
+        } catch (\Throwable $e) {
+            return $this->errorResponse('Could not open that link.', 422);
+        }
+
+        // The final URL usually carries the coordinates; if Google served an
+        // interstitial or a page that keeps them embedded in the HTML instead,
+        // fall back to scanning the response body for the same patterns.
+        $coordinates = $this->extractCoordinates($url) ?? $this->extractCoordinates($body);
+        if (! $coordinates) {
+            return $this->errorResponse('Could not find a location in that link.', 422);
+        }
+
+        return $this->successResponse($coordinates);
+    }
+
+    private function extractCoordinates(string $text): ?array
+    {
+        $patterns = [
+            // The !3d/!4d marker pins the actual place; @lat,lng is only the map's
+            // viewport center and may be less precise if present in the same URL.
+            '/!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)/',
+            '/@(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)/',
+            '/[?&]q=(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)/',
+            // The format a maps.app.goo.gl "share location" link redirects to:
+            // .../maps/search/7.306780,+80.634834/...
+            '/\/maps\/search\/(-?\d{1,3}\.\d+),\s*\+?\s*(-?\d{1,3}\.\d+)/',
+        ];
+
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $text, $matches)) {
+                $lat = (float) $matches[1];
+                $lng = (float) $matches[2];
+                if (abs($lat) <= 90 && abs($lng) <= 180) {
+                    return ['latitude' => $lat, 'longitude' => $lng];
+                }
+            }
+        }
+
+        return null;
     }
 
     protected function searchableColumns(): array

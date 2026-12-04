@@ -9,7 +9,9 @@ use App\Models\RecoveryVisit;
 use App\Models\RecoveryPaymentSubmission;
 use App\Models\THirePurchaseSum;
 use App\Models\TInstalment;
+use App\Services\CustomerSnapshotService;
 use App\Services\HPService;
+use App\Services\Sms\NotifyLkClient;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -138,6 +140,59 @@ class RecoveryCustomerController extends BaseController
                 'distance_from_customer' => $visit->distance_from_customer !== null ? round((float) $visit->distance_from_customer, 1) : null,
             ] : null,
         ]);
+    }
+
+    /**
+     * Lets the salesman fix up a customer's own details while in the field —
+     * name, phone, address, and location/landmark only. NIC and everything
+     * else stay office-only, same restriction the admin web app already has.
+     */
+    public function update(Request $request, int $id)
+    {
+        $user = $request->user();
+        $customer = $this->authorizedCustomer($id, $user);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'phone' => [
+                'nullable', 'string', 'max:25',
+                function (string $attribute, mixed $value, callable $fail): void {
+                    if ($value === null || $value === '') {
+                        return;
+                    }
+                    $normalised = NotifyLkClient::normalisePhone((string) $value);
+                    if (! $normalised || $normalised[2] !== '7') {
+                        $fail('Enter a valid Sri Lankan mobile number, e.g. 0771234567 or +94771234567.');
+                    }
+                },
+            ],
+            'address' => ['nullable', 'string'],
+            'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
+            'location_note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        if (array_key_exists('latitude', $validated) xor array_key_exists('longitude', $validated)) {
+            abort(422, 'Send both latitude and longitude, or neither.');
+        }
+
+        $before = $customer->only(['name', 'phone', 'address']);
+        $customer->update($validated);
+
+        $snapshots = app(CustomerSnapshotService::class);
+        $snapshots->logCustomerChange($customer, $before, $user->username);
+        $snapshots->sync($customer, uid: $user->username);
+
+        return $this->successResponse([
+            'id' => $customer->id,
+            'code' => $customer->Code,
+            'name' => $customer->name,
+            'phone' => $customer->phone,
+            'address' => $customer->address,
+            'location_note' => $customer->location_note,
+            'latitude' => $customer->latitude,
+            'longitude' => $customer->longitude,
+        ], 'Customer updated.');
     }
 
     public function agreements(Request $request, int $id)

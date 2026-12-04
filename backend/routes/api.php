@@ -117,6 +117,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('/v1/makes', App\Http\Controllers\Api\V1\MakeController::class)->middleware('role.permission:makes');
     Route::apiResource('/v1/colors', App\Http\Controllers\Api\V1\ColorController::class)->middleware('role.permission:colors');
     Route::apiResource('/v1/items', App\Http\Controllers\Api\V1\ItemController::class)->middleware('role.permission:items');
+    Route::post('/v1/customers/resolve-location-link', [App\Http\Controllers\Api\V1\CustomerController::class, 'resolveLocationLink'])
+        ->middleware('role.permission:customers,can_read');
     Route::apiResource('/v1/customers', App\Http\Controllers\Api\V1\CustomerController::class)->middleware('role.permission:customers');
     Route::apiResource('/v1/suppliers', App\Http\Controllers\Api\V1\SupplierController::class)->middleware('role.permission:suppliers');
     Route::apiResource('/v1/schemas', App\Http\Controllers\Api\V1\SchemaController::class)->middleware('role.permission:schemas');
@@ -474,6 +476,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/customers', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'index']);
         Route::get('/customers/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'show'])->whereNumber('id');
         Route::get('/customers/{id}/agreements', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'agreements'])->whereNumber('id');
+        Route::put('/customers/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'update'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
 
         Route::get('/agreements/{id}/statement', [App\Http\Controllers\Api\V1\Recovery\RecoveryAgreementController::class, 'statement'])->whereNumber('id');
 
