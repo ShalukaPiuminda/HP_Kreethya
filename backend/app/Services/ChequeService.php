@@ -629,6 +629,11 @@ class ChequeService
             ->where('BC', $user->BC)
             ->lockForUpdate()
             ->firstOrFail();
+        // Previous (opening) penalty paid by the returned cheque is owed again.
+        $agreement->opening_penalty_balance = round(
+            (float) $agreement->opening_penalty_balance + (float) $payments->sum('opening_penalty_amount'),
+            2
+        );
         $agreement->paid_amount = max(
             0,
             round((float) $agreement->paid_amount - (float) $cheque->amount, 2)

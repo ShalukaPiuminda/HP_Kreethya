@@ -804,21 +804,47 @@ class HPService
                 ->values();
 
             $grossAmount = round(collect($preparedLines)->sum('net_value'), 2);
-            $contractAmount = round($installments->sum('base_amount'), 2);
-            $paidAmount = round($installments->sum('amount_pay'), 2);
+            $scheduleAmount = round($installments->sum('base_amount'), 2);
             $outstandingAmount = round($installments->sum('balance_amount'), 2);
-            if ($contractAmount <= 0 || $outstandingAmount <= 0) {
+            if ($scheduleAmount <= 0 || $outstandingAmount <= 0) {
                 throw ValidationException::withMessages(['installments' => 'Opening agreement must have an outstanding installment balance.']);
             }
 
+            // Generated opening: the HP terms come from the scheme like a normal agreement;
+            // the down payment (and any upfront document charge) were collected before migration.
+            $calc = array_key_exists('down_payment', $data) && $data['down_payment'] !== null
+                ? $this->calculate([
+                    'schema_type' => $schema->SchemaType,
+                    'net_amount' => $grossAmount,
+                    'down_payment' => $data['down_payment'],
+                    // Custom scheme: the agreement's own terms from the form.
+                    'scheme' => $data['scheme'] ?? null,
+                ], $user->BC)
+                : null;
+            // With custom terms the rates come from the overridden scheme.
+            $terms = $calc ? $calc['schema'] : $schema;
+            $downPayment = $calc ? (float) $calc['down_payment'] : 0.0;
+            $upfrontDocumentCharge = $calc ? (float) $calc['upfront_document_charge'] : 0.0;
+            $contractAmount = round($downPayment + $upfrontDocumentCharge + $scheduleAmount, 2);
+            $paidAmount = round($contractAmount - $outstandingAmount, 2);
+            $penaltyRate = isset($data['penalty_rate']) && $data['penalty_rate'] !== null
+                ? round((float) $data['penalty_rate'], 2)
+                : ($calc ? (float) $calc['penalty_rate'] : null);
+            $postingDate = $data['opening_date'] ?? $data['invoice_date'];
+            // Penalty still owed from the old system; collected before installments (as penalty income).
+            $previousPenalty = round(max(0, (float) ($data['previous_penalty'] ?? 0)), 2);
+
             $invoiceNo = $this->hpNumber('hp_opening_invoice', 'OHP', $user->BC, 'invoice_no');
-            $agreementNo = $this->hpNumber('hp_agreement', 'AGR', $user->BC, 'agreement_no');
+            // Opening agreements have their own series (Number Formats: HP Opening Agreement No).
+            $agreementNo = $this->hpNumber('hp_opening_agreement', 'OAGR', $user->BC, 'agreement_no');
 
             $agreement = THirePurchaseSum::create([
                 'invoice_no' => $invoiceNo,
                 'reference_no' => $data['reference_no'] ?? null,
                 'opening_reference_no' => $data['opening_reference_no'] ?? null,
                 'opening_note' => $data['opening_note'] ?? null,
+                'opening_penalty' => $previousPenalty,
+                'opening_penalty_balance' => $previousPenalty,
                 'agreement_no' => $agreementNo,
                 'invoice_date' => $data['invoice_date'],
                 'customer_code' => $customer->Code,
@@ -830,20 +856,27 @@ class HPService
                 'guarantor_2_code' => $data['guarantor_2_code'] ?? null,
                 'schema_type' => $schema->SchemaType,
                 'store_id' => $store->id,
-                'document_charge_type' => 'percentage',
-                'document_charge_rate' => 0,
-                'document_charge' => 0,
-                'down_payment_rate' => 0,
-                'down_payment' => 0,
+                'document_charge_type' => $calc['document_charge_type'] ?? 'percentage',
+                'document_charge_rate' => $calc['document_charge_rate'] ?? 0,
+                'document_charge' => $calc['document_charge'] ?? 0,
+                'document_charge_in_capital' => $calc['document_charge_in_capital'] ?? true,
+                'down_payment_rate' => $calc ? $terms->DownpaymentPrecentage : 0,
+                'down_payment' => $downPayment,
                 'advance_applied' => 0,
                 'down_payment_outstanding' => 0,
                 'transport' => 0,
-                'instalment_rate' => $schema->InstallmentRate,
-                'instalment_amount' => 0,
+                'instalment_rate' => $terms->InstallmentRate,
+                'instalment_amount' => $calc ? round($calc['interest_amount'] + $calc['rounding_adjustment'], 2) : 0,
                 'no_of_instalment' => $installments->count(),
-                'instalment_due_date' => (int) Carbon::parse($installments->first()['instalment_date'])->day,
-                'instalment' => round($contractAmount / max(1, $installments->count()), 2),
-                'due_amount' => $contractAmount,
+                'instalment_due_date' => $calc
+                    ? (int) Carbon::parse($data['invoice_date'])->day
+                    : (int) Carbon::parse($installments->first()['instalment_date'])->day,
+                'instalment' => $calc
+                    ? (float) $calc['installment_monthly']
+                    : round($scheduleAmount / max(1, $installments->count()), 2),
+                'due_amount' => $scheduleAmount,
+                'penalty_rate' => $penaltyRate,
+                'grace_period_days' => $calc['grace_period_days'] ?? null,
                 'gross_amount' => $grossAmount,
                 'discount' => 0,
                 'discount_type' => 'amount',
@@ -907,7 +940,7 @@ class HPService
             $this->accountingService->postBalanced(
                 'HP_OPENING',
                 $invoiceNo,
-                $data['invoice_date'],
+                $postingDate,
                 AccountingService::HP_RECEIVABLE,
                 AccountingService::OPENING_BALANCE_EQUITY,
                 $outstandingAmount,
@@ -919,7 +952,7 @@ class HPService
                 $outstandingAmount,
                 0,
                 'HP_OPENING',
-                $data['invoice_date'],
+                $postingDate,
                 $user
             );
             $this->recordHistory(
@@ -927,8 +960,9 @@ class HPService
                 'opening_agreement_created',
                 null,
                 'active',
-                "Opening hire purchase imported with {$installments->count()} installment rows.",
-                $data['invoice_date'],
+                "Opening hire purchase imported with {$installments->count()} installment rows."
+                    .($previousPenalty > 0 ? ' Previous penalty due: '.number_format($previousPenalty, 2).'.' : ''),
+                $postingDate,
                 $user
             );
 
@@ -1484,6 +1518,13 @@ class HPService
         }
 
         $fromStatus = $agreement->status;
+        // Previous (opening) penalty this receipt collected or waived is owed again.
+        $agreement->opening_penalty_balance = round(
+            (float) $agreement->opening_penalty_balance
+                + (float) $payments->sum('opening_penalty_amount')
+                + (float) $payments->sum('opening_penalty_waived'),
+            2
+        );
         $agreement->paid_amount = max(0, round((float) $agreement->paid_amount - $amount, 2));
         $agreement->outstanding_amount = round((float) $agreement->instalments()->sum('balance_amount'), 2);
         if ($agreement->status === 'completed' && (float) $agreement->outstanding_amount > 0.009) {
@@ -1571,8 +1612,23 @@ class HPService
         $paymentNumbers = [];
         $collectionNo = $this->nextNumber('HPCOL', $user->BC, THpInstallmentPayment::class, 'collection_no');
 
+        // Previous penalty (opening HP) is settled first: collected from the payment, or written off on waive.
+        // It rides on the first payment row as penalty, so receipts, the journal and penalty reports include it.
+        $openingPenaltyBalance = round((float) $agreement->opening_penalty_balance, 2);
+        $openingPenaltyApplied = 0.0;
+        $openingPenaltyWaived = 0.0;
+        if ($openingPenaltyBalance > 0.009) {
+            if ($data['waive_penalty'] ?? false) {
+                $openingPenaltyWaived = $openingPenaltyBalance;
+            } else {
+                $openingPenaltyApplied = round(min($remaining, $openingPenaltyBalance), 2);
+                $remaining = round($remaining - $openingPenaltyApplied, 2);
+            }
+        }
+        $openingPenaltyPending = $openingPenaltyApplied + $openingPenaltyWaived > 0.009;
+
         foreach ($targets as $target) {
-            if ($remaining <= 0.009 && $remainingDiscount <= 0.009) {
+            if ($remaining <= 0.009 && $remainingDiscount <= 0.009 && ! $openingPenaltyPending) {
                 break;
             }
 
@@ -1593,9 +1649,13 @@ class HPService
             $discountApplied = min($remainingDiscount, max(0, (float) $target->balance_amount - $principalApplied));
             $remainingDiscount -= $discountApplied;
 
-            if ($penaltyApplied + $principalApplied + $discountApplied <= 0.009) {
+            $rowOpeningPenalty = $openingPenaltyPending ? $openingPenaltyApplied : 0.0;
+            $rowOpeningWaived = $openingPenaltyPending ? $openingPenaltyWaived : 0.0;
+            if ($penaltyApplied + $principalApplied + $discountApplied + $rowOpeningPenalty + $rowOpeningWaived <= 0.009) {
                 continue;
             }
+            $penaltyApplied = round($penaltyApplied + $rowOpeningPenalty, 2);
+            $openingPenaltyPending = false;
 
             $paymentNo = $this->nextNumber('HPP', $user->BC, THpInstallmentPayment::class, 'payment_no');
             $paymentNumbers[] = $paymentNo;
@@ -1607,6 +1667,8 @@ class HPService
                 'payment_date' => $data['payment_date'],
                 'principal_amount' => $principalApplied,
                 'penalty_amount' => $penaltyApplied,
+                'opening_penalty_amount' => $rowOpeningPenalty,
+                'opening_penalty_waived' => $rowOpeningWaived,
                 'discount_amount' => $discountApplied,
                 'total_amount' => $principalApplied + $penaltyApplied,
                 'payment_method' => $data['payment_method'],
@@ -1649,10 +1711,13 @@ class HPService
             );
         }
 
-        if ($remaining > 0.009 || $remainingDiscount > 0.009) {
+        if ($remaining > 0.009 || $remainingDiscount > 0.009 || $openingPenaltyPending) {
             throw ValidationException::withMessages([
                 'amount' => 'Payment and discount exceed the remaining agreement balance.',
             ]);
+        }
+        if ($openingPenaltyApplied + $openingPenaltyWaived > 0.009) {
+            $agreement->opening_penalty_balance = round($openingPenaltyBalance - $openingPenaltyApplied - $openingPenaltyWaived, 2);
         }
 
         if ($recordCheque && $data['payment_method'] === 'cheque' && $amount > 0) {
@@ -2363,7 +2428,8 @@ class HPService
                 )['penalty_amount'];
             });
 
-        return round($penalty, 2);
+        // Plus any previous (opening) penalty not yet collected.
+        return round($penalty + (float) $agreement->opening_penalty_balance, 2);
     }
 
     public function loadAgreement(int $id, string $branchCode): THirePurchaseSum

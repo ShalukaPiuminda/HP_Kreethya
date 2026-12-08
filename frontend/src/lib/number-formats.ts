@@ -5,6 +5,7 @@ export type NumberDocumentKey =
   | 'hp_agreement'
   | 'hp_invoice'
   | 'hp_opening_invoice'
+  | 'hp_opening_agreement'
   | 'hp_reschedule_invoice'
   | 'sales_invoice';
 

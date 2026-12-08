@@ -19,6 +19,8 @@ class DocumentNumberService
         'hp_agreement' => ['label' => 'HP Agreement No', 'prefix' => 'AGR'],
         'hp_invoice' => ['label' => 'HP Invoice No', 'prefix' => 'HP'],
         'hp_opening_invoice' => ['label' => 'HP Opening Agreement Invoice No', 'prefix' => 'OHP'],
+        // Opening (migrated) agreements have their own series, separate from new agreements.
+        'hp_opening_agreement' => ['label' => 'HP Opening Agreement No', 'prefix' => 'OAGR'],
         'hp_reschedule_invoice' => ['label' => 'HP Reschedule Invoice No', 'prefix' => 'RHP'],
         'sales_invoice' => ['label' => 'Sales Invoice No', 'prefix' => 'INV'],
     ];

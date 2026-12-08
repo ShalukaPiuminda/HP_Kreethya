@@ -410,6 +410,139 @@ class HirePurchaseWorkflowTest extends TestCase
         );
     }
 
+    public function test_generated_opening_hire_purchase_uses_scheme_terms_down_payment_and_penalty(): void
+    {
+        // HP-4: 20,000 down -> 80,000 principal + 8,000 interest + 1,600 doc charge = 4 x 22,400.
+        // Paid 2 installments; installments 3 and 4 are overdue with 30,000 still in arrears.
+        $response = $this->postJson('/api/v1/hp/opening', [
+            'invoice_date' => '2026-03-10',
+            'opening_date' => '2026-07-21',
+            'down_payment' => 20000,
+            'penalty_rate' => 3,
+            'customer_code' => $this->customer->Code,
+            'schema_type' => 'HP-4',
+            'store_id' => $this->store->id,
+            'items' => [
+                ['item_code' => $this->item->item_code, 'qty' => 1, 'unit_price' => 100000, 'net_value' => 100000],
+            ],
+            'installments' => [
+                ['instalment_no' => 1, 'instalment_date' => '2026-04-10', 'base_amount' => 22400, 'amount_pay' => 22400, 'balance_amount' => 0],
+                ['instalment_no' => 2, 'instalment_date' => '2026-05-10', 'base_amount' => 22400, 'amount_pay' => 22400, 'balance_amount' => 0],
+                ['instalment_no' => 3, 'instalment_date' => '2026-06-10', 'base_amount' => 22400, 'amount_pay' => 14800, 'balance_amount' => 7600],
+                ['instalment_no' => 4, 'instalment_date' => '2026-07-10', 'base_amount' => 22400, 'amount_pay' => 0, 'balance_amount' => 22400],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('data.is_opening', true)
+            ->assertJsonPath('data.down_payment', '20000.00')
+            ->assertJsonPath('data.instalment', '22400.00')
+            ->assertJsonPath('data.instalment_amount', '8000.00')
+            ->assertJsonPath('data.document_charge', '1600.00')
+            ->assertJsonPath('data.contract_amount', '109600.00')
+            ->assertJsonPath('data.paid_amount', '79600.00')
+            ->assertJsonPath('data.outstanding_amount', '30000.00')
+            ->assertJsonPath('data.instalment_due_date', 10)
+            ->assertJsonCount(4, 'data.instalments');
+
+        $this->assertEqualsWithDelta(3.0, (float) $response->json('data.penalty_rate'), 0.001);
+        $this->assertDatabaseHas('t_customer_account_trances', [
+            'no' => $response->json('data.invoice_no'),
+            'trance_type' => 'HP_OPENING',
+            'dr_amount' => 30000,
+            'dDate' => '2026-07-21',
+        ]);
+    }
+
+    public function test_opening_previous_penalty_is_collected_first_restored_on_cancel_and_can_be_waived(): void
+    {
+        $this->enableFeatures(Features::INSTALLMENT_CORRECTIONS);
+
+        $agreement = $this->postJson('/api/v1/hp/opening', [
+            'invoice_date' => '2026-07-21',
+            'opening_date' => '2026-07-21',
+            'previous_penalty' => 1500,
+            'customer_code' => $this->customer->Code,
+            'schema_type' => 'HP-4',
+            'store_id' => $this->store->id,
+            'items' => [['item_code' => $this->item->item_code, 'qty' => 1, 'unit_price' => 50000, 'net_value' => 50000]],
+            'installments' => [
+                ['instalment_no' => 1, 'instalment_date' => '2026-08-21', 'base_amount' => 25000, 'amount_pay' => 0, 'balance_amount' => 25000],
+                ['instalment_no' => 2, 'instalment_date' => '2026-09-21', 'base_amount' => 25000, 'amount_pay' => 0, 'balance_amount' => 25000],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('data.opening_penalty', '1500.00')
+            ->assertJsonPath('data.opening_penalty_balance', '1500.00')
+            ->json('data');
+        $firstId = $agreement['instalments'][0]['id'];
+
+        $this->getJson("/api/v1/installments/{$firstId}")
+            ->assertOk()
+            ->assertJsonPath('data.previous_penalty', 1500);
+
+        // 6,500 pays the 1,500 previous penalty first, then 5,000 principal.
+        $receiptNo = $this->postJson("/api/v1/installments/{$firstId}/pay", [
+            'payment_date' => '2026-07-25',
+            'amount' => 6500,
+            'payment_method' => 'cash',
+        ])->assertOk()
+            ->assertJsonPath('data.opening_penalty_balance', '0.00')
+            ->assertJsonPath('data.outstanding_amount', '45000.00')
+            ->json('data.receipt_no');
+        $this->assertDatabaseHas('t_hp_installment_payments', [
+            'collection_no' => $receiptNo,
+            'principal_amount' => 5000,
+            'penalty_amount' => 1500,
+            'opening_penalty_amount' => 1500,
+        ]);
+
+        // Cancelling the receipt puts the previous penalty back.
+        $this->postJson('/api/v1/hp/installment-receipts/'.rawurlencode($receiptNo).'/cancel', ['reason' => 'Wrong amount'])
+            ->assertOk();
+        $this->assertDatabaseHas('t_hire_purchase_sums', ['id' => $agreement['id'], 'opening_penalty_balance' => 1500, 'outstanding_amount' => 50000]);
+
+        // Waiving writes it off; the whole payment goes to principal.
+        $this->postJson("/api/v1/installments/{$firstId}/pay", [
+            'payment_date' => '2026-07-26',
+            'amount' => 5000,
+            'payment_method' => 'cash',
+            'waive_penalty' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.opening_penalty_balance', '0.00')
+            ->assertJsonPath('data.outstanding_amount', '45000.00');
+        $this->assertDatabaseHas('t_hp_installment_payments', [
+            'payment_date' => '2026-07-26',
+            'principal_amount' => 5000,
+            'penalty_amount' => 0,
+            'opening_penalty_waived' => 1500,
+        ]);
+    }
+
+    public function test_agreement_list_can_show_only_opening_or_only_new_agreements(): void
+    {
+        $new = $this->postJson('/api/v1/hp', [
+            'invoice_date' => '2026-06-14',
+            'customer_code' => $this->customer->Code,
+            'guarantor_1_code' => $this->guarantor->Code,
+            'schema_type' => 'HP-4',
+            'store_id' => $this->store->id,
+            'down_payment' => 20000,
+            'down_payment_method' => 'cash',
+            'instalment_due_date' => 15,
+            'items' => [['item_code' => $this->item->item_code, 'qty' => 1]],
+        ])->assertCreated()->json('data.agreement_no');
+        $opening = $this->postJson('/api/v1/hp/opening', [
+            'invoice_date' => '2026-07-21',
+            'customer_code' => $this->customer->Code,
+            'schema_type' => 'HP-4',
+            'store_id' => $this->store->id,
+            'items' => [['item_code' => $this->item->item_code, 'qty' => 1, 'unit_price' => 50000, 'net_value' => 50000]],
+            'installments' => [['instalment_no' => 1, 'instalment_date' => '2026-08-21', 'base_amount' => 50000, 'amount_pay' => 0, 'balance_amount' => 50000]],
+        ])->assertCreated()->json('data.agreement_no');
+
+        $this->assertSame([$opening], collect($this->getJson('/api/v1/hp?type=opening')->assertOk()->json('data'))->pluck('agreement_no')->all());
+        $this->assertSame([$new], collect($this->getJson('/api/v1/hp?type=new')->assertOk()->json('data'))->pluck('agreement_no')->all());
+        $this->assertCount(2, $this->getJson('/api/v1/hp')->assertOk()->json('data'));
+    }
+
     public function test_active_agreement_can_be_returned_and_stock_is_restored(): void
     {
         $agreement = $this->postJson('/api/v1/hp', [

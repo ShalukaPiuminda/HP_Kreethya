@@ -17,6 +17,7 @@ import {
   Eye,
   FileText,
   Hash,
+  History,
   Landmark,
   Layers,
   MapPin,
@@ -63,7 +64,10 @@ import {
   type HpOptions,
   type HpSchemeTerms,
   type HpSummary,
+  generateOpeningSchedule,
   money,
+  openingMaxArrears,
+  openingOverdueCount,
   schemeFlag,
   schemeOptions,
   schemeTermsError,
@@ -184,6 +188,14 @@ type OpeningAgreementForm = {
   schema_type: string;
   store_id: string;
   opening_note: string;
+  /** As-of date the balance is brought into the books (GL / ledger posting date). */
+  opening_date: string;
+  down_payment: string;
+  penalty_rate: string;
+  paid_count: string;
+  arrears: string;
+  /** Penalty still owed from the old system; collected before installments. */
+  previous_penalty: string;
 };
 
 type PersonQuickAddTarget = 'customer' | 'guarantor';
@@ -306,13 +318,6 @@ const emptyOpeningLine = (): OpeningLineForm => ({
   serial_numbers: '',
 });
 
-const emptyOpeningInstallment = (index = 0): OpeningInstallmentForm => ({
-  instalment_no: String(index + 1),
-  instalment_date: today(),
-  base_amount: '0',
-  amount_pay: '0',
-  balance_amount: '0',
-});
 
 const emptyOpeningForm = (): OpeningAgreementForm => ({
   invoice_date: today(),
@@ -324,6 +329,12 @@ const emptyOpeningForm = (): OpeningAgreementForm => ({
   schema_type: '',
   store_id: '',
   opening_note: '',
+  opening_date: today(),
+  down_payment: '',
+  penalty_rate: '',
+  paid_count: '0',
+  arrears: '',
+  previous_penalty: '0',
 });
 
 const emptyPersonQuickAdd = (): PersonQuickAddForm => ({
@@ -440,6 +451,8 @@ export default function HirePurchasePage() {
   const [selected, setSelected] = useState<HpAgreement | null>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  /** '' all, 'opening' only agreements brought in from the old system, 'new' only those created here. */
+  const [agreementType, setAgreementType] = useState<'' | 'opening' | 'new'>('');
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -457,6 +470,7 @@ export default function HirePurchasePage() {
       const query = new URLSearchParams();
       if (search) query.set('search', search);
       if (status) query.set('status', status);
+      if (agreementType) query.set('type', agreementType);
       const listPath = query.toString() ? `/v1/hp?${query}` : '/v1/hp';
       const list = await api.getAll<HpAgreement>(listPath);
       setAgreements(list.data || []);
@@ -465,7 +479,7 @@ export default function HirePurchasePage() {
     } finally {
       setLoading(false);
     }
-  }, [search, status]);
+  }, [search, status, agreementType]);
 
   const loadMeta = useCallback(async () => {
     try {
@@ -592,6 +606,19 @@ export default function HirePurchasePage() {
             <option value="seized">Seized</option>
             <option value="rescheduled">Rescheduled</option>
           </select>
+          <div className="inline-flex shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-1 text-sm" role="group" aria-label="Agreement type">
+            {([['', 'All'], ['new', 'New HP'], ['opening', 'Opening HP']] as const).map(([value, label]) => (
+              <button
+                key={value || 'all'}
+                type="button"
+                onClick={() => setAgreementType(value)}
+                aria-pressed={agreementType === value}
+                className={`rounded-lg px-3 py-1.5 font-semibold transition ${agreementType === value ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-inset ring-slate-200' : 'text-slate-500 hover:text-slate-700'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="content-scrollbar overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -615,6 +642,15 @@ export default function HirePurchasePage() {
                   <td className="px-5 py-4">
                     <div className="font-semibold text-slate-900">{agreement.agreement_no}</div>
                     <div className="text-xs text-slate-500">{shortDate(agreement.invoice_date)} · {agreement.schema_type}</div>
+                    {agreement.is_opening && (
+                      <div
+                        className="mt-1 mr-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-200"
+                        title={agreement.opening_reference_no ? `Old agreement no. ${agreement.opening_reference_no}` : 'Brought in from the old system'}
+                      >
+                        <History className="h-3 w-3" />
+                        Opening HP
+                      </div>
+                    )}
                     {(agreement.edit_count ?? 0) > 0 && (
                       <div
                         className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700"
@@ -756,35 +792,130 @@ export default function HirePurchasePage() {
   );
 }
 
+/** Opening HP item row on wide screens: # · item · qty · unit price · value · serials · remove. */
+const openingLineGrid = 'xl:grid-cols-[2.25rem_minmax(0,2.6fr)_5.5rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_2.75rem] xl:gap-3';
+const scheduleInputClass = 'h-9 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
+
+type OpeningRowStatus = 'paid' | 'partial' | 'overdue' | 'upcoming';
+
+const OPENING_STATUS: Record<OpeningRowStatus, { label: string; pill: string; bar: string; row: string }> = {
+  paid: { label: 'Paid', pill: 'bg-emerald-50 text-emerald-700 ring-emerald-200', bar: 'bg-emerald-500', row: '' },
+  partial: { label: 'Part paid', pill: 'bg-amber-50 text-amber-700 ring-amber-200', bar: 'bg-amber-400', row: 'bg-amber-50/30' },
+  overdue: { label: 'Overdue', pill: 'bg-rose-50 text-rose-700 ring-rose-200', bar: 'bg-rose-500', row: 'bg-rose-50/30' },
+  upcoming: { label: 'Upcoming', pill: 'bg-slate-100 text-slate-600 ring-slate-200', bar: 'bg-slate-300', row: '' },
+};
+
 function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOptions; onClose: () => void; onCreated: (agreement: HpAgreement) => void }) {
   const [form, setForm] = useState(emptyOpeningForm);
   const [lines, setLines] = useState<OpeningLineForm[]>([emptyOpeningLine()]);
-  const [installments, setInstallments] = useState<OpeningInstallmentForm[]>([
-    emptyOpeningInstallment(0),
-  ]);
+  const [installments, setInstallments] = useState<OpeningInstallmentForm[]>([]);
+  /** Once the user edits a generated row, input changes no longer overwrite the schedule. */
+  const [rowsEdited, setRowsEdited] = useState(false);
+  const [calculation, setCalculation] = useState<HpCalculation | null>(null);
+  const [calculationError, setCalculationError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const selectedSchema = options.schemas.find((schema) => schema.SchemaType === form.schema_type);
+  // Custom scheme: every term is entered for this agreement (starts from the scheme defaults).
+  const [schemeTerms, setSchemeTerms] = useState<HpSchemeTerms | null>(null);
+  const customTerms = selectedSchema?.is_custom ? schemeTerms : null;
+  const customTermsError = customTerms ? schemeTermsError(customTerms) : null;
+  const schemePayloadKey = customTerms && !customTermsError ? JSON.stringify(schemeTermsPayload(customTerms)) : '';
   const itemTotal = lines.reduce((total, line) => total + Number(line.net_value || 0), 0);
-  const contractTotal = installments.reduce((total, row) => total + Number(row.base_amount || 0), 0);
+  const downPayment = Number(form.down_payment || 0);
+  const paidCount = Math.max(0, Math.floor(Number(form.paid_count || 0)));
+  const installmentCount = calculation?.no_of_installments ?? 0;
+  const overdueCount = calculation ? openingOverdueCount(form.invoice_date, form.opening_date, installmentCount) : 0;
+  const maxArrears = calculation
+    ? openingMaxArrears(calculation, { agreementDate: form.invoice_date, openingDate: form.opening_date, paidCount })
+    : 0;
+  const arrears = form.arrears === '' ? maxArrears : Number(form.arrears || 0);
+  const inputError = form.opening_date < form.invoice_date
+    ? 'Opening date cannot be before the agreement date.'
+    : calculation && paidCount > installmentCount
+      ? `This scheme has only ${installmentCount} installments.`
+      : calculation && (arrears < 0 || arrears > maxArrears + 0.009)
+        ? `Arrears cannot exceed ${money(maxArrears)} (unpaid on installments due by the opening date).`
+        : null;
+
+  const scheduleTotal = installments.reduce((total, row) => total + Number(row.base_amount || 0), 0);
   const paidTotal = installments.reduce((total, row) => total + Number(row.amount_pay || 0), 0);
   const balanceTotal = installments.reduce((total, row) => total + Number(row.balance_amount || 0), 0);
-  const installmentRowsValid = installments.every((row) => {
+  const upfront = (calculation?.down_payment ?? 0) + (calculation?.upfront_document_charge ?? 0);
+  const contractTotal = upfront + scheduleTotal;
+  const installmentRowsValid = installments.length > 0 && installments.every((row) => {
     const base = Number(row.base_amount || 0);
     const paid = Number(row.amount_pay || 0);
     const balance = Number(row.balance_amount || 0);
     return base > 0 && Math.abs(base - paid - balance) < 0.01;
   });
 
+  // Scheme terms for the item value and down payment (same calculation as a new HP).
+  useEffect(() => {
+    if (!form.schema_type || itemTotal <= 0 || downPayment > itemTotal || customTermsError) {
+      const clearTimer = window.setTimeout(() => { setCalculation(null); setCalculationError(null); }, 0);
+      return () => window.clearTimeout(clearTimer);
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await api.post<HpCalculation>('/v1/hp/calculate', {
+          schema_type: form.schema_type,
+          net_amount: itemTotal,
+          down_payment: downPayment,
+          scheme: schemePayloadKey ? JSON.parse(schemePayloadKey) : null,
+        });
+        setCalculation(response.data || null);
+        setCalculationError(null);
+      } catch (calcError) {
+        setCalculation(null);
+        setCalculationError(getApiErrorMessage(calcError, 'Could not calculate the installment plan.'));
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [form.schema_type, itemTotal, downPayment, schemePayloadKey, customTermsError]);
+
+  const generated = useMemo(() => (
+    calculation && !inputError
+      ? generateOpeningSchedule(calculation, { agreementDate: form.invoice_date, openingDate: form.opening_date, paidCount, arrears })
+      : null
+  ), [calculation, inputError, form.invoice_date, form.opening_date, paidCount, arrears]);
+
+  // Keep the schedule in step with the inputs until the user edits a row by hand.
+  useEffect(() => {
+    if (rowsEdited) return;
+    const timer = window.setTimeout(() => setInstallments(generated ?? []), 0);
+    return () => window.clearTimeout(timer);
+  }, [generated, rowsEdited]);
+
+  function selectScheme(value: string) {
+    const schema = options.schemas.find((candidate) => candidate.SchemaType === value);
+    const recommended = schema ? Math.round(itemTotal * Number(schema.DownpaymentPrecentage || 0)) / 100 : 0;
+    setSchemeTerms(schema?.is_custom ? schemeTermsFrom(schema) : null);
+    setForm({
+      ...form,
+      schema_type: value,
+      penalty_rate: schema ? String(Number(schema.PanaltyCharage || 0)) : '',
+      down_payment: schema && schemeFlag(schema.DownpaymentRequired, true) ? String(recommended) : '0',
+    });
+  }
+
+  function regenerate() {
+    setRowsEdited(false);
+    setInstallments(generated ?? []);
+  }
+
   function updateLine(index: number, patch: Partial<OpeningLineForm>) {
     setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line));
   }
 
   function updateInstallment(index: number, patch: Partial<OpeningInstallmentForm>) {
+    setRowsEdited(true);
     setInstallments((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row));
   }
 
   function updateInstallmentAmount(index: number, field: 'base_amount' | 'amount_pay' | 'balance_amount', value: string) {
+    setRowsEdited(true);
     setInstallments((current) => current.map((row, rowIndex) => {
       if (rowIndex !== index) return row;
       const next = { ...row, [field]: value };
@@ -802,6 +933,13 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
     try {
       const response = await api.post<HpAgreement>('/v1/hp/opening', {
         invoice_date: form.invoice_date,
+        opening_date: form.opening_date,
+        down_payment: downPayment,
+        penalty_rate: customTerms
+          ? Number(customTerms.PanaltyCharage || 0)
+          : form.penalty_rate === '' ? null : Number(form.penalty_rate),
+        scheme: schemePayloadKey ? JSON.parse(schemePayloadKey) : null,
+        previous_penalty: Number(form.previous_penalty || 0),
         reference_no: form.reference_no || null,
         opening_reference_no: form.opening_reference_no || null,
         opening_note: form.opening_note || null,
@@ -834,72 +972,331 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
     }
   }
 
+  const selectedCustomer = options.customers.find((customer) => customer.Code === form.customer_code);
+  const linesValid = lines.every((line) => line.item_code && Number(line.qty || 0) > 0 && Number(line.net_value || 0) > 0);
+  const scheduleArrears = installments
+    .filter((row) => row.instalment_date <= form.opening_date)
+    .reduce((total, row) => total + Number(row.balance_amount || 0), 0);
+  const previousPenalty = Number(form.previous_penalty || 0);
+  const rowStatus = (row: OpeningInstallmentForm): OpeningRowStatus => {
+    const balance = Number(row.balance_amount || 0);
+    if (balance <= 0.009) return 'paid';
+    if (row.instalment_date <= form.opening_date) return Number(row.amount_pay || 0) > 0 ? 'partial' : 'overdue';
+    return 'upcoming';
+  };
+  const statusCounts = installments.reduce<Record<OpeningRowStatus, number>>((counts, row) => {
+    counts[rowStatus(row)] += 1;
+    return counts;
+  }, { paid: 0, partial: 0, overdue: 0, upcoming: 0 });
+
+  const blockReason = !form.customer_code
+    ? 'Select the customer.'
+    : !form.store_id
+      ? 'Select the store.'
+      : !linesValid
+        ? 'Add each item with its quantity and value.'
+        : !form.schema_type
+          ? 'Select the HP scheme.'
+          : customTermsError || calculationError || inputError
+            || (!calculation
+              ? 'Calculating the repayment plan...'
+              : !installmentRowsValid
+                ? 'Each installment needs paid + balance equal to its amount.'
+                : balanceTotal <= 0
+                  ? 'Nothing is outstanding. An opening HP needs an unpaid balance.'
+                  : null);
+
   return (
     <OperationModal
-      title="Opening hire purchase"
-      description="Import an existing ongoing agreement with its current installment history. No stock is dispatched."
-      onClose={onClose}
-      width="max-w-6xl"
+      title="Opening Hire Purchase"
+      description="Bring an agreement from the old system. Enter what was sold and where it stands today; the plan and schedule are worked out for you. No stock is dispatched."
+      icon={History}
+      onClose={() => !saving && onClose()}
+      width="max-w-[1440px]"
     >
       <form onSubmit={submit} className="space-y-6 p-6">
         {error && <OperationNotice type="error">{error}</OperationNotice>}
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <OperationField label="Opening date" required><input type="date" value={form.invoice_date} onChange={(event) => setForm({ ...form, invoice_date: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-          <OperationField label="Old agreement no."><input value={form.opening_reference_no} onChange={(event) => setForm({ ...form, opening_reference_no: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Legacy/reference number" /></OperationField>
-          <OperationField label="Customer" required><SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value })} options={options.customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customerDetail(customer), keywords: customerKeywords(customer) }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-          <OperationField label="Scheme" required><SearchSelect value={form.schema_type} onChange={(value) => setForm({ ...form, schema_type: value })} options={schemeOptions(options.schemas, { editable: false, describe: () => undefined })} placeholder="Select scheme" searchPlaceholder="Search schemes..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-          <OperationField label="Primary guarantor"><SearchSelect value={form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_1_code: value })} options={options.guarantors.map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select primary guarantor" emptyOption="No guarantor" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-          <OperationField label="Second guarantor"><SearchSelect value={form.guarantor_2_code} onChange={(value) => setForm({ ...form, guarantor_2_code: value })} options={options.guarantors.filter((g) => g.Code !== form.guarantor_1_code).map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select second guarantor" emptyOption="No second guarantor" searchPlaceholder="Search by name or NIC..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-          <OperationField label="Store" required><SearchSelect value={form.store_id} onChange={(value) => setForm({ ...form, store_id: value })} options={options.stores.map((store) => ({ value: String(store.id), label: store.name }))} placeholder="Select store" searchPlaceholder="Search stores..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-          <OperationField label="Reference"><input value={form.reference_no} onChange={(event) => setForm({ ...form, reference_no: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-        </div>
 
-        <section className="rounded-2xl border border-slate-200">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3"><div><h3 className="font-bold text-slate-900">Existing agreement items</h3><p className="text-xs text-slate-500">Use item master records for reporting; this does not affect stock.</p></div><button type="button" onClick={() => setLines([...lines, emptyOpeningLine()])} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold"><Plus className="h-3.5 w-3.5" /> Add item</button></div>
-          <div className="space-y-3 p-4">
+        <FormSection icon={FileText} title="Customer & Agreement" subtitle="Who the agreement belongs to and when it started.">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-12">
+            <Field label="Customer" required className="md:col-span-2 xl:col-span-5">
+              <IconSlot icon={UserRound}>
+                <SearchSelect value={form.customer_code} onChange={(value) => setForm({ ...form, customer_code: value })} options={options.customers.map((customer) => ({ value: customer.Code, label: customer.name, description: customerDetail(customer), keywords: customerKeywords(customer) }))} placeholder="Select customer" searchPlaceholder="Search by name or NIC..." className={iconInputClass} />
+              </IconSlot>
+            </Field>
+            <Field label="Store" required className="xl:col-span-3">
+              <IconSlot icon={Warehouse}>
+                <SearchSelect value={form.store_id} onChange={(value) => setForm({ ...form, store_id: value })} options={options.stores.map((store) => ({ value: String(store.id), label: store.name }))} placeholder="Select store" searchPlaceholder="Search stores..." className={iconInputClass} />
+              </IconSlot>
+            </Field>
+            <Field label="Agreement date" hint="Original start" required className="xl:col-span-2">
+              <IconSlot icon={CalendarDays}>
+                <input type="date" value={form.invoice_date} max={form.opening_date} onChange={(event) => setForm({ ...form, invoice_date: event.target.value })} className={iconInputClass} required />
+              </IconSlot>
+            </Field>
+            <Field label="Old agreement no." className="xl:col-span-2">
+              <IconSlot icon={Hash}>
+                <input value={form.opening_reference_no} onChange={(event) => setForm({ ...form, opening_reference_no: event.target.value })} placeholder="From old system" className={iconInputClass} />
+              </IconSlot>
+            </Field>
+            <Field label="Primary guarantor" hint="Optional" className="md:col-span-2 xl:col-span-5">
+              <IconSlot icon={UserCheck}>
+                <SearchSelect value={form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_1_code: value, guarantor_2_code: !value || form.guarantor_2_code === value ? '' : form.guarantor_2_code })} options={options.guarantors.map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} placeholder="No guarantor" emptyOption="No guarantor" searchPlaceholder="Search by name or NIC..." className={iconInputClass} />
+              </IconSlot>
+            </Field>
+            <Field label="Second guarantor" hint="Optional" className="md:col-span-2 xl:col-span-5">
+              <IconSlot icon={Users}>
+                <SearchSelect value={form.guarantor_2_code} onChange={(value) => setForm({ ...form, guarantor_2_code: value })} options={options.guarantors.filter((guarantor) => guarantor.Code !== form.guarantor_1_code).map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} placeholder={form.guarantor_1_code ? 'No second guarantor' : 'Select the primary first'} emptyOption="No second guarantor" searchPlaceholder="Search by name or NIC..." className={iconInputClass} disabled={!form.guarantor_1_code} />
+              </IconSlot>
+            </Field>
+            <Field label="Reference" className="md:col-span-2 xl:col-span-2">
+              <IconSlot icon={Tag}>
+                <input value={form.reference_no} onChange={(event) => setForm({ ...form, reference_no: event.target.value })} placeholder="Optional" className={iconInputClass} />
+              </IconSlot>
+            </Field>
+          </div>
+
+          {selectedCustomer && (
+            <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+              <span className="inline-flex items-center gap-2 font-semibold text-slate-900"><UserRound className="h-4 w-4 text-indigo-500" />{selectedCustomer.name}</span>
+              <span className="inline-flex items-center gap-1.5"><Hash className="h-3.5 w-3.5 text-slate-400" />{selectedCustomer.NIC}</span>
+              {selectedCustomer.phone && <span className="inline-flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-slate-400" />{selectedCustomer.phone}</span>}
+              {selectedCustomer.address && <span className="inline-flex min-w-0 items-center gap-1.5"><MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" /><span className="truncate">{selectedCustomer.address}</span></span>}
+            </div>
+          )}
+        </FormSection>
+
+        <FormSection
+          icon={ShoppingCart}
+          title="Items"
+          subtitle="What the customer took. For records and reports only; stock is not touched."
+          bodyClassName="p-0"
+          action={<button type="button" onClick={() => setLines([...lines, emptyOpeningLine()])} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-indigo-700 shadow-sm ring-1 ring-inset ring-slate-200 hover:bg-indigo-50"><Plus className="h-3.5 w-3.5" /> Add item</button>}
+        >
+          <div className={`hidden border-b border-slate-200 bg-slate-50/80 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 xl:grid ${openingLineGrid}`}>
+            <span className="text-center">#</span>
+            <span>Item</span>
+            <span>Qty</span>
+            <span>Unit price</span>
+            <span>Line value</span>
+            <span>Serial numbers</span>
+            <span className="sr-only">Remove</span>
+          </div>
+          <div className="divide-y divide-slate-100">
             {lines.map((line, index) => (
-              <div key={index} className="grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-2 xl:grid-cols-12">
-                <OperationField label="Item" required className="xl:col-span-4"><SearchSelect value={line.item_code} onChange={(value) => { const item = options.items.find((candidate) => candidate.item_code === value); const unitPrice = String(item?.standard_sales_price || ''); updateLine(index, { item_code: value, unit_price: unitPrice, net_value: String(Number(unitPrice || 0) * Number(line.qty || 1)) }); }} options={options.items.map((item) => ({ value: item.item_code, label: `${item.item_code} - ${item.item_description}` }))} placeholder="Select item" searchPlaceholder="Search by code or description..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Qty" required className="xl:col-span-2"><input type="number" min="1" value={line.qty} onChange={(event) => updateLine(index, { qty: event.target.value, net_value: String(Number(line.unit_price || 0) * Number(event.target.value || 0)) })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Unit price" required className="xl:col-span-2"><input type="number" step="0.01" min="0.01" value={line.unit_price} onChange={(event) => updateLine(index, { unit_price: event.target.value, net_value: String(Number(event.target.value || 0) * Number(line.qty || 0)) })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Line value" required className="xl:col-span-2"><input type="number" step="0.01" min="0.01" value={line.net_value} onChange={(event) => updateLine(index, { net_value: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Serials / batch" className="xl:col-span-2"><input value={line.serial_numbers} onChange={(event) => updateLine(index, { serial_numbers: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" placeholder="Serials separated by comma" /></OperationField>
-                {lines.length > 1 && <button type="button" onClick={() => setLines(lines.filter((_, lineIndex) => lineIndex !== index))} className="justify-self-start rounded-xl p-2.5 text-rose-600 hover:bg-rose-50 xl:col-span-12"><Trash2 className="h-4 w-4" /></button>}
+              <div key={index} className={`grid gap-3 px-4 py-3 md:grid-cols-2 ${openingLineGrid} xl:items-center`}>
+                <div className="hidden xl:flex xl:justify-center"><LineNumber value={index + 1} /></div>
+                <LineField label="Item" required className="md:col-span-2 xl:col-span-1">
+                  <IconSlot icon={Package}>
+                    <SearchSelect value={line.item_code} onChange={(value) => { const item = options.items.find((candidate) => candidate.item_code === value); const unitPrice = String(item?.standard_sales_price || ''); updateLine(index, { item_code: value, unit_price: unitPrice, net_value: String(Number(unitPrice || 0) * Number(line.qty || 1)) }); }} options={options.items.map((item) => ({ value: item.item_code, label: `${item.item_code} - ${item.item_description}` }))} placeholder="Select item" searchPlaceholder="Search by code or description..." className={iconInputClass} />
+                  </IconSlot>
+                </LineField>
+                <LineField label="Qty" required>
+                  <input type="number" min="1" value={line.qty} onFocus={(event) => event.target.select()} onChange={(event) => updateLine(index, { qty: event.target.value, net_value: String(Number(line.unit_price || 0) * Number(event.target.value || 0)) })} className={`${fieldClass} text-right tabular-nums`} />
+                </LineField>
+                <LineField label="Unit price" required>
+                  <MoneyInput icon={Banknote} value={line.unit_price} onChange={(value) => updateLine(index, { unit_price: value, net_value: String(Number(value || 0) * Number(line.qty || 0)) })} />
+                </LineField>
+                <LineField label="Line value" required>
+                  <MoneyInput icon={Banknote} value={line.net_value} onChange={(value) => updateLine(index, { net_value: value })} />
+                </LineField>
+                <LineField label="Serial numbers">
+                  <input value={line.serial_numbers} onChange={(event) => updateLine(index, { serial_numbers: event.target.value })} placeholder="Optional, comma separated" className={fieldClass} />
+                </LineField>
+                <div className="flex justify-end xl:justify-center">
+                  <button type="button" onClick={() => setLines(lines.filter((_, lineIndex) => lineIndex !== index))} disabled={lines.length === 1} title="Remove item" className="rounded-xl p-2.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:pointer-events-none disabled:opacity-30"><Trash2 className="h-4 w-4" /></button>
+                </div>
               </div>
             ))}
           </div>
-        </section>
-
-        <section className="rounded-2xl border border-slate-200">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3"><div><h3 className="font-bold text-slate-900">Installment history</h3><p className="text-xs text-slate-500">Enter every installment separately. Paid + balance must equal installment amount.</p></div><button type="button" onClick={() => setInstallments([...installments, emptyOpeningInstallment(installments.length)])} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold"><Plus className="h-3.5 w-3.5" /> Add installment</button></div>
-          <div className="space-y-3 p-4">
-            {installments.map((row, index) => (
-              <div key={index} className="grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-2 xl:grid-cols-12">
-                <OperationField label="No." required className="xl:col-span-1"><input type="number" min="1" value={row.instalment_no} onChange={(event) => updateInstallment(index, { instalment_no: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Due date" required className="xl:col-span-3"><input type="date" value={row.instalment_date} onChange={(event) => updateInstallment(index, { instalment_date: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Installment amount" required className="xl:col-span-3"><input type="number" step="0.01" min="0.01" value={row.base_amount} onChange={(event) => updateInstallmentAmount(index, 'base_amount', event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Already paid" className="xl:col-span-2"><input type="number" step="0.01" min="0" value={row.amount_pay} onChange={(event) => updateInstallmentAmount(index, 'amount_pay', event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                <OperationField label="Balance" required className="xl:col-span-2"><input type="number" step="0.01" min="0" value={row.balance_amount} onChange={(event) => updateInstallmentAmount(index, 'balance_amount', event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
-                {installments.length > 1 && <button type="button" onClick={() => setInstallments(installments.filter((_, rowIndex) => rowIndex !== index).map((current, rowIndex) => ({ ...current, instalment_no: String(rowIndex + 1) })))} className="self-end rounded-xl p-2.5 text-rose-600 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>}
-              </div>
-            ))}
+          <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-3 text-sm">
+            <span className="text-slate-500">{lines.length} {lines.length === 1 ? 'item' : 'items'}</span>
+            <span className="font-semibold text-slate-900">HP amount <span className="ml-2 tabular-nums">{money(itemTotal)}</span></span>
           </div>
-        </section>
+        </FormSection>
 
-        <OperationField label="Opening note"><textarea value={form.opening_note} onChange={(event) => setForm({ ...form, opening_note: event.target.value })} rows={3} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Migration note or source document details" /></OperationField>
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="min-w-0 space-y-6">
+            <FormSection icon={Percent} title="HP Terms" subtitle="The scheme sets interest, document charge and the monthly installment.">
+              <div className="grid gap-4 md:grid-cols-3">
+                <Field label="Scheme" required>
+                  <IconSlot icon={ScrollText}>
+                    <SearchSelect value={form.schema_type} onChange={selectScheme} options={schemeOptions(options.schemas, { editable: false, describe: () => undefined })} placeholder="Select scheme" searchPlaceholder="Search schemes..." className={iconInputClass} />
+                  </IconSlot>
+                </Field>
+                {!customTerms && (
+                  <Field label="Penalty % per month" required>
+                    <IconSlot icon={AlertTriangle}>
+                      <input type="number" step="0.01" min="0" max="100" value={form.penalty_rate} onChange={(event) => setForm({ ...form, penalty_rate: event.target.value })} placeholder={selectedSchema ? String(Number(selectedSchema.PanaltyCharage || 0)) : 'Select a scheme'} className={`${iconInputClass} text-right tabular-nums`} />
+                    </IconSlot>
+                  </Field>
+                )}
+                <Field label="Down payment" hint={calculation && !calculation.down_payment_required ? 'Not required' : 'Already collected'}>
+                  <IconSlot icon={Wallet}>
+                    <input type="number" step="0.01" min="0" value={form.down_payment} onFocus={(event) => event.target.select()} onChange={(event) => setForm({ ...form, down_payment: event.target.value })} disabled={calculation ? !calculation.down_payment_required : false} className={`${iconInputClass} text-right tabular-nums`} />
+                  </IconSlot>
+                  {calculation?.down_payment_required && Math.abs(calculation.recommended_down_payment - downPayment) >= 0.01 && (
+                    <button type="button" onClick={() => setForm({ ...form, down_payment: String(calculation.recommended_down_payment) })} className="mt-1.5 text-xs font-semibold text-indigo-700 hover:underline">
+                      Use scheme amount {money(calculation.recommended_down_payment)}
+                    </button>
+                  )}
+                </Field>
+              </div>
+              {customTerms && <CustomSchemeTerms className="mt-4" terms={customTerms} onChange={setSchemeTerms} error={customTermsError} />}
+              {calculationError && <div className="mt-4"><OperationNotice type="error">{calculationError}</OperationNotice></div>}
+            </FormSection>
 
-        <div className="grid gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 p-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Mini label="Item value" value={money(itemTotal)} />
-          <Mini label="Contract total" value={money(contractTotal)} />
-          <Mini label="Already paid" value={money(paidTotal)} />
-          <Mini label="Opening outstanding" value={money(balanceTotal)} />
+            <FormSection icon={CalendarClock} title="Position on Opening Date" subtitle="Where the customer stands on the day the agreement enters this system.">
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <Field label="Opening date" hint="Books date" required>
+                  <IconSlot icon={CalendarDays}>
+                    <input type="date" value={form.opening_date} min={form.invoice_date} onChange={(event) => setForm({ ...form, opening_date: event.target.value })} className={iconInputClass} required />
+                  </IconSlot>
+                </Field>
+                <Field label="Installments fully paid" hint={installmentCount ? `of ${installmentCount}` : undefined}>
+                  <IconSlot icon={CheckCircle2}>
+                    <input type="number" min="0" max={installmentCount || undefined} value={form.paid_count} onFocus={(event) => event.target.select()} onChange={(event) => setForm({ ...form, paid_count: event.target.value })} className={`${iconInputClass} text-right tabular-nums`} />
+                  </IconSlot>
+                </Field>
+                <Field label="Arrears" hint={calculation ? `max ${money(maxArrears)}` : undefined}>
+                  <IconSlot icon={AlertTriangle}>
+                    <input type="number" step="0.01" min="0" value={form.arrears} onFocus={(event) => event.target.select()} onChange={(event) => setForm({ ...form, arrears: event.target.value })} placeholder={calculation ? String(maxArrears) : 'Unpaid overdue'} className={`${iconInputClass} text-right tabular-nums`} />
+                  </IconSlot>
+                </Field>
+                <Field label="Previous penalty due" hint="Optional">
+                  <IconSlot icon={ShieldAlert}>
+                    <input type="number" step="0.01" min="0" value={form.previous_penalty} onFocus={(event) => event.target.select()} onChange={(event) => setForm({ ...form, previous_penalty: event.target.value })} className={`${iconInputClass} text-right tabular-nums`} />
+                  </IconSlot>
+                </Field>
+              </div>
+
+              {calculation && (
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-slate-500">{overdueCount} of {installmentCount} installments were due by {shortDate(form.opening_date)}.</span>
+                  <button type="button" onClick={() => setForm({ ...form, paid_count: String(overdueCount), arrears: '0' })} className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100">All due paid</button>
+                  <button type="button" onClick={() => setForm({ ...form, arrears: '' })} className="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-100">Unpaid since #{Math.min(paidCount + 1, installmentCount)}</button>
+                </div>
+              )}
+
+              {installments.length > 0 && (
+                <div className="mt-4">
+                  <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100">
+                    {(['paid', 'partial', 'overdue', 'upcoming'] as const).map((status) => statusCounts[status] > 0 && (
+                      <div key={status} className={OPENING_STATUS[status].bar} style={{ width: `${(statusCounts[status] / installments.length) * 100}%` }} />
+                    ))}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
+                    {(['paid', 'partial', 'overdue', 'upcoming'] as const).map((status) => (
+                      <span key={status} className="inline-flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${OPENING_STATUS[status].bar}`} />{OPENING_STATUS[status].label} <span className="font-semibold text-slate-900">{statusCounts[status]}</span></span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <p className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
+                Arrears stays unpaid on the oldest overdue installments and keeps earning penalty from their original due dates.
+                Use <span className="font-semibold">Previous penalty due</span> only for penalty the old system still holds (for example on installments paid late). It is collected first and can be waived.
+              </p>
+              {inputError && <div className="mt-4"><OperationNotice type="error">{inputError}</OperationNotice></div>}
+            </FormSection>
+
+            <FormSection
+              icon={Layers}
+              title="Repayment Schedule"
+              subtitle={rowsEdited ? 'Edited by hand. Changes to the terms no longer update these rows.' : 'Worked out from the terms. Adjust any amount if the old records differ.'}
+              bodyClassName="p-0"
+              action={rowsEdited ? <button type="button" onClick={regenerate} disabled={!generated} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-indigo-700 shadow-sm ring-1 ring-inset ring-slate-200 hover:bg-indigo-50 disabled:opacity-50"><RotateCcw className="h-3.5 w-3.5" /> Regenerate</button> : undefined}
+            >
+              {installments.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-slate-500">
+                  <Layers className="h-6 w-6 text-slate-300" />
+                  Select a scheme and enter the item values to see the schedule.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-sm">
+                    <thead className="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      <tr>
+                        <th className="w-12 px-4 py-2.5 text-center">#</th>
+                        <th className="px-3 py-2.5 text-left">Due date</th>
+                        <th className="px-3 py-2.5 text-right">Amount</th>
+                        <th className="px-3 py-2.5 text-right">Paid</th>
+                        <th className="px-3 py-2.5 text-right">Balance</th>
+                        <th className="px-4 py-2.5 text-left">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {installments.map((row, index) => {
+                        const status = OPENING_STATUS[rowStatus(row)];
+                        return (
+                          <tr key={index} className={status.row}>
+                            <td className="px-4 py-2 text-center"><LineNumber value={Number(row.instalment_no) || index + 1} /></td>
+                            <td className="px-3 py-2"><input type="date" value={row.instalment_date} onChange={(event) => updateInstallment(index, { instalment_date: event.target.value })} className={scheduleInputClass} /></td>
+                            <td className="px-3 py-2"><input type="number" step="0.01" min="0.01" value={row.base_amount} onChange={(event) => updateInstallmentAmount(index, 'base_amount', event.target.value)} className={`${scheduleInputClass} text-right tabular-nums`} /></td>
+                            <td className="px-3 py-2"><input type="number" step="0.01" min="0" value={row.amount_pay} onChange={(event) => updateInstallmentAmount(index, 'amount_pay', event.target.value)} className={`${scheduleInputClass} text-right tabular-nums`} /></td>
+                            <td className="px-3 py-2"><input type="number" step="0.01" min="0" value={row.balance_amount} onChange={(event) => updateInstallmentAmount(index, 'balance_amount', event.target.value)} className={`${scheduleInputClass} text-right tabular-nums`} /></td>
+                            <td className="px-4 py-2"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ${status.pill}`}>{status.label}</span></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot className="border-t border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900">
+                      <tr>
+                        <td className="px-4 py-3" colSpan={2}>Total</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{money(scheduleTotal)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums text-emerald-700">{money(paidTotal)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{money(balanceTotal)}</td>
+                        <td />
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+            </FormSection>
+
+            <Field label="Opening note">
+              <textarea value={form.opening_note} onChange={(event) => setForm({ ...form, opening_note: event.target.value })} rows={2} placeholder="Where these figures came from, e.g. old ledger page or file number" className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" />
+            </Field>
+          </div>
+
+          <SummaryCard icon={Calculator} title="Opening Summary" meta={calculation ? `${calculation.no_of_installments} × ${money(calculation.installment_monthly)}` : undefined}>
+            <div className="space-y-2.5 px-5 py-4">
+              <SummaryRow label="HP amount (items)" value={money(itemTotal)} />
+              <SummaryRow label="Down payment" value={calculation?.down_payment_required === false ? 'Not required' : `− ${money(calculation?.down_payment ?? downPayment)}`} />
+              {calculation ? (
+                <>
+                  <SummaryRow label="Principal" value={money(calculation.principal)} />
+                  <SummaryRow label="Interest" value={money(calculation.interest_amount + calculation.rounding_adjustment)} />
+                  <SummaryRow label={calculation.document_charge_in_capital ? 'Document charge' : 'Document charge (upfront)'} value={money(calculation.document_charge)} />
+                  <div className="pt-1"><SummaryHighlight label="Contract total" value={money(contractTotal)} /></div>
+                </>
+              ) : (
+                <p className="rounded-xl bg-slate-50 px-3 py-3 text-xs text-slate-500">The plan appears once a scheme is selected and items have values.</p>
+              )}
+            </div>
+            <div className="space-y-2.5 border-t border-slate-200 px-5 py-4">
+              <SummaryRow label="Paid before opening" value={money(upfront + paidTotal)} tone="emerald" />
+              <SummaryRow label="Arrears on opening date" value={money(scheduleArrears)} tone={scheduleArrears > 0 ? 'rose' : undefined} />
+              <SummaryRow label="Previous penalty due" value={money(previousPenalty)} tone={previousPenalty > 0 ? 'rose' : undefined} />
+              <div className="flex items-center justify-between rounded-xl bg-slate-900 px-4 py-3 text-white">
+                <span className="text-sm font-semibold">Opening outstanding</span>
+                <span className="text-xl font-bold tabular-nums">{money(balanceTotal)}</span>
+              </div>
+              {statusCounts.upcoming > 0 && installments.length > 0 && (
+                <p className="text-xs text-slate-500">Next due {shortDate(installments.find((row) => rowStatus(row) === 'upcoming')?.instalment_date)} · {statusCounts.upcoming} still to come</p>
+              )}
+            </div>
+          </SummaryCard>
         </div>
 
-        <OperationActions
+        <StickyFormFooter
+          blockReason={blockReason}
+          readyText={`Ready to create · ${money(balanceTotal)} outstanding${previousPenalty > 0 ? ` + ${money(previousPenalty)} penalty` : ''}`}
           saving={saving}
-          submitLabel="Create opening HP"
+          savingLabel="Creating..."
+          submitLabel="Create Opening HP"
+          submitIcon={CheckCircle2}
           onCancel={onClose}
-          disabled={!form.customer_code || !form.schema_type || !form.store_id || lines.some((line) => !line.item_code || Number(line.net_value || 0) <= 0) || !installmentRowsValid || balanceTotal <= 0}
         />
       </form>
     </OperationModal>
@@ -2472,10 +2869,6 @@ function DownPaymentModal({ agreement, options, onClose, onSaved }: { agreement:
       </form>
     </OperationModal>
   );
-}
-
-function Mini({ label, value }: { label: string; value: string }) {
-  return <div><div className="text-xs font-semibold uppercase tracking-wide text-indigo-500">{label}</div><div className="mt-1 font-bold text-indigo-950">{value}</div></div>;
 }
 
 function NewPersonButton({ onClick, title }: { onClick: () => void; title: string }) {

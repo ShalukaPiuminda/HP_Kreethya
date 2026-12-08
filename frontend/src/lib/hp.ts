@@ -287,6 +287,8 @@ export interface HpStatementTotals {
   arrears_amount: number;
   arrears_count: number;
   estimated_penalty: number;
+  /** Opening HP: penalty still owed from the previous system (included in payable_now). */
+  previous_penalty?: number;
   payable_now: number;
   next_instalment_id: number | null;
   next_due_date: string | null;
@@ -350,6 +352,9 @@ export interface HpAgreement {
   reference_no?: string | null;
   opening_reference_no?: string | null;
   opening_note?: string | null;
+  /** Penalty owed from the previous system when the opening HP was created, and what is still unpaid. */
+  opening_penalty?: string | number;
+  opening_penalty_balance?: string | number;
   invoice_date: string;
   customer_code: string;
   customer_name: string;
@@ -455,6 +460,89 @@ export interface HpCalculation {
   recommended_down_payment: number;
   penalty_rate: number;
   grace_period_days: number;
+}
+
+export type OpeningScheduleRow = {
+  instalment_no: string;
+  instalment_date: string;
+  base_amount: string;
+  amount_pay: string;
+  balance_amount: string;
+};
+
+/** Agreement date + N months on the agreement day, clamped to short months (matches the backend schedule). */
+export function addMonthsOnDay(date: string, months: number): string {
+  const [year, month, day] = date.slice(0, 10).split('-').map(Number);
+  const totalMonths = year * 12 + (month - 1) + months;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = (totalMonths % 12) + 1;
+  const daysInMonth = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+  const targetDay = Math.min(day, daysInMonth);
+  return `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
+}
+
+const cents = (value: number) => Math.round(value * 100);
+const fromCents = (value: number) => String(value / 100);
+
+/** Installments due on or before the opening date. */
+export function openingOverdueCount(agreementDate: string, openingDate: string, installmentCount: number): number {
+  let count = 0;
+  for (let number = 1; number <= installmentCount; number++) {
+    if (addMonthsOnDay(agreementDate, number) <= openingDate) count = number;
+  }
+  return count;
+}
+
+/**
+ * Builds an opening HP schedule from the scheme calculation:
+ * installments 1..paidCount are fully paid; the other installments due by the opening date
+ * keep `arrears` unpaid (the rest of their amount is paid oldest first); later installments are unpaid.
+ */
+export function generateOpeningSchedule(
+  calc: Pick<HpCalculation, 'gross_hp_amount' | 'installment_monthly' | 'no_of_installments'>,
+  inputs: { agreementDate: string; openingDate: string; paidCount: number; arrears: number }
+): OpeningScheduleRow[] {
+  const count = Math.max(1, calc.no_of_installments);
+  const paidCount = Math.min(Math.max(0, Math.floor(inputs.paidCount)), count);
+  const overdueCount = Math.max(paidCount, openingOverdueCount(inputs.agreementDate, inputs.openingDate, count));
+  let remaining = cents(calc.gross_hp_amount);
+  const monthly = cents(calc.installment_monthly);
+
+  const amounts = Array.from({ length: count }, (_, index) => {
+    const amount = index === count - 1 ? remaining : Math.min(monthly, remaining);
+    remaining -= amount;
+    return amount;
+  });
+
+  const overdueTotal = amounts.slice(paidCount, overdueCount).reduce((sum, amount) => sum + amount, 0);
+  let paidPool = Math.max(0, overdueTotal - Math.min(cents(Math.max(0, inputs.arrears)), overdueTotal));
+
+  return amounts.map((amount, index) => {
+    let paid = 0;
+    if (index < paidCount) {
+      paid = amount;
+    } else if (index < overdueCount) {
+      paid = Math.min(amount, paidPool);
+      paidPool -= paid;
+    }
+    return {
+      instalment_no: String(index + 1),
+      instalment_date: addMonthsOnDay(inputs.agreementDate, index + 1),
+      base_amount: fromCents(amount),
+      amount_pay: fromCents(paid),
+      balance_amount: fromCents(amount - paid),
+    };
+  });
+}
+
+/** Total due (not yet paid) on installments after paidCount that fall due by the opening date. */
+export function openingMaxArrears(
+  calc: Pick<HpCalculation, 'gross_hp_amount' | 'installment_monthly' | 'no_of_installments'>,
+  inputs: { agreementDate: string; openingDate: string; paidCount: number }
+): number {
+  return generateOpeningSchedule(calc, { ...inputs, arrears: Number.MAX_SAFE_INTEGER })
+    .slice(0, openingOverdueCount(inputs.agreementDate, inputs.openingDate, calc.no_of_installments))
+    .reduce((sum, row) => sum + Number(row.balance_amount), 0);
 }
 
 export const today = () => dateInputValue();

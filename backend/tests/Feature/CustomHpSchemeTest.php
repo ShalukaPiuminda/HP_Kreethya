@@ -156,6 +156,42 @@ class CustomHpSchemeTest extends TestCase
         $this->assertDatabaseHas('t_hire_purchase_sums', ['id' => $id, 'guarantor_1_code' => null, 'guarantor_2_code' => null]);
     }
 
+    public function test_opening_agreement_uses_its_own_custom_terms(): void
+    {
+        $custom = MSchema::ensureCustom('HQ');
+
+        // 10,000 + 5% x 4 months interest + 400 document charge = 12,400 over 4 = 3,100; no down payment.
+        $response = $this->postJson('/api/v1/hp/opening', [
+            'invoice_date' => '2026-01-01',
+            'opening_date' => '2026-03-15',
+            'down_payment' => 0,
+            'penalty_rate' => 4,
+            'customer_code' => $this->customer->Code,
+            'schema_type' => $custom->SchemaType,
+            'store_id' => $this->store->id,
+            'items' => [['item_code' => $this->item->item_code, 'qty' => 1, 'unit_price' => 10000, 'net_value' => 10000]],
+            'scheme' => [
+                'DownpaymentRequired' => false, 'InstallmentRate' => 5, 'NoOfInstallment' => 4,
+                'DocumentChargeType' => 'fixed', 'DocumentChargeAmount' => 400,
+                'PanaltyCharage' => 4, 'GracePeriodDays' => 3,
+            ],
+            'installments' => [
+                ['instalment_no' => 1, 'instalment_date' => '2026-02-01', 'base_amount' => 3100, 'amount_pay' => 3100, 'balance_amount' => 0],
+                ['instalment_no' => 2, 'instalment_date' => '2026-03-01', 'base_amount' => 3100, 'amount_pay' => 0, 'balance_amount' => 3100],
+                ['instalment_no' => 3, 'instalment_date' => '2026-04-01', 'base_amount' => 3100, 'amount_pay' => 0, 'balance_amount' => 3100],
+                ['instalment_no' => 4, 'instalment_date' => '2026-05-01', 'base_amount' => 3100, 'amount_pay' => 0, 'balance_amount' => 3100],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('data.instalment', '3100.00')
+            ->assertJsonPath('data.document_charge', '400.00')
+            ->assertJsonPath('data.outstanding_amount', '9300.00');
+
+        $this->assertDatabaseHas('t_hire_purchase_sums', [
+            'id' => $response->json('data.id'), 'schema_type' => 'CUSTOM', 'no_of_instalment' => 4,
+            'instalment_rate' => 5, 'down_payment' => 0, 'penalty_rate' => 4, 'grace_period_days' => 3,
+        ]);
+    }
+
     public function test_agreement_keeps_its_own_custom_terms(): void
     {
         $custom = MSchema::ensureCustom('HQ');

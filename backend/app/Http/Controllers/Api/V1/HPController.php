@@ -56,6 +56,9 @@ class HPController extends BaseController
                 });
             })
             ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
+            // type=opening: agreements brought in from the old system; type=new: created here.
+            ->when($request->query('type') === 'opening', fn ($query) => $query->where('is_opening', true))
+            ->when($request->query('type') === 'new', fn ($query) => $query->where('is_opening', false))
             ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('invoice_date', '>=', $date))
             ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('invoice_date', '<=', $date))
             ->orderByDesc('invoice_date')
@@ -127,7 +130,10 @@ class HPController extends BaseController
             $request->query('as_of')
         );
 
-        return $this->successResponse(compact('instalment', 'penalty'));
+        // Opening HP: penalty owed from the previous system, collected before this installment.
+        $previous_penalty = round((float) $instalment->sum->opening_penalty_balance, 2);
+
+        return $this->successResponse(compact('instalment', 'penalty', 'previous_penalty'));
     }
 
     public function payInstallment(Request $request, int $id)
@@ -465,6 +471,8 @@ class HPController extends BaseController
         $next = $open->sortBy(fn (TInstalment $row) => $row->instalment_date->format('Y-m-d').sprintf('%05d', $row->instalment_no))->first();
         $arrears = round((float) $overdue->sum('balance_amount'), 2);
         $penalty = round((float) $schedule->sum('estimated_penalty'), 2);
+        // Opening HP: penalty still owed from the previous system, collected first.
+        $previousPenalty = round((float) $agreement->opening_penalty_balance, 2);
 
         $totals = [
             'instalment_count' => $schedule->count(),
@@ -477,7 +485,8 @@ class HPController extends BaseController
             'arrears_amount' => $arrears,
             'arrears_count' => $overdue->count(),
             'estimated_penalty' => $penalty,
-            'payable_now' => round($arrears + $penalty, 2),
+            'previous_penalty' => $previousPenalty,
+            'payable_now' => round($arrears + $penalty + $previousPenalty, 2),
             'next_instalment_id' => $next?->id,
             'next_due_date' => $next?->instalment_date->format('Y-m-d'),
             'next_due_amount' => $next ? round((float) $next->balance_amount, 2) : 0.0,
@@ -750,6 +759,11 @@ class HPController extends BaseController
 
         return $request->validate([
             'invoice_date' => ['required', 'date'],
+            'opening_date' => ['nullable', 'date', 'after_or_equal:invoice_date'],
+            'down_payment' => ['nullable', 'numeric', 'min:0'],
+            'penalty_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'previous_penalty' => ['nullable', 'numeric', 'min:0'],
+            ...$this->schemeOverrideRules(),
             'reference_no' => ['nullable', 'string', 'max:50'],
             'opening_reference_no' => ['nullable', 'string', 'max:100'],
             'opening_note' => ['nullable', 'string', 'max:1000'],

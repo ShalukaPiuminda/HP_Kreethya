@@ -201,6 +201,40 @@ class DocumentNumberFormatTest extends TestCase
         $this->assertSame('KR/AGR/26/0001', $custom->json('data.agreement_no'));
     }
 
+    public function test_opening_hp_uses_the_opening_agreement_format(): void
+    {
+        $this->enableFeatures(Features::NUMBER_FORMATS, Features::OPTIONAL_GUARANTORS);
+        $payload = $this->hpSetup();
+        Sanctum::actingAs($this->admin);
+        $opening = fn () => [
+            'invoice_date' => '2026-11-01',
+            'opening_date' => '2026-12-02',
+            'customer_code' => $payload['customer_code'],
+            'schema_type' => 'HP-4',
+            'store_id' => $payload['store_id'],
+            'items' => [['item_code' => $payload['items'][0]['item_code'], 'qty' => 1, 'unit_price' => 100000, 'net_value' => 100000]],
+            'installments' => [
+                ['instalment_no' => 1, 'instalment_date' => '2026-12-15', 'base_amount' => 50000, 'amount_pay' => 0, 'balance_amount' => 50000],
+                ['instalment_no' => 2, 'instalment_date' => '2027-01-15', 'base_amount' => 50000, 'amount_pay' => 0, 'balance_amount' => 50000],
+            ],
+        ];
+
+        // No opening format: opening agreements still get their own standard series, not the normal agreement format.
+        $this->format(['pattern' => 'KR/AGR/{YY}/{SEQ}', 'seq_padding' => 4]);
+        $standard = $this->postJson('/api/v1/hp/opening', $opening())->assertCreated();
+        $this->assertStringStartsWith('OAGR-HQ-', $standard->json('data.agreement_no'));
+        $this->assertStringStartsWith('OHP-HQ-', $standard->json('data.invoice_no'));
+
+        // Opening agreement format set: it takes over for opening agreements only.
+        $this->format(['document_key' => 'hp_opening_agreement', 'pattern' => 'OPN/{SEQ}', 'reset_period' => 'never', 'seq_padding' => 3]);
+        $this->format(['document_key' => 'hp_opening_invoice', 'pattern' => 'OINV/{SEQ}', 'reset_period' => 'never', 'seq_padding' => 3]);
+        $created = $this->postJson('/api/v1/hp/opening', $opening())->assertCreated();
+        $this->assertSame('OPN/001', $created->json('data.agreement_no'));
+        $this->assertSame('OINV/001', $created->json('data.invoice_no'));
+
+        $this->assertSame('KR/AGR/26/0001', $this->postJson('/api/v1/hp', $payload)->assertCreated()->json('data.agreement_no'));
+    }
+
     private function hpSetup(): array
     {
         $customer = Customer::create([

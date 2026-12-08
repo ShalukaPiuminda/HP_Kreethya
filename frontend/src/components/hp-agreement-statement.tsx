@@ -148,7 +148,7 @@ export function AgreementStatementModal({
               <OperationMetric label="Paid" value={money(totals.paid_principal)} tone="emerald" help={`${totals.paid_count} of ${totals.instalment_count} fully paid`} />
               <OperationMetric label="Outstanding" value={money(totals.outstanding)} tone="amber" help={totals.next_due_date ? `Next due ${shortDate(totals.next_due_date)}` : 'Nothing left to pay'} />
               <OperationMetric label="Arrears" value={money(totals.arrears_amount)} tone={totals.arrears_amount > 0 ? 'rose' : 'emerald'} help={totals.arrears_count ? `${totals.arrears_count} overdue installment(s)` : 'Up to date'} />
-              <OperationMetric label="Payable now" value={money(totals.payable_now)} tone={totals.payable_now > 0 ? 'rose' : 'emerald'} help={totals.estimated_penalty > 0 ? `incl. ${money(totals.estimated_penalty)} penalty` : 'No penalty'} />
+              <OperationMetric label="Payable now" value={money(totals.payable_now)} tone={totals.payable_now > 0 ? 'rose' : 'emerald'} help={totals.estimated_penalty + (totals.previous_penalty ?? 0) > 0 ? `incl. ${money(totals.estimated_penalty + (totals.previous_penalty ?? 0))} penalty${totals.previous_penalty ? ` (${money(totals.previous_penalty)} previous)` : ''}` : 'No penalty'} />
             </div>
 
             <section>
