@@ -243,7 +243,13 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         module: 'purchases',
         label: 'Purchases',
         description: 'Procurement flow from PO to supplier settlement.',
-        coverage: ['Purchase orders', 'Purchase receipts / GRN', 'Supplier payments'],
+        coverage: ['Purchase orders', 'Purchase receipts / GRN', 'Supplier payments', 'Supplier payment statement'],
+      },
+      {
+        module: 'supplier-payment-corrections',
+        label: 'Edit / Cancel Supplier Payments',
+        description: 'Change or cancel a posted supplier payment. Invoice balances, supplier ledger and pending cheques are reversed and re-posted under the same number. A reason is required and every change is kept in the payment history.',
+        coverage: ['Update = Edit', 'Delete = Cancel (reversed, kept in history)', 'Not possible once a cheque is passed or returned', 'Closed day-end dates need Super Admin', 'Read / Create are not used'],
       },
       {
         module: 'hire-purchase',

@@ -82,6 +82,11 @@ class ChequeEntryService
         User $user
     ): TSupCheque {
         [$bank, $branch] = $this->resolveSource($data, $user);
+        // Supplier cheques are drawn on our own bank account, so the account number
+        // comes from the bank master unless one is given explicitly.
+        if (blank($data['account_no'] ?? null)) {
+            $data['account_no'] = $bank->account_no;
+        }
         $this->requireFields($data, ['cheque_no', 'account_no', 'release_date']);
 
         $cheque = TSupCheque::create([

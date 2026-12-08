@@ -244,10 +244,23 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:purchases');
     Route::get('/v1/supplier-payments', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'index'])
         ->middleware('role.permission:purchases');
+    Route::get('/v1/supplier-payments/statement', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'statement'])
+        ->middleware('role.permission:purchases');
     Route::post('/v1/supplier-payments', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'store'])
-        ->middleware('role.permission:purchases');
+        ->middleware('role.permission:purchases,can_create');
     Route::get('/v1/supplier-payments/{supplierPayment}', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'show'])
+        ->whereNumber('supplierPayment')
         ->middleware('role.permission:purchases');
+    // Edit / cancel posted supplier payments ('supplier-payment-corrections' role permission).
+    Route::get('/v1/supplier-payments/{supplierPayment}/correction-check', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'correctionCheck'])
+        ->whereNumber('supplierPayment')
+        ->middleware('role.permission:purchases');
+    Route::put('/v1/supplier-payments/{supplierPayment}', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'update'])
+        ->whereNumber('supplierPayment')
+        ->middleware('role.permission:supplier-payment-corrections,can_update');
+    Route::post('/v1/supplier-payments/{supplierPayment}/cancel', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'cancel'])
+        ->whereNumber('supplierPayment')
+        ->middleware('role.permission:supplier-payment-corrections,can_delete');
 
     // Sales and customer accounts
     Route::get('/v1/sales-invoices', [App\Http\Controllers\Api\V1\SalesInvoiceController::class, 'index'])

@@ -54,7 +54,8 @@ class BankBalanceService
 
         // Money paid out of a bank account.
         $add($this->grouped('t_supplier_payments', 'Payment_date', $bc, $asOf,
-            '-(COALESCE(card_payment, 0) + COALESCE(bank_transfer, 0))'));
+            '-(COALESCE(card_payment, 0) + COALESCE(bank_transfer, 0))',
+            fn (Builder $q) => $q->where('status', 'posted')));
         $add($this->grouped('t_expenses', 'Expense_date', $bc, $asOf,
             '-COALESCE(Expense_Amount, 0)',
             fn (Builder $q) => $q->where('payment_method', 'bank')->where('status', 'posted')));

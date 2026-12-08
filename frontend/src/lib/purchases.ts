@@ -214,6 +214,84 @@ export interface SupplierPayment {
     account_no: string;
   } | null;
   allocations: SupplierPaymentAllocation[];
+  status?: 'posted' | 'cancelled';
+  edit_count?: number;
+  last_edit_reason?: string | null;
+  last_edited_by?: string | null;
+  last_edited_at?: string | null;
+  cancel_reason?: string | null;
+  cancelled_by?: string | null;
+  cancelled_at?: string | null;
+  UID?: string | null;
+  cheques?: SupplierPaymentCheque[];
+  revisions?: SupplierPaymentRevision[];
+}
+
+export interface SupplierPaymentCheque {
+  id: number;
+  bank: string;
+  branch_code: string | null;
+  cheques_no: string;
+  acc_no: string;
+  release_date: string | null;
+  amount: string | number;
+  status: string;
+  source_bank_detail_id?: number | null;
+  source_bank_branch_id?: number | null;
+  source_branch?: { id: number; branch_name: string; branch_code: string } | null;
+}
+
+export interface SupplierPaymentRevision {
+  id: number;
+  revision_no: number;
+  action: 'created' | 'edited' | 'cancelled';
+  reason: string | null;
+  UID: string | null;
+  created_at: string | null;
+  snapshot: {
+    payment_date?: string;
+    amount?: number;
+    cash?: number;
+    card?: number;
+    cheque?: number;
+    bank_transfer?: number;
+    note?: string | null;
+    allocations?: { invoice_no: string; amount: number }[];
+    cheques?: { cheque_no: string; bank: string; amount: number; status: string }[];
+  } | null;
+}
+
+export interface SupplierPaymentCorrectionCheck {
+  payment_id: number;
+  payment_no: string;
+  can_edit: boolean;
+  can_cancel: boolean;
+  blockers: string[];
+  day_closed: boolean;
+  can_override_closed_day: boolean;
+}
+
+export interface SupplierPaymentStatementRow extends SupplierPayment {
+  running_total: number;
+}
+
+export interface SupplierPaymentStatement {
+  supplier: SupplierOption;
+  date_from: string | null;
+  date_to: string | null;
+  summary: {
+    payment_count: number;
+    cancelled_count: number;
+    total_paid: number;
+    cash: number;
+    card: number;
+    cheque: number;
+    bank_transfer: number;
+    pending_cheques: number;
+    total_purchases: number;
+    current_outstanding: number;
+  };
+  payments: SupplierPaymentStatementRow[];
 }
 
 export function numeric(value: string | number | null | undefined): number {

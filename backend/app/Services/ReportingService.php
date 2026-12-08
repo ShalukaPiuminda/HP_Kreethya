@@ -81,6 +81,7 @@ class ReportingService
             ->sum('amount');
         $supplierPayments = (float) DB::table('t_supplier_payments')
             ->where('BC', $user->BC)
+            ->where('status', 'posted')
             ->whereBetween('Payment_date', [$from, $to])
             ->sum('Payment_Amount');
         $hpSales = (float) DB::table('t_hire_purchase_sums')
@@ -194,7 +195,7 @@ class ReportingService
             ->sortBy('date')
             ->values();
 
-        $dailySupplierPayments = $this->dailyTotals('t_supplier_payments', 'Payment_date', 'Payment_Amount', $user->BC, $from, $to);
+        $dailySupplierPayments = $this->dailyTotals('t_supplier_payments', 'Payment_date', 'Payment_Amount', $user->BC, $from, $to, true);
         $dailyExpenses = DB::table('t_expenses')
             ->selectRaw('Expense_date as report_date, SUM(Expense_Amount) as total')
             ->where('BC', $user->BC)
@@ -1567,6 +1568,7 @@ class ReportingService
                 ->map(fn ($r) => $row($r->return_no, null, "Invoice {$r->invoice_no}", $r->net_amount))),
             $section('purchases', 'Purchases', $fromReportRows($this->purchasesReportRows($user, $date, $date))),
             $section('supplier_payments', 'Supplier payments', $onDate('t_supplier_payments', 'Payment_date')
+                ->where('status', 'posted')
                 ->map(fn ($r) => $row($r->Payment_no, $r->Supplier_Name, $r->Payment_note, $r->Payment_Amount))),
             $section('expenses', 'Expenses', $onDate('t_expenses', 'Expense_date')
                 ->where('status', 'posted')

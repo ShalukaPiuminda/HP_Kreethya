@@ -92,6 +92,7 @@ class DatabaseSeeder extends Seeder
             'reminder-letters',
             'hp-seizure',
             'hp-reschedule',
+            'supplier-payment-corrections',
             'help-desk',
             'stock-adjustments',
             'warranty-claims',

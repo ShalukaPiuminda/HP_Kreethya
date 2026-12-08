@@ -640,7 +640,7 @@ export default function PurchasesPage() {
               bank_id: Number(form.cheque_bank_id),
               bank_branch_id: Number(form.cheque_bank_branch_id),
               cheque_no: form.cheque_no,
-              account_no: form.cheque_account_no,
+              account_no: form.cheque_account_no || null,
               release_date: form.cheque_release_date,
             }
           : null,
@@ -1625,6 +1625,7 @@ export default function PurchasesPage() {
                     <ChequeEntryFields
                       banks={chequeBanks}
                       dateLabel="Release Date"
+                      ownAccount
                       value={{
                         bank_id: form.cheque_bank_id,
                         bank_branch_id: form.cheque_bank_branch_id,
