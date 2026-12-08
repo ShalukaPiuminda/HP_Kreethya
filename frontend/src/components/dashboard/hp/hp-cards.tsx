@@ -221,7 +221,17 @@ const STATUS_STYLES: Record<string, { label: string; className: string }> = {
   completed: { label: 'Completed', className: 'bg-indigo-400' },
   converted: { label: 'Converted to cash', className: 'bg-indigo-200' },
   returned: { label: 'Returned', className: 'bg-slate-300' },
+  seized: { label: 'Seized', className: 'bg-rose-400' },
+  rescheduled: { label: 'Rescheduled', className: 'bg-amber-400' },
 };
+
+/** Style for a status; unknown statuses get a neutral colour instead of crashing the card. */
+function statusStyle(status: string): { label: string; className: string } {
+  return STATUS_STYLES[status] ?? {
+    label: status.replaceAll('_', ' ').replace(/^\w/, (letter) => letter.toUpperCase()),
+    className: 'bg-slate-400',
+  };
+}
 
 /** Agreements by status, plus active outstanding by scheme. */
 export function PortfolioCard({ data }: { data: HPDashboard | null }) {
@@ -248,7 +258,7 @@ export function PortfolioCard({ data }: { data: HPDashboard | null }) {
                   row.agreements > 0 ? (
                     <span
                       key={row.status}
-                      className={`${STATUS_STYLES[row.status].className} rounded-full`}
+                      className={`${statusStyle(row.status).className} rounded-full`}
                       style={{ flexGrow: row.agreements, flexBasis: 0 }}
                     />
                   ) : null
@@ -257,8 +267,8 @@ export function PortfolioCard({ data }: { data: HPDashboard | null }) {
               <ul className="mt-3 grid grid-cols-2 gap-2 text-xs">
                 {statuses.map((row) => (
                   <li key={row.status} className="flex items-center gap-2 text-slate-600">
-                    <span className={`h-2.5 w-2.5 rounded-sm ${STATUS_STYLES[row.status].className}`} aria-hidden />
-                    {STATUS_STYLES[row.status].label}
+                    <span className={`h-2.5 w-2.5 rounded-sm ${statusStyle(row.status).className}`} aria-hidden />
+                    {statusStyle(row.status).label}
                     <span className="ml-auto font-semibold tabular-nums text-slate-900">{row.agreements}</span>
                   </li>
                 ))}
