@@ -7,6 +7,7 @@ use App\Models\MMainAccountType;
 use App\Models\MMainCategory;
 use App\Models\TAccountTran;
 use App\Models\User;
+use Illuminate\Validation\ValidationException;
 
 class AccountingService
 {
@@ -101,7 +102,17 @@ class AccountingService
         $credits = round(collect($lines)->sum(fn (array $line) => (float) ($line['credit'] ?? 0)), 2);
 
         if ($debits <= 0 || abs($debits - $credits) > 0.009) {
-            throw new \InvalidArgumentException('Journal entry must contain equal positive debit and credit totals.');
+            throw ValidationException::withMessages([
+                'lines' => "Journal {$number} is not balanced: debits {$debits} and credits {$credits} must be equal and above zero.",
+            ]);
+        }
+
+        $codes = collect($lines)->pluck('account')->filter()->unique()->values();
+        $missing = $codes->diff(MChartofAccount::query()->whereIn('code', $codes)->pluck('code'));
+        if ($missing->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'lines' => 'Unknown ledger account(s): '.$missing->implode(', ').'.',
+            ]);
         }
 
         foreach ($lines as $line) {
@@ -125,8 +136,23 @@ class AccountingService
         }
     }
 
+    /**
+     * Control accounts backed by a sub-ledger (customer, supplier, cheque or per-bank books).
+     * A manual journal on these would make the sub-ledger disagree with the GL, so each maps
+     * to the module that must be used instead.
+     */
+    public const CONTROL_ACCOUNTS = [
+        self::ACCOUNTS_RECEIVABLE => 'Sales / customer receipts',
+        self::HP_RECEIVABLE => 'Hire Purchase',
+        self::ACCOUNTS_PAYABLE => 'Purchases / supplier payments',
+        self::CUSTOMER_ADVANCES => 'Customer advances',
+        self::CHEQUES_IN_HAND => 'Cheques',
+        self::CHEQUES_PAYABLE => 'Cheques',
+        self::BANK => 'Banking (bank entries)',
+    ];
+
     /** Codes created by ensureSystemAccounts(); keep in sync with the list below. */
-    private const SYSTEM_ACCOUNT_CODES = [
+    public const SYSTEM_ACCOUNT_CODES = [
         self::CASH, self::BANK, self::ACCOUNTS_RECEIVABLE, self::CHEQUES_IN_HAND,
         self::INVENTORY, self::HP_RECEIVABLE, self::ACCOUNTS_PAYABLE, self::CHEQUES_PAYABLE,
         self::CUSTOMER_ADVANCES, self::OPENING_BALANCE_EQUITY, self::SERVICE_INCOME,

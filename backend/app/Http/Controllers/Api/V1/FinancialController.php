@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\MChartofAccount;
 use App\Models\TExpense;
 use App\Models\TPaymentVoucher;
+use App\Services\AccountingService;
 use App\Services\FinancialService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -27,18 +28,28 @@ class FinancialController extends BaseController
 
     public function accounts(Request $request)
     {
+        $bc = $request->user()->BC;
+        $branchRows = fn ($query) => $query->where('BC', $bc);
+        $system = $this->financialService->systemAccountCodes();
+
         $accounts = MChartofAccount::query()
-            ->where('BC', $request->user()->BC)
+            ->where('BC', $bc)
             ->with('type.category')
-            ->withSum('transactions as debit_total', 'dr_amount')
-            ->withSum('transactions as credit_total', 'cr_amount')
+            ->withSum(['transactions as debit_total' => $branchRows], 'dr_amount')
+            ->withSum(['transactions as credit_total' => $branchRows], 'cr_amount')
             ->orderBy('code')
             ->get()
-            ->each(function (MChartofAccount $account) {
-                $account->setAttribute(
-                    'balance',
-                    round((float) $account->opening_balance + (float) $account->debit_total - (float) $account->credit_total, 2)
-                );
+            ->each(function (MChartofAccount $account) use ($system) {
+                // Opening balances are ledger postings (OPENING_BALANCE), so the ledger alone gives the balance.
+                $balance = round((float) $account->debit_total - (float) $account->credit_total, 2);
+                $nature = $account->nature();
+                $account->setAttribute('balance', $balance);
+                $account->setAttribute('nature', $nature);
+                $account->setAttribute('display_balance', $nature === 'credit' ? -$balance : $balance);
+                $account->setAttribute('balance_side', $balance > 0 ? 'Dr' : ($balance < 0 ? 'Cr' : ''));
+                $account->setAttribute('is_system', in_array($account->code, $system, true));
+                $account->setAttribute('is_control', array_key_exists($account->code, AccountingService::CONTROL_ACCOUNTS));
+                $account->setAttribute('opening_balance_lock', $this->financialService->openingBalanceLockReason($account));
             });
 
         return $this->successResponse($accounts);

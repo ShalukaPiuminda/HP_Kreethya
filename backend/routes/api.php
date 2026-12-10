@@ -426,6 +426,30 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/vouchers/{id}/delete', [App\Http\Controllers\Api\V1\FinancialController::class, 'deleteVoucher'])
         ->whereNumber('id')
         ->middleware('role.permission:accounts,can_delete');
+    // Journal entries (manual JVs), GL register and account ledger
+    Route::get('/v1/journals', [App\Http\Controllers\Api\V1\JournalController::class, 'index'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/journals/register', [App\Http\Controllers\Api\V1\JournalController::class, 'register'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/journals/register/types', [App\Http\Controllers\Api\V1\JournalController::class, 'registerTypes'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/journals/{id}', [App\Http\Controllers\Api\V1\JournalController::class, 'show'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts');
+    Route::post('/v1/journals', [App\Http\Controllers\Api\V1\JournalController::class, 'store'])
+        ->middleware('role.permission:accounts,can_create');
+    Route::put('/v1/journals/{id}', [App\Http\Controllers\Api\V1\JournalController::class, 'update'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/journals/{id}/post', [App\Http\Controllers\Api\V1\JournalController::class, 'post'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/journals/{id}/delete', [App\Http\Controllers\Api\V1\JournalController::class, 'destroy'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_delete');
+    Route::get('/v1/accounts/{code}/ledger', [App\Http\Controllers\Api\V1\JournalController::class, 'accountLedger'])
+        ->where('code', '[A-Za-z0-9._-]+')
+        ->middleware('role.permission:accounts');
     Route::get('/v1/expenses', [App\Http\Controllers\Api\V1\FinancialController::class, 'expenses'])
         ->middleware('role.permission:accounts');
     Route::post('/v1/expenses', [App\Http\Controllers\Api\V1\FinancialController::class, 'storeExpense'])

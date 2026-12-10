@@ -703,7 +703,8 @@ class ReportingService
             $total = $totals->get($account->code);
             $debit = round((float) ($total->debit ?? 0), 2);
             $credit = round((float) ($total->credit ?? 0), 2);
-            $rawBalance = round((float) $account->opening_balance + $debit - $credit, 2);
+            // Opening balances are posted to the ledger (OPENING_BALANCE), so they are already in debit/credit.
+            $rawBalance = round($debit - $credit, 2);
             $category = $account->type?->category?->name ?? 'Unclassified';
             $creditNature = in_array($category, ['Liabilities', 'Equity', 'Income'], true);
 

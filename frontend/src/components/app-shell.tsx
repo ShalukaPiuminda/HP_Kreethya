@@ -216,6 +216,7 @@ const NAV_GROUPS: NavGroup[] = [
     icon: Calculator,
     items: [
       { label: 'Chart of Accounts', href: '/dashboard/chart-of-accounts', icon: Landmark, module: 'accounts' },
+      { label: 'Journal Entries', href: '/dashboard/journals', icon: BookOpen, module: 'accounts' },
       { label: 'Payment Vouchers', href: '/dashboard/vouchers', icon: Banknote, module: 'accounts' },
       { label: 'Expenses', href: '/dashboard/expenses', icon: BadgeDollarSign, module: 'accounts' },
     ],

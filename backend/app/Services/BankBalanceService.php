@@ -45,20 +45,18 @@ class BankBalanceService
         ];
     }
 
-    /** Ledger balance (opening + dr - cr) of an account up to and including $asOf. */
+    /**
+     * Ledger balance (dr - cr) of an account up to and including $asOf. The account's opening
+     * balance is itself a ledger posting (OPENING_BALANCE), so it is part of the movement.
+     */
     public function glBalance(string $bc, string $accountCode, string $asOf): float
     {
-        $opening = (float) DB::table('m_chartof_accounts')
-            ->where('BC', $bc)
-            ->where('code', $accountCode)
-            ->value('opening_balance');
-
         $movement = (float) DB::table('t_account_trans')
             ->where('BC', $bc)
             ->where('AccCode', $accountCode)
             ->whereDateIndexed('Ddate', '<=', $asOf)
             ->sum(DB::raw('COALESCE(dr_amount, 0) - COALESCE(cr_amount, 0)'));
 
-        return round($opening + $movement, 2);
+        return round($movement, 2);
     }
 }

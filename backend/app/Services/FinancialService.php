@@ -11,6 +11,7 @@ use App\Models\MMainCategory;
 use App\Models\TAccountTran;
 use App\Models\TBankEntry;
 use App\Models\TExpense;
+use App\Models\TJournalEntryLine;
 use App\Models\TPaymentVoucher;
 use App\Models\User;
 use App\Support\DayEnd;
@@ -23,43 +24,157 @@ class FinancialService
     {
     }
 
+    public const OPENING_BALANCE_TYPE = 'OPENING_BALANCE';
+
     public function createAccount(array $data, User $user): MChartofAccount
     {
-        return MChartofAccount::create([
-            'code' => $data['code'],
-            'description' => $data['description'],
-            'type_id' => $data['type_id'],
-            'is_active' => $data['is_active'] ?? true,
-            'opening_balance' => $data['opening_balance'] ?? 0,
-            'BC' => $user->BC,
-            'UID' => $user->username,
-        ])->load('type.category');
+        return DB::transaction(function () use ($data, $user) {
+            $opening = round((float) ($data['opening_balance'] ?? 0), 2);
+            if ($opening != 0 && $data['code'] === AccountingService::OPENING_BALANCE_EQUITY) {
+                throw ValidationException::withMessages([
+                    'opening_balance' => 'Opening Balance Equity is the contra account for opening balances and cannot have one itself.',
+                ]);
+            }
+
+            $account = MChartofAccount::create([
+                'code' => $data['code'],
+                'description' => $data['description'],
+                'type_id' => $data['type_id'],
+                'is_active' => $data['is_active'] ?? true,
+                'opening_balance' => $opening,
+                'BC' => $user->BC,
+                'UID' => $user->username,
+            ]);
+            $this->postOpeningBalance($account, $opening, now()->format('Y-m-d'), $user);
+
+            return $account->load('type.category');
+        });
     }
 
+    /**
+     * Edit an account. Rules that keep history intact:
+     *  - the opening balance is posted to the ledger (OB-{code}) against Opening Balance Equity, so a
+     *    change reverses the old posting and re-posts; it is locked once other transactions exist;
+     *  - the type can't move to another category (e.g. Asset to Income) once the account has postings;
+     *  - an account can't be deactivated while it still carries a balance.
+     */
     public function updateAccount(MChartofAccount $account, array $data, User $user): MChartofAccount
     {
-        $account->fill([
-            'description' => $data['description'],
-            'type_id' => $data['type_id'],
-            'is_active' => $data['is_active'] ?? true,
-            'opening_balance' => $data['opening_balance'] ?? 0,
-            'UID' => $user->username,
-        ])->save();
+        return DB::transaction(function () use ($account, $data, $user) {
+            $account = MChartofAccount::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
+            $hasTransactions = $account->transactions()->exists();
 
-        return $account->load('type.category');
+            $newType = MMainAccountType::query()->findOrFail($data['type_id']);
+            if ($hasTransactions && (int) $newType->id !== (int) $account->type_id) {
+                $oldCategory = MMainAccountType::query()->whereKey($account->type_id)->value('category_id');
+                if ((int) $oldCategory !== (int) $newType->category_id) {
+                    throw ValidationException::withMessages([
+                        'type_id' => 'This account has ledger postings, so it cannot move to a different category (for example Asset to Income). Create a new account and transfer the balance with a journal entry.',
+                    ]);
+                }
+            }
+
+            $isActive = (bool) ($data['is_active'] ?? true);
+            if (! $isActive && $account->is_active) {
+                $balance = $this->ledgerBalance($account->code, $user->BC);
+                if (abs($balance) > 0.009) {
+                    throw ValidationException::withMessages([
+                        'is_active' => 'This account still has a balance of '.number_format($balance, 2).'. Transfer it to another account with a journal entry before deactivating.',
+                    ]);
+                }
+            }
+
+            $opening = round((float) ($data['opening_balance'] ?? $account->opening_balance), 2);
+            if (abs($opening - (float) $account->opening_balance) > 0.009) {
+                $this->assertOpeningBalanceEditable($account);
+                $edit = (int) $account->opening_balance_edits + 1;
+                $this->documentReversalService()->reverseGl(
+                    [$this->openingBalanceNumber($account->code, (int) $account->opening_balance_edits)],
+                    $edit,
+                    now()->format('Y-m-d'),
+                    $user
+                );
+                $account->opening_balance_edits = $edit;
+                $account->opening_balance = $opening;
+                $this->postOpeningBalance($account, $opening, now()->format('Y-m-d'), $user);
+            }
+
+            $account->fill([
+                'description' => $data['description'],
+                'type_id' => $newType->id,
+                'is_active' => $isActive,
+                'UID' => $user->username,
+            ])->save();
+
+            return $account->load('type.category');
+        });
     }
 
     public function deleteAccount(MChartofAccount $account): void
     {
-        if ($account->transactions()->exists()) {
-            throw ValidationException::withMessages([
-                'account' => 'Accounts with ledger transactions cannot be deleted. Deactivate the account instead.',
-            ]);
-        }
         if (in_array($account->code, $this->systemAccountCodes(), true)) {
             throw ValidationException::withMessages(['account' => 'System accounts cannot be deleted.']);
         }
+        // Account codes are shared by every branch, so any branch's posting (or journal line) blocks deletion.
+        if ($account->transactions()->exists()
+            || TJournalEntryLine::query()->where('account_code', $account->code)->exists()) {
+            throw ValidationException::withMessages([
+                'account' => 'Accounts with ledger transactions or journal lines cannot be deleted. Deactivate the account instead.',
+            ]);
+        }
         $account->delete();
+    }
+
+    /** Why the opening balance can't be changed any more (null when it can). */
+    public function openingBalanceLockReason(MChartofAccount $account): ?string
+    {
+        if ($account->code === AccountingService::OPENING_BALANCE_EQUITY) {
+            return 'Opening Balance Equity is the contra account for opening balances.';
+        }
+        $other = TAccountTran::query()
+            ->where('AccCode', $account->code)
+            ->whereNotIn('trance_type', [self::OPENING_BALANCE_TYPE, self::OPENING_BALANCE_TYPE.DocumentReversalService::TYPE_SUFFIX])
+            ->exists();
+
+        return $other
+            ? 'The account already has transactions. Correct the opening balance with a journal entry instead.'
+            : null;
+    }
+
+    /** Ledger balance (Dr - Cr) of one account in a branch. */
+    public function ledgerBalance(string $code, string $branch): float
+    {
+        return round((float) TAccountTran::query()
+            ->where('BC', $branch)
+            ->where('AccCode', $code)
+            ->sum(DB::raw('dr_amount - cr_amount')), 2);
+    }
+
+    private function assertOpeningBalanceEditable(MChartofAccount $account): void
+    {
+        if ($reason = $this->openingBalanceLockReason($account)) {
+            throw ValidationException::withMessages(['opening_balance' => $reason]);
+        }
+    }
+
+    private function openingBalanceNumber(string $code, int $edits): string
+    {
+        return $edits > 0 ? "OB-{$code}-E{$edits}" : "OB-{$code}";
+    }
+
+    /** Positive = Dr account / Cr Opening Balance Equity; negative = the other way round. */
+    private function postOpeningBalance(MChartofAccount $account, float $amount, string $date, User $user): void
+    {
+        $amount = round($amount, 2);
+        if (abs($amount) < 0.01) {
+            return;
+        }
+        $number = $this->openingBalanceNumber($account->code, (int) $account->opening_balance_edits);
+        [$debit, $credit] = $amount > 0
+            ? [$account->code, AccountingService::OPENING_BALANCE_EQUITY]
+            : [AccountingService::OPENING_BALANCE_EQUITY, $account->code];
+
+        $this->accountingService->postBalanced(self::OPENING_BALANCE_TYPE, $number, $date, $debit, $credit, abs($amount), $user);
     }
 
     public function createVoucher(array $data, User $user): TPaymentVoucher
@@ -392,31 +507,12 @@ class FinancialService
         return $method === 'bank' ? AccountingService::BANK : AccountingService::CASH;
     }
 
-    private function systemAccountCodes(): array
+    public function systemAccountCodes(): array
     {
-        return [
-            AccountingService::CASH,
-            AccountingService::BANK,
-            AccountingService::ACCOUNTS_RECEIVABLE,
-            AccountingService::CHEQUES_IN_HAND,
-            AccountingService::INVENTORY,
-            AccountingService::HP_RECEIVABLE,
-            AccountingService::ACCOUNTS_PAYABLE,
-            AccountingService::CHEQUES_PAYABLE,
-            AccountingService::SERVICE_INCOME,
-            AccountingService::SALES_INCOME,
-            AccountingService::HP_INTEREST_INCOME,
-            AccountingService::DOCUMENT_CHARGE_INCOME,
-            AccountingService::TRANSPORT_INCOME,
-            AccountingService::PENALTY_INCOME,
-            AccountingService::SERVICE_EXPENSE,
-            AccountingService::GENERAL_EXPENSE,
-            AccountingService::BANK_CHARGES,
-            AccountingService::SALES_DISCOUNT,
-        ];
+        return AccountingService::SYSTEM_ACCOUNT_CODES;
     }
 
-    private function nextNumber(string $prefix, string $branch, string $model, string $column): string
+    public function nextNumber(string $prefix, string $branch, string $model, string $column): string
     {
         // Next after the highest number issued today, so deleting a draft never re-issues a number.
         $stem = "{$prefix}-{$branch}-".now()->format('Ymd').'-';
