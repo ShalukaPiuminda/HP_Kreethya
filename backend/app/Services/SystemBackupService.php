@@ -42,6 +42,7 @@ class SystemBackupService
             'm_areas',
             'm_routes',
             'm_salesmen',
+            'm_collectors',
             'sales_return_reasons',
             'm_main_categories',
             'm_main_account_types',

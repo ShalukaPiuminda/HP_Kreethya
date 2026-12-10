@@ -226,7 +226,7 @@ class ApiClient {
   private cache = new Map<string, { expires: number; promise: Promise<unknown> }>();
   private static readonly CACHE_TTL_MS = 60_000;
   private static readonly CACHEABLE = [
-    /^\/v1\/(stores|salesmen|payment-options|categories|brands|makes|colors|departments|areas|routes|banks|bank-branches|sales-return-reasons|companies|branches)(\?|$)/,
+    /^\/v1\/(stores|salesmen|collectors|payment-options|categories|brands|makes|colors|departments|areas|routes|banks|bank-branches|sales-return-reasons|companies|branches)(\?|$)/,
   ];
 
   private cached<R>(key: string, load: () => Promise<R>): Promise<R> {

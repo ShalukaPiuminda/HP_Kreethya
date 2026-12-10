@@ -33,6 +33,7 @@ class HpSeizureController extends BaseController
             'agreement_id' => ['required', 'integer', Rule::exists('t_hire_purchase_sums', 'id')->where('BC', $branchCode)],
             'order_date' => ['required', 'date'],
             'reason' => ['nullable', 'string', 'max:1000'],
+            'collector_id' => ['nullable', 'integer', Rule::exists('m_collectors', 'id')->where('BC', $branchCode)],
             'collector_name' => ['nullable', 'string', 'max:100'],
         ]);
 

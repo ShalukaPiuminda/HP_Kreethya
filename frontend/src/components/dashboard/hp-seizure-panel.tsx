@@ -302,10 +302,17 @@ export function HpSeizurePanel() {
 /** Also used from the agreement view on the HP Agreements page. */
 export function IssueSeizureOrderModal({ target, onClose, onIssued }: { target: SeizureTarget; onClose: () => void; onIssued: (seizure: Seizure) => void }) {
   const [date, setDate] = useState(today());
-  const [collector, setCollector] = useState('');
+  const [collectorId, setCollectorId] = useState('');
+  const [collectors, setCollectors] = useState<{ id: number; name: string; phone: string | null }[]>([]);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.getAll<{ id: number; name: string; phone: string | null }>('/v1/collectors')
+      .then((response) => setCollectors(response.data ?? []))
+      .catch(() => setCollectors([]));
+  }, []);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -315,7 +322,7 @@ export function IssueSeizureOrderModal({ target, onClose, onIssued }: { target: 
       const response = await api.post<Seizure>('/v1/hp-seizures', {
         agreement_id: target.id,
         order_date: date,
-        collector_name: collector || null,
+        collector_id: collectorId ? Number(collectorId) : null,
         reason: reason || null,
       });
       if (response.data) onIssued(response.data);
@@ -334,7 +341,7 @@ export function IssueSeizureOrderModal({ target, onClose, onIssued }: { target: 
           The agreement stays active until the goods are collected, so the customer can still pay. Outstanding now: <span className="font-semibold">{money(target.outstanding)}</span>.
         </p>
         <OperationField label="Order date" required><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={inputClass} /></OperationField>
-        <OperationField label="Collector" help="Person sent to bring the goods back (printed on the order)."><input value={collector} onChange={(event) => setCollector(event.target.value)} maxLength={100} className={inputClass} /></OperationField>
+        <OperationField label="Collector" help="Person sent to bring the goods back (printed on the order). Add collectors under Operations Setup → Collectors."><SearchSelect value={collectorId} onChange={setCollectorId} options={collectors.map((collector) => ({ value: String(collector.id), label: collector.name, description: collector.phone }))} placeholder="Select collector" searchPlaceholder="Search collectors..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
         <OperationField label="Reason"><textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} className={inputClass} /></OperationField>
         <OperationActions saving={saving} submitLabel="Issue & print" onCancel={onClose} />
       </form>

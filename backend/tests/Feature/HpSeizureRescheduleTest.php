@@ -112,6 +112,32 @@ class HpSeizureRescheduleTest extends TestCase
             ->assertUnprocessable();
     }
 
+    public function test_seizing_order_takes_collector_from_master(): void
+    {
+        $collectorId = $this->postJson('/api/v1/collectors', ['name' => 'Kamal Perera', 'phone' => '0771234567', 'nic' => '901234567V'])
+            ->assertCreated()
+            ->json('data.id');
+        $this->getJson('/api/v1/collectors')->assertOk()->assertJsonPath('data.0.name', 'Kamal Perera');
+
+        $agreement = $this->createAgreement();
+        $this->postJson('/api/v1/hp-seizures', [
+            'agreement_id' => $agreement->json('data.id'),
+            'order_date' => '2026-05-01',
+            'collector_id' => $collectorId,
+        ])->assertCreated()
+            ->assertJsonPath('data.collector_id', $collectorId)
+            ->assertJsonPath('data.collector_name', 'Kamal Perera');
+
+        // Renaming the collector later does not rewrite issued orders.
+        $this->putJson("/api/v1/collectors/{$collectorId}", ['name' => 'Kamal P.'])->assertOk();
+        $this->getJson('/api/v1/hp-seizures')->assertOk()->assertJsonPath('data.orders.0.collector_name', 'Kamal Perera');
+
+        // Unknown collector is rejected.
+        $this->postJson('/api/v1/hp-seizures', ['agreement_id' => $agreement->json('data.id'), 'order_date' => '2026-05-01', 'collector_id' => 99999])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('collector_id');
+    }
+
     public function test_collecting_seized_goods_restocks_them_writes_off_balance_and_closes_agreement(): void
     {
         $agreement = $this->createAgreement();

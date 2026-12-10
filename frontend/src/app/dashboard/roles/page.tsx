@@ -221,6 +221,12 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Salespeople'],
       },
       {
+        module: 'collectors',
+        label: 'Collectors',
+        description: 'Field staff sent to collect seized HP goods.',
+        coverage: ['Collectors'],
+      },
+      {
         module: 'sales-return-reasons',
         label: 'Return Reasons',
         description: 'Controlled reasons for sales returns.',

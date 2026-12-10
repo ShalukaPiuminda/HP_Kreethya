@@ -155,6 +155,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('/v1/areas', App\Http\Controllers\Api\V1\AreaController::class)->middleware('role.permission:areas');
     Route::apiResource('/v1/routes', App\Http\Controllers\Api\V1\RouteController::class)->middleware('role.permission:routes');
     Route::apiResource('/v1/salesmen', App\Http\Controllers\Api\V1\SalesmanController::class)->middleware('role.permission:salesmen');
+    Route::apiResource('/v1/collectors', App\Http\Controllers\Api\V1\CollectorController::class)->middleware('role.permission:collectors');
     Route::apiResource('/v1/roles', App\Http\Controllers\Api\V1\RoleController::class)->middleware('super.admin');
     Route::apiResource('/v1/users', App\Http\Controllers\Api\V1\UserController::class)->middleware('super.admin');
     Route::apiResource('/v1/sales-return-reasons', App\Http\Controllers\Api\V1\SalesReturnReasonController::class)->middleware('role.permission:sales-return-reasons');
