@@ -290,6 +290,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('/v1/customer-payments/outstanding', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'outstanding'])
         ->middleware('role.permission:sales');
+    Route::get('/v1/customer-payments/credit-customers', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'creditCustomers'])
+        ->middleware('role.permission:sales');
     Route::get('/v1/customer-payments', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'index'])
         ->middleware('role.permission:sales');
     Route::post('/v1/customer-payments', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'store'])

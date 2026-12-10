@@ -55,6 +55,14 @@ class CustomerPaymentController extends BaseController
         );
     }
 
+    public function creditCustomers(Request $request)
+    {
+        return $this->successResponse(
+            $this->salesService->creditCustomers($request->user()->BC),
+            'Credit customers retrieved successfully.'
+        );
+    }
+
     public function store(Request $request)
     {
         $validated = $this->validatePayment($request);

@@ -874,6 +874,70 @@ class SalesService
         ];
     }
 
+    /**
+     * Customers who owe money on sales invoices (credit sales not yet settled),
+     * one row per customer with totals and the age of their oldest unpaid invoice.
+     * HP balances are not included; they are tracked in the HP module.
+     */
+    public function creditCustomers(string $BC): Collection
+    {
+        $openInvoices = TInvoiceSum::query()
+            ->where('BC', $BC)
+            ->whereIn('status', ['posted', 'partially_returned'])
+            ->whereRaw('(COALESCE(Net_Amount, 0) - COALESCE(returned_amount, 0) - COALESCE(paid_amount, 0)) > 0.009')
+            ->orderBy('Invoice_date')
+            ->get(['Invoice_no', 'Invoice_date', 'customer_code', 'Net_Amount', 'returned_amount', 'paid_amount']);
+
+        if ($openInvoices->isEmpty()) {
+            return collect();
+        }
+
+        $codes = $openInvoices->pluck('customer_code')->unique()->values();
+        $customers = Customer::query()
+            ->where('BC', $BC)
+            ->whereIn('Code', $codes)
+            ->with(['area:id,name', 'route:id,name'])
+            ->get()
+            ->keyBy('Code');
+        $lastPayments = TCustomerPayment::query()
+            ->where('BC', $BC)
+            ->whereIn('customer_code', $codes)
+            ->groupBy('customer_code')
+            ->selectRaw('customer_code, MAX(Payment_date) as last_payment_date')
+            ->pluck('last_payment_date', 'customer_code');
+        $today = now()->startOfDay();
+
+        return $openInvoices
+            ->groupBy('customer_code')
+            ->map(function (Collection $invoices, string $code) use ($customers, $lastPayments, $today) {
+                $customer = $customers->get($code);
+                $oldest = $invoices->first()->Invoice_date;
+                $outstanding = round($invoices->sum(fn (TInvoiceSum $invoice) => $this->invoiceOutstanding($invoice)), 2);
+                $lastPayment = $lastPayments->get($code);
+
+                return [
+                    'customer_code' => $code,
+                    'name' => $customer?->name,
+                    'nic' => $customer?->NIC,
+                    'phone' => $customer?->phone,
+                    'address' => $customer?->address,
+                    'area' => $customer?->area?->name,
+                    'route' => $customer?->route?->name,
+                    'open_invoices' => $invoices->count(),
+                    'invoice_total' => round($invoices->sum(fn ($invoice) => (float) $invoice->Net_Amount - (float) $invoice->returned_amount), 2),
+                    'paid_amount' => round($invoices->sum(fn ($invoice) => (float) $invoice->paid_amount), 2),
+                    'outstanding' => $outstanding,
+                    'advance_balance' => (float) ($customer?->advance_balance ?? 0),
+                    'oldest_invoice_date' => $oldest?->toDateString(),
+                    'latest_invoice_date' => $invoices->last()->Invoice_date?->toDateString(),
+                    'days_outstanding' => $oldest ? max(0, (int) $oldest->copy()->startOfDay()->diffInDays($today, false)) : 0,
+                    'last_payment_date' => $lastPayment ? substr((string) $lastPayment, 0, 10) : null,
+                ];
+            })
+            ->sortByDesc('outstanding')
+            ->values();
+    }
+
     public function createReturn(array $data, User $user): TSalesReturnSum
     {
         return DB::transaction(function () use ($data, $user) {

@@ -149,6 +149,26 @@ export interface CustomerOutstanding {
   }>;
 }
 
+/** One row of GET /v1/customer-payments/credit-customers. */
+export interface CreditCustomer {
+  customer_code: string;
+  name: string | null;
+  nic: string | null;
+  phone: string | null;
+  address: string | null;
+  area: string | null;
+  route: string | null;
+  open_invoices: number;
+  invoice_total: number;
+  paid_amount: number;
+  outstanding: number;
+  advance_balance: number;
+  oldest_invoice_date: string | null;
+  latest_invoice_date: string | null;
+  days_outstanding: number;
+  last_payment_date: string | null;
+}
+
 export interface CustomerPaymentAllocation {
   id: number;
   sales_invoice_no: string;

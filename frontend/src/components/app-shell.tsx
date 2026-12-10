@@ -147,6 +147,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Invoices', href: '/dashboard/sales', icon: ReceiptText, module: 'sales' },
       { label: 'Sales Returns', href: '/dashboard/sales-returns', icon: RotateCcw, module: 'sales' },
       { label: 'Customer Payments', href: '/dashboard/customer-payments', icon: WalletCards, module: 'sales' },
+      { label: 'Credit Customers', href: '/dashboard/credit-customers', icon: UserRoundCheck, module: 'sales' },
     ],
   },
   {
