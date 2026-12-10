@@ -877,6 +877,7 @@ class PurchaseService
             Carbon::parse($data['payment_date'])->toDateString(),
             $user
         );
+        $this->postPaymentJournal($payment, $ledgerNo, Carbon::parse($data['payment_date'])->toDateString(), $user);
 
         foreach ($cheques as $cheque) {
             $this->createSupplierCheque(
@@ -888,6 +889,26 @@ class PurchaseService
                 $user
             );
         }
+    }
+
+    /**
+     * GL for the non-cheque tender: Dr Accounts Payable / Cr Bank (card + transfer) and Cash.
+     * Cheques post their own entries (SUPPLIER_CHEQUE_ISSUE, then the withdrawal).
+     */
+    private function postPaymentJournal(TSupplierPayment $payment, string $number, string $date, User $user): void
+    {
+        $bank = round((float) $payment->card_payment + (float) $payment->bank_transfer, 2);
+        $cash = round((float) $payment->cash_payment, 2);
+        $total = round($bank + $cash, 2);
+        if ($total <= 0) {
+            return;
+        }
+
+        $this->accountingService->postJournal('SUPPLIER_PAYMENT', $number, $date, [
+            ['account' => AccountingService::ACCOUNTS_PAYABLE, 'debit' => $total],
+            ['account' => AccountingService::BANK, 'credit' => $bank],
+            ['account' => AccountingService::CASH, 'credit' => $cash],
+        ], $user);
     }
 
     /** Undo allocations, supplier ledger, pending cheques and their GL postings. */
@@ -935,6 +956,12 @@ class PurchaseService
             $date,
             $user
         );
+
+        // Mirror the GL journal of the posting being replaced (cash / card / transfer part).
+        $postingNo = (int) $payment->edit_count > 0
+            ? "{$payment->Payment_no}-E{$payment->edit_count}"
+            : $payment->Payment_no;
+        $this->documentReversalService->reverseGl([$postingNo], $reversalNo, $date, $user);
 
         $cheques = TSupCheque::query()
             ->where('BC', $user->BC)

@@ -58,6 +58,14 @@ class BankBookService
                 'link' => '/dashboard/installments',
             ],
             [
+                // Same amount HPService::postReceipt debits to 1002 for card / transfer down payments.
+                'source' => 'hp_down_payment', 'label' => 'HP down payment', 'table' => 't_hp_down_payments',
+                'date' => 'payment_date', 'ref' => 'receipt_no', 'party' => 'invoice_no', 'note' => null,
+                'amount' => 'COALESCE(amount, 0)',
+                'scope' => fn (Builder $q) => $q->where('status', 'posted')->whereIn('payment_method', ['bank_transfer', 'card']),
+                'link' => '/dashboard/hire-purchase',
+            ],
+            [
                 'source' => 'supplier_payment', 'label' => 'Supplier payment', 'table' => 't_supplier_payments',
                 'date' => 'Payment_date', 'ref' => 'Payment_no', 'party' => 'Supplier_Name', 'note' => 'Payment_note',
                 'amount' => '-(COALESCE(card_payment, 0) + COALESCE(bank_transfer, 0))', 'scope' => $posted,
@@ -136,6 +144,47 @@ class BankBookService
             ['sort', 'asc'],
             ['ref', 'asc'],
         ])->values();
+    }
+
+    /**
+     * Card / transfer documents up to $asOf saved without a bank account. They reach
+     * GL 1002 but no bank book, so they explain part of the "unallocated" gap.
+     *
+     * @return list<array{source: string, source_label: string, ref: string, date: string, party: ?string, amount: float, link: string}>
+     */
+    public function unassigned(string $bc, string $asOf): array
+    {
+        $rows = [];
+        foreach ($this->documentSources() as $source) {
+            DB::table($source['table'])
+                ->where('BC', $bc)
+                ->whereNull('bank_detail_id')
+                ->whereDateIndexed($source['date'], '<=', $asOf)
+                ->when($source['scope'], fn (Builder $q) => $source['scope']($q))
+                ->whereRaw("ABS({$source['amount']}) >= 0.005")
+                ->selectRaw(implode(', ', [
+                    "{$source['date']} as row_date",
+                    "{$source['ref']} as row_ref",
+                    ($source['party'] ? "{$source['party']}" : 'NULL').' as row_party',
+                    "({$source['amount']}) as row_amount",
+                ]))
+                ->get()
+                ->each(function ($row) use (&$rows, $source) {
+                    $rows[] = [
+                        'source' => $source['source'],
+                        'source_label' => $source['label'],
+                        'ref' => (string) $row->row_ref,
+                        'date' => substr((string) $row->row_date, 0, 10),
+                        'party' => $row->row_party !== null ? (string) $row->row_party : null,
+                        'amount' => round((float) $row->row_amount, 2),
+                        'link' => $source['link'],
+                    ];
+                });
+        }
+
+        usort($rows, fn (array $a, array $b) => [$a['date'], $a['ref']] <=> [$b['date'], $b['ref']]);
+
+        return $rows;
     }
 
     /** Net movement (in - out) per bank account up to and including $asOf. */
@@ -289,6 +338,7 @@ class BankBookService
             'total_out' => round((float) $accounts->sum('period_out'), 2),
             'gl_balance' => $glTotal,
             'unallocated' => round($glTotal - $allocated, 2),
+            'unassigned' => $this->unassigned($bc, $today),
             'cheques_in_hand_count' => (clone $chequesIn)->count(),
             'cheques_in_hand_amount' => round((float) (clone $chequesIn)->sum('amount'), 2),
         ];

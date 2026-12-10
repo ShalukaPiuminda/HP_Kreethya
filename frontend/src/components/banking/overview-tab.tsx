@@ -52,6 +52,19 @@ export function OverviewTab({
               The ledger Bank account (1002) shows {financeMoney(summary.gl_balance)}, which is {financeMoney(Math.abs(summary.unallocated))} {summary.unallocated > 0 ? 'more' : 'less'} than
               the total of the bank accounts. This usually means an opening balance was entered on ledger account 1002 but not on the bank accounts (Banks &amp; Branches),
               or some postings were saved without a bank account.
+              {(summary.unassigned?.length ?? 0) > 0 && (
+                <span className="mt-2 block">
+                  <span className="block font-semibold">Postings without a bank account:</span>
+                  <span className="mt-1 block space-y-0.5">
+                    {summary.unassigned!.map((row) => (
+                      <span key={`${row.source}-${row.ref}`} className="flex flex-wrap justify-between gap-x-4">
+                        <span>{row.date} · {row.source_label} {row.ref}{row.party ? ` (${row.party})` : ''}</span>
+                        <span className="tabular-nums">{financeMoney(row.amount)}</span>
+                      </span>
+                    ))}
+                  </span>
+                </span>
+              )}
             </span>
           </span>
         </OperationNotice>

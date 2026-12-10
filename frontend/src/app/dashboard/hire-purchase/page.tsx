@@ -257,8 +257,16 @@ type AgreementEdit = { agreement: HpAgreement; check: RecordEditCheck };
 function formFromAgreement(agreement: HpAgreement): AgreementForm {
   const downPayment = Number(agreement.down_payment || 0);
   const outstanding = Number(agreement.down_payment_outstanding || 0);
+  // The current sale-time receipt ({invoice}-DP or {invoice}-E{n}-DP), for method and bank account.
+  const saleReceipt = [...(agreement.down_payments ?? [])]
+    .reverse()
+    .find((receipt) => receipt.status === 'posted' && /-DP$/.test(receipt.receipt_no));
   return {
     ...emptyForm(),
+    ...(saleReceipt ? {
+      down_payment_method: saleReceipt.payment_method,
+      bank_detail_id: saleReceipt.bank_detail_id ? String(saleReceipt.bank_detail_id) : '',
+    } : {}),
     invoice_date: agreement.invoice_date.slice(0, 10),
     reference_no: agreement.reference_no ?? '',
     customer_code: agreement.customer_code,

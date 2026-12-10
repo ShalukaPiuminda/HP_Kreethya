@@ -21,6 +21,7 @@ use App\Models\THirePurchaseReturnDetail;
 use App\Models\THirePurchaseReturnSum;
 use App\Models\THirePurchaseSum;
 use App\Models\THirePurchaseToSale;
+use App\Models\THpDownPayment;
 use App\Models\THpInstallmentPayment;
 use App\Models\TInstalment;
 use App\Models\User;
@@ -419,6 +420,15 @@ class HPService
             AccountingService::HP_RECEIVABLE,
             $user
         );
+        $this->recordDownPayment(
+            $postingNo.'-DP',
+            $invoiceNo,
+            $postingDate,
+            $upfrontTender,
+            $data['down_payment_method'] ?? 'cash',
+            $data,
+            $user
+        );
 
         // One cheque covers everything collected at sale, including the 1st installment.
         if (($data['down_payment_method'] ?? 'cash') === 'cheque' && $tenderAmount > 0) {
@@ -579,6 +589,11 @@ class HPService
                 $reversalDate,
                 $user
             );
+            THpDownPayment::query()
+                ->where('BC', $user->BC)
+                ->where('receipt_no', $current.'-DP')
+                ->where('status', THpDownPayment::STATUS_POSTED)
+                ->update(['status' => THpDownPayment::STATUS_CANCELLED, 'updated_at' => now()]);
             $this->reversalService->reverseCustomerLedger(
                 array_merge(
                     [$current, $current.'-DP'],
@@ -1969,6 +1984,15 @@ class HPService
                 AccountingService::HP_RECEIVABLE,
                 $user
             );
+            $this->recordDownPayment(
+                $reference,
+                $agreement->invoice_no,
+                $date,
+                $amount,
+                $data['payment_method'],
+                $data,
+                $user
+            );
             if ($data['payment_method'] === 'cheque') {
                 $this->createCustomerCheque(
                     $reference,
@@ -2448,6 +2472,7 @@ class HPService
                 'conversions',
                 'returns.details',
                 'advanceAllocations.advance',
+                'downPayments.bankAccount',
                 'warranties',
                 'seizures.details',
                 'rescheduledFrom',
@@ -2621,6 +2646,35 @@ class HPService
             $amount,
             $user
         );
+    }
+
+    /** Keep the down payment receipt with the bank account that received it (for the bank books). */
+    private function recordDownPayment(
+        string $receiptNo,
+        string $invoiceNo,
+        string $date,
+        float $amount,
+        string $method,
+        array $data,
+        User $user
+    ): void {
+        if ($amount <= 0) {
+            return;
+        }
+
+        THpDownPayment::create([
+            'receipt_no' => $receiptNo,
+            'invoice_no' => $invoiceNo,
+            'payment_date' => $date,
+            'amount' => round($amount, 2),
+            'payment_method' => $method,
+            'bank_detail_id' => in_array($method, ['card', 'bank_transfer'], true)
+                ? (int) $data['bank_detail_id']
+                : null,
+            'status' => THpDownPayment::STATUS_POSTED,
+            'BC' => $user->BC,
+            'UID' => $user->username,
+        ]);
     }
 
     private function postInstallmentJournal(

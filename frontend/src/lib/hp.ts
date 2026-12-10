@@ -379,6 +379,16 @@ export interface HpAgreement {
   document_charge: string | number;
   down_payment: string | number;
   advance_applied: string | number;
+  /** Down payment receipts: sale-time ({posting}-DP) and later collections (-DP2, ...). */
+  down_payments?: {
+    id: number;
+    receipt_no: string;
+    payment_date: string;
+    amount: string | number;
+    payment_method: string;
+    bank_detail_id: number | null;
+    status: string;
+  }[];
   down_payment_outstanding: string | number;
   transport: string | number;
   instalment_amount: string | number;

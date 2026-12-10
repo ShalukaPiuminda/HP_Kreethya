@@ -98,6 +98,16 @@ export interface BankAccountSummary {
   last_reconciled: string | null;
 }
 
+export interface BankUnassignedRow {
+  source: string;
+  source_label: string;
+  ref: string;
+  date: string;
+  party: string | null;
+  amount: number;
+  link: string;
+}
+
 export interface BankingSummary {
   from: string;
   to: string;
@@ -107,6 +117,8 @@ export interface BankingSummary {
   total_out: number;
   gl_balance: number;
   unallocated: number;
+  /** Card / transfer documents saved without a bank account (they hit GL 1002 but no bank book). */
+  unassigned?: BankUnassignedRow[];
   cheques_in_hand_count: number;
   cheques_in_hand_amount: number;
 }

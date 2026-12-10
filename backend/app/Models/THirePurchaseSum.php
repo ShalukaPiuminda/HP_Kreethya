@@ -139,4 +139,9 @@ class THirePurchaseSum extends Model
     {
         return $this->hasMany(TCustomerHpAdvanceAllocation::class, 'hp_invoice_no', 'invoice_no');
     }
+
+    public function downPayments()
+    {
+        return $this->hasMany(THpDownPayment::class, 'invoice_no', 'invoice_no')->orderBy('id');
+    }
 }
