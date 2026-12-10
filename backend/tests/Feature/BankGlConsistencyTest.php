@@ -78,7 +78,8 @@ class BankGlConsistencyTest extends TestCase
         $this->paySupplier(['payment_amount' => 1000, 'bank_transfer' => 1000, 'bank_detail_id' => $this->bank->id], $grn);
 
         $this->assertEqualsWithDelta(-1000, $this->glNet('1002'), 0.001);
-        $this->assertEqualsWithDelta(1000, $this->glNet('2001'), 0.001);
+        // GRN credits 1000, the payment debits 1000.
+        $this->assertEqualsWithDelta(0, $this->glNet('2001'), 0.001);
         $this->assertPaymentsMatchSupplierLedger();
         $this->assertBanksAgree();
     }
@@ -112,7 +113,7 @@ class BankGlConsistencyTest extends TestCase
 
         $this->assertEqualsWithDelta(-500, $this->glNet('1002'), 0.001);
         $this->assertEqualsWithDelta(-200, $this->glNet('1001'), 0.001);
-        $this->assertEqualsWithDelta(700, $this->glNet('2001'), 0.001);
+        $this->assertEqualsWithDelta(-300, $this->glNet('2001'), 0.001);
         $this->assertPaymentsMatchSupplierLedger();
         $this->assertBanksAgree();
 
@@ -120,7 +121,7 @@ class BankGlConsistencyTest extends TestCase
 
         $this->assertEqualsWithDelta(0, $this->glNet('1002'), 0.001);
         $this->assertEqualsWithDelta(0, $this->glNet('1001'), 0.001);
-        $this->assertEqualsWithDelta(0, $this->glNet('2001'), 0.001);
+        $this->assertEqualsWithDelta(-1000, $this->glNet('2001'), 0.001);
         $this->assertPaymentsMatchSupplierLedger();
         $this->assertBanksAgree();
     }
@@ -202,7 +203,7 @@ class BankGlConsistencyTest extends TestCase
         $migration->up();
 
         $this->assertSame(3, DB::table('t_account_trans')->where('trance_type', 'SUPPLIER_PAYMENT')->count());
-        $this->assertEqualsWithDelta(1000, $this->glNet('2001'), 0.001);
+        $this->assertEqualsWithDelta(0, $this->glNet('2001'), 0.001);
         $this->assertEqualsWithDelta(-400, $this->glNet('1001'), 0.001);
         $this->assertSame(1, DB::table('t_hp_down_payments')->count());
         $this->assertDatabaseHas('t_hp_down_payments', [
@@ -229,10 +230,10 @@ class BankGlConsistencyTest extends TestCase
         );
     }
 
-    /** GL 2001 movement from payments equals the net supplier-ledger payments (GRNs post no GL yet). */
+    /** GL 2001 equals the whole supplier ledger: GRNs, returns and payments all post to both. */
     private function assertPaymentsMatchSupplierLedger(): void
     {
-        $ledger = DB::table('t_sup_purchase_trances')->whereIn('trance_type', ['SUPPLIER_PAYMENT', 'SUP_PAYMENT_REV']);
+        $ledger = DB::table('t_sup_purchase_trances');
         $net = (float) (clone $ledger)->sum('dr_amount') - (float) (clone $ledger)->sum('cr_amount');
         $this->assertEqualsWithDelta($net, $this->glNet('2001'), 0.001);
     }

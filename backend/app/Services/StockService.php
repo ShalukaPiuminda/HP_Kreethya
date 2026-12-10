@@ -42,8 +42,9 @@ class StockService
         ?array $serialNumbers = null,
         ?float $wholesalePrice = null,
         ?array $batchRanges = null
-    ): void {
-        DB::transaction(function () use ($transNo, $transCode, $itemCode, $batchNo, $storeId, $qty, $purchasePrice, $salesPrice, $BC, $UID, $serialNumbers, $wholesalePrice, $batchRanges) {
+    ): float {
+        // Returns the value of the stock received, at the cost it now carries (see unitCost()).
+        return DB::transaction(function () use ($transNo, $transCode, $itemCode, $batchNo, $storeId, $qty, $purchasePrice, $salesPrice, $BC, $UID, $serialNumbers, $wholesalePrice, $batchRanges) {
             $item = $this->findBranchItem($itemCode, $BC);
             $this->findBranchStore($storeId, $BC);
             $this->validateTrackingRequirements($item, $batchNo, $qty, $serialNumbers);
@@ -117,7 +118,35 @@ class StockService
                 $UID,
                 $serialNumbers
             );
+
+            return round($qty * ($item->is_batch ? (float) $batch->purchase_price : (float) $item->standard_purchase_price), 2);
         });
+    }
+
+    /**
+     * Cost of one unit as the stock report values it: the batch purchase price for batch items,
+     * otherwise the item's standard purchase price. Used for every inventory GL posting so the
+     * GL Inventory account and the stock valuation stay on the same basis.
+     */
+    public function unitCost(string $itemCode, ?string $batchNo, int $storeId, string $BC): float
+    {
+        $item = Item::query()->where('item_code', $itemCode)->where('BC', $BC)->first();
+        if (! $item) {
+            return 0.0;
+        }
+        if ($item->is_batch && $batchNo !== null) {
+            $price = ItemBatch::query()
+                ->where('batch_no', $batchNo)
+                ->where('item_code', $itemCode)
+                ->where('store_id', $storeId)
+                ->where('BC', $BC)
+                ->value('purchase_price');
+            if ($price !== null) {
+                return (float) $price;
+            }
+        }
+
+        return (float) $item->standard_purchase_price;
     }
 
     public function dispatchStock(
@@ -130,11 +159,13 @@ class StockService
         string $BC,
         string $UID,
         ?array $serialNumbers = null
-    ): void {
-        DB::transaction(function () use ($transNo, $transCode, $itemCode, $batchNo, $storeId, $qty, $BC, $UID, $serialNumbers) {
+    ): float {
+        // Returns the cost value of the stock that left (see unitCost()).
+        return DB::transaction(function () use ($transNo, $transCode, $itemCode, $batchNo, $storeId, $qty, $BC, $UID, $serialNumbers) {
             $item = $this->findBranchItem($itemCode, $BC);
             $this->findBranchStore($storeId, $BC);
             $this->validateTrackingRequirements($item, $batchNo, $qty, $serialNumbers);
+            $unitCost = (float) $item->standard_purchase_price;
 
             if ($item->is_batch) {
                 $batch = ItemBatch::where('batch_no', $batchNo)
@@ -148,6 +179,7 @@ class StockService
                     throw new \RuntimeException("Insufficient stock in batch {$batchNo}. Available: {$batch->qty_in_hand}, requested: {$qty}");
                 }
 
+                $unitCost = (float) $batch->purchase_price;
                 $batch->decrement('qty_in_hand', $qty);
             } else {
                 $available = $this->storeQuantity($itemCode, $storeId, $BC);
@@ -176,6 +208,8 @@ class StockService
                 $UID,
                 $serialNumbers
             );
+
+            return round($qty * $unitCost, 2);
         });
     }
 

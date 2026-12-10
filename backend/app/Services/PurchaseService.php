@@ -32,7 +32,8 @@ class PurchaseService
         private readonly ChequeEntryService $chequeEntryService,
         private readonly SerialNumberService $serialNumberService,
         private readonly WarrantyService $warrantyService,
-        private readonly DocumentReversalService $documentReversalService
+        private readonly DocumentReversalService $documentReversalService,
+        private readonly InventoryLedgerService $inventoryLedger
     ) {}
 
     public function createOrder(array $data, User $user): TPurchaseOrderSum
@@ -475,6 +476,8 @@ class PurchaseService
                     $user
                 );
             }
+
+            $this->inventoryLedger->postGrn($invoiceNo, $data['invoice_date'], $netAmount, $cashPayment, $user);
 
             if ($chequePayment > 0) {
                 $this->createSupplierCheque(
@@ -1305,6 +1308,15 @@ class PurchaseService
                     $user
                 );
             }
+
+            $this->inventoryLedger->postPurchaseReturn(
+                $returnNo,
+                $data['return_date'],
+                $returnTotal,
+                $refundAmount,
+                $refundAmount > 0 ? ($data['refund_method'] ?? 'cash') : null,
+                $user
+            );
 
             return $return->load(['purchase', 'supplier', 'store', 'details.item']);
         });

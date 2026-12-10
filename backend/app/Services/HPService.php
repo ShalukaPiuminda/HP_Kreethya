@@ -42,7 +42,8 @@ class HPService
         private readonly WarrantyService $warrantyService,
         private readonly ItemPricingService $pricingService,
         private readonly DocumentReversalService $reversalService,
-        private readonly DocumentNumberService $documentNumbers
+        private readonly DocumentNumberService $documentNumbers,
+        private readonly InventoryLedgerService $inventoryLedger
     ) {}
 
     public function calculate(array $data, string $branchCode): array
@@ -317,6 +318,7 @@ class HPService
             'UID' => $user->username,
         ];
         $agreement = $existing ? tap($existing)->update($header) : THirePurchaseSum::create($header);
+        $costOfSales = 0.0;
 
         foreach ($preparedLines as $line) {
             THirePurchaseDetail::create([
@@ -343,7 +345,7 @@ class HPService
             ]);
 
             try {
-                $this->stockService->dispatchStock(
+                $costOfSales += $this->stockService->dispatchStock(
                     $invoiceNo,
                     'HP-SALE',
                     $line['item']->item_code,
@@ -378,6 +380,15 @@ class HPService
 
         $this->createSchedule($agreement, $calc, $user);
         $this->postAgreementJournal($agreement, $calc, $postingNo, $postingDate, $user);
+        // Under the posting number, so an agreement edit reverses it with the rest of the agreement.
+        $this->inventoryLedger->post(
+            InventoryLedgerService::HP_COGS,
+            $postingNo,
+            $postingDate,
+            -$costOfSales,
+            AccountingService::COST_OF_SALES,
+            $user
+        );
         $this->recordCustomerLedger(
             $postingNo,
             $customer->Code,
@@ -2069,6 +2080,7 @@ class HPService
                 'oc' => $user->username,
             ]);
 
+            $returnedCost = 0.0;
             foreach ($agreement->details as $detail) {
                 $qty = (int) $detail->qty - (int) $detail->returned_qty;
                 if ($qty <= 0) {
@@ -2076,7 +2088,7 @@ class HPService
                 }
                 $serialNumbers = $detail->serial_numbers ?? [];
                 try {
-                    $this->stockService->receiveStock(
+                    $returnedCost += $this->stockService->receiveStock(
                         $returnNo,
                         'HP-RETURN',
                         $detail->item_code,
@@ -2117,6 +2129,15 @@ class HPService
                 ]);
                 $detail->update(['returned_qty' => $detail->qty]);
             }
+
+            $this->inventoryLedger->post(
+                InventoryLedgerService::HP_RETURN_COGS,
+                $returnNo,
+                $data['return_date'],
+                $returnedCost,
+                AccountingService::COST_OF_SALES,
+                $user
+            );
 
             $outstanding = (float) $agreement->outstanding_amount;
             if ($outstanding > 0) {

@@ -129,7 +129,9 @@ class SupplierPaymentCorrectionTest extends TestCase
         $this->assertDatabaseHas('t_sup_cheques', ['cheques_no' => 'CHQ-NEW', 'status' => 'pending']);
         $this->assertSame(2, DB::table('t_supplier_payment_revisions')->count());
         $this->assertEqualsWithDelta(900, $this->supplierLedgerNet(), 0.001);
-        $this->assertEqualsWithDelta($this->supplierLedgerNet(), $this->glNet('2001'), 0.001);
+        // GRNs of 1500 less 900 paid.
+        $this->assertEqualsWithDelta(-600, $this->glNet('2001'), 0.001);
+        $this->assertEqualsWithDelta($this->fullSupplierLedgerNet(), $this->glNet('2001'), 0.001);
         $this->assertEqualsWithDelta(-300, $this->glNet('1001'), 0.001);
         $this->assertBooksBalance();
     }
@@ -154,7 +156,9 @@ class SupplierPaymentCorrectionTest extends TestCase
         // The cheque's bank withdrawal is reversed and kept as void.
         $this->assertDatabaseHas('t_bank_entries', ['source_type' => 'supplier_cheque', 'entry_type' => 'withdrawal', 'status' => 'void']);
         $this->assertEqualsWithDelta(0, (float) DB::table('t_account_trans')->where('AccCode', '1002')->sum(DB::raw('dr_amount - cr_amount')), 0.001);
-        $this->assertEqualsWithDelta(0, $this->glNet('2001'), 0.001);
+        // Only the unpaid GRN remains.
+        $this->assertEqualsWithDelta(-1000, $this->glNet('2001'), 0.001);
+        $this->assertEqualsWithDelta($this->fullSupplierLedgerNet(), $this->glNet('2001'), 0.001);
         $this->assertEqualsWithDelta(0, $this->glNet('1001'), 0.001);
         $this->assertEqualsWithDelta(0, $this->supplierLedgerNet(), 0.001);
         $this->assertBooksBalance();
@@ -310,6 +314,12 @@ class SupplierPaymentCorrectionTest extends TestCase
     }
 
     /** Net debit (dr - cr) on one GL account. */
+    /** Dr - Cr of the whole supplier ledger; GL Accounts Payable must equal it. */
+    private function fullSupplierLedgerNet(): float
+    {
+        return (float) DB::table('t_sup_purchase_trances')->sum(DB::raw('dr_amount - cr_amount'));
+    }
+
     private function glNet(string $code): float
     {
         return (float) DB::table('t_account_trans')->where('AccCode', $code)->sum(DB::raw('dr_amount - cr_amount'));

@@ -20,6 +20,9 @@ class LedgerService
     private const SOURCES = [
         'JOURNAL' => ['Journal Entry', '/dashboard/journals'],
         'OPENING_BALANCE' => ['Opening Balance', '/dashboard/chart-of-accounts'],
+        'OPENING_STOCK' => ['Opening Stock', '/dashboard/stock'],
+        'STOCK_ADJUSTMENT' => ['Stock Adjustment', '/dashboard/stock-adjustments'],
+        'WARRANTY_' => ['Warranty Claim', '/dashboard/warranty-claims'],
         'PAYMENT_VOUCHER' => ['Payment Voucher', '/dashboard/vouchers'],
         'EXPENSE' => ['Expense', '/dashboard/expenses'],
         'BANK_ENTRY' => ['Banking', '/dashboard/banking'],

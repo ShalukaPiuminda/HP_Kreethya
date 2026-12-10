@@ -31,6 +31,9 @@ class AccountingService
     public const GENERAL_EXPENSE = '5002';
     public const BANK_CHARGES = '5003';
     public const SALES_DISCOUNT = '5004';
+    public const COST_OF_SALES = '5005';
+    public const STOCK_ADJUSTMENT = '5006';
+    public const WARRANTY_EXPENSE = '5007';
 
     public function postBalanced(
         string $type,
@@ -149,6 +152,7 @@ class AccountingService
         self::CHEQUES_IN_HAND => 'Cheques',
         self::CHEQUES_PAYABLE => 'Cheques',
         self::BANK => 'Banking (bank entries)',
+        self::INVENTORY => 'Purchases, sales and stock adjustments',
     ];
 
     /** Codes created by ensureSystemAccounts(); keep in sync with the list below. */
@@ -159,6 +163,7 @@ class AccountingService
         self::SALES_INCOME, self::HP_INTEREST_INCOME, self::DOCUMENT_CHARGE_INCOME,
         self::TRANSPORT_INCOME, self::PENALTY_INCOME, self::SERVICE_EXPENSE,
         self::GENERAL_EXPENSE, self::BANK_CHARGES, self::SALES_DISCOUNT,
+        self::COST_OF_SALES, self::STOCK_ADJUSTMENT, self::WARRANTY_EXPENSE,
     ];
 
     public function ensureSystemAccounts(User $user): void
@@ -219,6 +224,10 @@ class AccountingService
             'category_id' => $expenses->id,
             'name' => 'Operating Expenses',
         ]);
+        $costOfSalesType = MMainAccountType::firstOrCreate([
+            'category_id' => $expenses->id,
+            'name' => 'Cost of Sales',
+        ]);
 
         foreach ([
             [self::CASH, 'Cash in Hand', $cashType->id],
@@ -241,6 +250,9 @@ class AccountingService
             [self::GENERAL_EXPENSE, 'General Expense', $generalExpenseType->id],
             [self::BANK_CHARGES, 'Bank Charges', $generalExpenseType->id],
             [self::SALES_DISCOUNT, 'Sales Discounts & Returns', $generalExpenseType->id],
+            [self::COST_OF_SALES, 'Cost of Sales', $costOfSalesType->id],
+            [self::STOCK_ADJUSTMENT, 'Stock Adjustments', $costOfSalesType->id],
+            [self::WARRANTY_EXPENSE, 'Warranty Replacements', $costOfSalesType->id],
         ] as [$code, $description, $typeId]) {
             MChartofAccount::firstOrCreate(
                 ['code' => $code],

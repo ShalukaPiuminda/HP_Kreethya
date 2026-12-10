@@ -3,14 +3,19 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\StockAdjustment;
+use App\Services\AccountingService;
+use App\Services\InventoryLedgerService;
 use App\Services\StockService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class StockAdjustmentController extends BaseController
 {
-    public function __construct(private StockService $stockService)
-    {
+    public function __construct(
+        private StockService $stockService,
+        private InventoryLedgerService $inventoryLedger
+    ) {
     }
 
     public function index(Request $request)
@@ -71,19 +76,32 @@ class StockAdjustmentController extends BaseController
         $transNo = $this->stockService->generateTransNo('ADJ', $branchCode);
 
         try {
-            $adjustment = $this->stockService->adjustStock(
-                $transNo,
-                $validated['item_code'],
-                (int) $validated['store_id'],
-                $validated['batch_no'] ?? null,
-                (int) $validated['new_qty'],
-                (int) $validated['current_qty'],
-                $validated['reason'],
-                trim($validated['note']),
-                $validated['serial_numbers'] ?? null,
-                $branchCode,
-                $request->user()->username
-            );
+            $adjustment = DB::transaction(function () use ($transNo, $validated, $branchCode, $request) {
+                $adjustment = $this->stockService->adjustStock(
+                    $transNo,
+                    $validated['item_code'],
+                    (int) $validated['store_id'],
+                    $validated['batch_no'] ?? null,
+                    (int) $validated['new_qty'],
+                    (int) $validated['current_qty'],
+                    $validated['reason'],
+                    trim($validated['note']),
+                    $validated['serial_numbers'] ?? null,
+                    $branchCode,
+                    $request->user()->username
+                );
+                // Gain (more counted) is Dr Inventory; loss is Cr Inventory, both against Stock Adjustments.
+                $this->inventoryLedger->post(
+                    InventoryLedgerService::STOCK_ADJUSTMENT,
+                    $transNo,
+                    today()->toDateString(),
+                    $adjustment->diff_qty * $this->stockService->unitCost($adjustment->item_code, $adjustment->batch_no, (int) $adjustment->store_id, $branchCode),
+                    AccountingService::STOCK_ADJUSTMENT,
+                    $request->user()
+                );
+
+                return $adjustment;
+            });
         } catch (\InvalidArgumentException|\RuntimeException $e) {
             return $this->errorResponse($e->getMessage(), 422);
         }

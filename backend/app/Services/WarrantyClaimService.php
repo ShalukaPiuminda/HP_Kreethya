@@ -43,7 +43,8 @@ class WarrantyClaimService
     public function __construct(
         private readonly WarrantyService $warrantyService,
         private readonly StockService $stockService,
-        private readonly ServiceTicketService $serviceTicketService
+        private readonly ServiceTicketService $serviceTicketService,
+        private readonly InventoryLedgerService $inventoryLedger
     ) {}
 
     /**
@@ -363,8 +364,10 @@ class WarrantyClaimService
         // The faulty unit goes back into its original batch when known.
         $faultyBatchNo = $item->is_batch ? ($claim->batch_no ?: $batchNo) : null;
 
+        // Stock movements are dated today; the GL follows them.
+        $today = today()->toDateString();
         try {
-            $this->stockService->dispatchStock(
+            $replacementCost = $this->stockService->dispatchStock(
                 $claim->claim_no,
                 'WC-REPLACE',
                 $item->item_code,
@@ -375,11 +378,19 @@ class WarrantyClaimService
                 $user->username,
                 $isSerialClaim ? [$newSerial] : null
             );
+            $this->inventoryLedger->post(
+                InventoryLedgerService::WARRANTY_REPLACEMENT,
+                $claim->claim_no,
+                $today,
+                -$replacementCost,
+                AccountingService::WARRANTY_EXPENSE,
+                $user
+            );
 
             if ($data['receive_faulty'] ?? true) {
                 [$purchasePrice, $salesPrice] = $this->unitPrices($item, $faultyBatchNo, $storeId, $user->BC);
 
-                $this->stockService->receiveStock(
+                $faultyCost = $this->stockService->receiveStock(
                     $claim->claim_no,
                     'WC-FAULTY',
                     $item->item_code,
@@ -391,6 +402,14 @@ class WarrantyClaimService
                     $user->BC,
                     $user->username,
                     $isSerialClaim ? [$claim->item_serial_no] : null
+                );
+                $this->inventoryLedger->post(
+                    InventoryLedgerService::WARRANTY_FAULTY_IN,
+                    $claim->claim_no,
+                    $today,
+                    $faultyCost,
+                    AccountingService::WARRANTY_EXPENSE,
+                    $user
                 );
             }
         } catch (\InvalidArgumentException|\RuntimeException $exception) {

@@ -6,15 +6,20 @@ use App\Models\Item;
 use App\Models\ItemBatch;
 use App\Models\TItemMovement;
 use App\Models\TItemSerialMovement;
+use App\Services\AccountingService;
+use App\Services\InventoryLedgerService;
 use App\Services\StockService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class StockController extends BaseController
 {
-    public function __construct(private StockService $stockService)
-    {
+    public function __construct(
+        private StockService $stockService,
+        private InventoryLedgerService $inventoryLedger
+    ) {
     }
 
     public function index(Request $request)
@@ -67,20 +72,31 @@ class StockController extends BaseController
         $transNo = $this->stockService->generateTransNo('OPS', auth()->user()->BC);
 
         try {
-            $this->stockService->receiveStock(
-                $transNo,
-                'OPS',
-                $validated['item_code'],
-                $validated['batch_no'] ?? null,
-                $validated['store_id'],
-                $validated['qty'],
-                $validated['purchase_price'],
-                $validated['sales_price'],
-                auth()->user()->BC,
-                auth()->user()->username,
-                $validated['serial_numbers'] ?? null,
-                isset($validated['wholesale_price']) ? (float) $validated['wholesale_price'] : null
-            );
+            DB::transaction(function () use ($transNo, $validated) {
+                $value = $this->stockService->receiveStock(
+                    $transNo,
+                    'OPS',
+                    $validated['item_code'],
+                    $validated['batch_no'] ?? null,
+                    $validated['store_id'],
+                    $validated['qty'],
+                    $validated['purchase_price'],
+                    $validated['sales_price'],
+                    auth()->user()->BC,
+                    auth()->user()->username,
+                    $validated['serial_numbers'] ?? null,
+                    isset($validated['wholesale_price']) ? (float) $validated['wholesale_price'] : null
+                );
+                // Stock the business already owned: Dr Inventory / Cr Opening Balance Equity.
+                $this->inventoryLedger->post(
+                    InventoryLedgerService::OPENING_STOCK,
+                    $transNo,
+                    today()->toDateString(),
+                    $value,
+                    AccountingService::OPENING_BALANCE_EQUITY,
+                    auth()->user()
+                );
+            });
         } catch (\InvalidArgumentException|\RuntimeException $e) {
             return $this->errorResponse($e->getMessage(), 422);
         }

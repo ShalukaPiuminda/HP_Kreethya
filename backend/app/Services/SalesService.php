@@ -33,7 +33,8 @@ class SalesService
         private readonly WarrantyService $warrantyService,
         private readonly ItemPricingService $pricingService,
         private readonly DocumentReversalService $reversalService,
-        private readonly DocumentNumberService $documentNumbers
+        private readonly DocumentNumberService $documentNumbers,
+        private readonly InventoryLedgerService $inventoryLedger
     ) {}
 
     public function createAdvance(array $data, User $user): TAdvancCusPayment
@@ -351,6 +352,7 @@ class SalesService
             'UID' => $user->username,
         ];
         $invoice = $existing ? tap($existing)->update($header) : TInvoiceSum::create($header);
+        $costOfSales = 0.0;
 
         foreach ($preparedLines as $line) {
             TInvoiceDeil::create([
@@ -373,7 +375,7 @@ class SalesService
             ]);
 
             try {
-                $this->stockService->dispatchStock(
+                $costOfSales += $this->stockService->dispatchStock(
                     $invoiceNo,
                     'SALE',
                     $line['item']->item_code,
@@ -422,6 +424,15 @@ class SalesService
             AccountingService::ACCOUNTS_RECEIVABLE,
             AccountingService::SALES_INCOME,
             $netAmount,
+            $user
+        );
+        // Under the posting number, so an invoice edit reverses it with the rest of the invoice.
+        $this->inventoryLedger->post(
+            InventoryLedgerService::SALES_COGS,
+            $postingNo,
+            $postingDate,
+            -$costOfSales,
+            AccountingService::COST_OF_SALES,
             $user
         );
 
@@ -1016,6 +1027,7 @@ class SalesService
                 'BC' => $user->BC,
                 'UID' => $user->username,
             ]);
+            $returnedCost = 0.0;
 
             foreach ($preparedLines as $line) {
                 $detail = $line['detail'];
@@ -1048,7 +1060,7 @@ class SalesService
                 }
 
                 try {
-                    $this->stockService->receiveStock(
+                    $returnedCost += $this->stockService->receiveStock(
                         $returnNo,
                         'SALE-RETURN',
                         $detail->Item_code,
@@ -1143,6 +1155,24 @@ class SalesService
                     $user
                 );
             }
+
+            $this->inventoryLedger->postSalesReturn(
+                $returnNo,
+                $data['return_date'],
+                $returnTotal,
+                $refundAmount,
+                $data['refund_method'] ?? 'cash',
+                $refundAmount > 0 && ($data['refund_method'] ?? 'cash') === 'store_credit' ? 'SALE_RETURN_STORE_CREDIT' : 'SALE_RETURN_REFUND',
+                $user
+            );
+            $this->inventoryLedger->post(
+                InventoryLedgerService::SALE_RETURN_COGS,
+                $returnNo,
+                $data['return_date'],
+                $returnedCost,
+                AccountingService::COST_OF_SALES,
+                $user
+            );
 
             return $return->load(['invoice.customer', 'reason', 'store', 'details.item']);
         });
