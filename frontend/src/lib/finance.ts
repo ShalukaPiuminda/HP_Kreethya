@@ -60,6 +60,14 @@ export interface Voucher {
   status: string;
   payment_method: string;
   cancellation_reason?: string | null;
+  bank_detail_id?: number | null;
+  edit_count?: number;
+  void_reason?: string | null;
+  voided_by?: string | null;
+  voided_at?: string | null;
+  can_edit?: boolean;
+  can_delete?: boolean;
+  change_blockers?: string[];
   debit_account?: LedgerAccount;
   credit_account?: LedgerAccount;
   bank_account?: FinanceBank | null;

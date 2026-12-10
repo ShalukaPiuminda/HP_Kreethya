@@ -117,4 +117,126 @@ class FinancialOperationsTest extends TestCase
 
         $this->assertDatabaseCount('t_account_trans', 0);
     }
+
+    private function makeExpenseAccount(string $code): void
+    {
+        $expenseType = MMainAccountType::query()->where('name', 'Operating Expenses')->firstOrFail();
+        $this->postJson('/api/v1/accounts', [
+            'code' => $code,
+            'description' => "Account {$code}",
+            'type_id' => $expenseType->id,
+        ])->assertCreated();
+    }
+
+    private function draftVoucher(string $code, float $amount): int
+    {
+        return (int) $this->postJson('/api/v1/vouchers', [
+            'date' => '2026-06-14',
+            'debit_account_code' => $code,
+            'amount' => $amount,
+            'payment_method' => 'cash',
+        ])->assertCreated()->json('data.id');
+    }
+
+    private function glBalance(string $code): float
+    {
+        return round((float) \DB::table('t_account_trans')->where('AccCode', $code)->sum('dr_amount')
+            - (float) \DB::table('t_account_trans')->where('AccCode', $code)->sum('cr_amount'), 2);
+    }
+
+    public function test_draft_voucher_can_be_edited_and_deleted_without_ledger_posting(): void
+    {
+        $this->makeExpenseAccount('5300');
+        $this->makeExpenseAccount('5301');
+        $id = $this->draftVoucher('5300', 100);
+
+        $this->putJson("/api/v1/vouchers/{$id}", [
+            'date' => '2026-06-15',
+            'debit_account_code' => '5301',
+            'amount' => 175,
+            'payment_method' => 'bank',
+            'bank_detail_id' => $this->bank->id,
+            'description' => 'Corrected',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'draft')
+            ->assertJsonPath('data.drcode', '5301')
+            ->assertJsonPath('data.crcode', '1002')
+            ->assertJsonPath('data.amount', '175.00');
+        $this->assertDatabaseCount('t_account_trans', 0);
+
+        $this->postJson("/api/v1/vouchers/{$id}/delete")->assertOk()->assertJsonPath('data.result', 'deleted');
+        $this->assertDatabaseMissing('t_payment_vouchers', ['id' => $id]);
+
+        // A new voucher after a deletion still gets a fresh, unique number.
+        $this->draftVoucher('5300', 50);
+        $this->draftVoucher('5300', 60);
+    }
+
+    public function test_posted_voucher_edit_reverses_and_reposts_the_ledger(): void
+    {
+        $this->makeExpenseAccount('5400');
+        $this->makeExpenseAccount('5401');
+        $id = $this->draftVoucher('5400', 1000);
+        $this->postJson("/api/v1/vouchers/{$id}/post")->assertOk();
+
+        $this->putJson("/api/v1/vouchers/{$id}", [
+            'date' => '2026-06-14',
+            'debit_account_code' => '5401',
+            'amount' => 800,
+            'payment_method' => 'cash',
+        ])->assertUnprocessable()->assertJsonValidationErrors('reason');
+
+        $this->putJson("/api/v1/vouchers/{$id}", [
+            'date' => '2026-06-14',
+            'debit_account_code' => '5401',
+            'amount' => 800,
+            'payment_method' => 'cash',
+            'reason' => 'Wrong account and amount',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'posted')
+            ->assertJsonPath('data.edit_count', 1);
+
+        $this->assertSame(0.0, $this->glBalance('5400'));
+        $this->assertSame(800.0, $this->glBalance('5401'));
+        $this->assertSame(-800.0, $this->glBalance('1001'));
+
+        // A second edit reverses the "-E1" posting, not the original again.
+        $this->putJson("/api/v1/vouchers/{$id}", [
+            'date' => '2026-06-14',
+            'debit_account_code' => '5401',
+            'amount' => 900,
+            'payment_method' => 'cash',
+            'reason' => 'Amount adjusted again',
+        ])->assertOk()->assertJsonPath('data.edit_count', 2);
+        $this->assertSame(900.0, $this->glBalance('5401'));
+        $this->assertSame(-900.0, $this->glBalance('1001'));
+    }
+
+    public function test_posted_voucher_delete_reverses_ledger_and_keeps_void_row(): void
+    {
+        $this->makeExpenseAccount('5500');
+        $id = $this->draftVoucher('5500', 400);
+        $this->postJson("/api/v1/vouchers/{$id}/post")->assertOk();
+
+        $this->postJson("/api/v1/vouchers/{$id}/delete")->assertUnprocessable()->assertJsonValidationErrors('reason');
+
+        $this->postJson("/api/v1/vouchers/{$id}/delete", ['reason' => 'Entered twice'])
+            ->assertOk()
+            ->assertJsonPath('data.result', 'voided');
+
+        $this->assertDatabaseHas('t_payment_vouchers', ['id' => $id, 'status' => 'void', 'void_reason' => 'Entered twice']);
+        $this->assertSame(0.0, $this->glBalance('5500'));
+        $this->assertSame(0.0, $this->glBalance('1001'));
+
+        $this->getJson('/api/v1/vouchers')->assertOk()
+            ->assertJsonPath('data.0.can_edit', false)
+            ->assertJsonPath('data.0.can_delete', false);
+        $this->putJson("/api/v1/vouchers/{$id}", [
+            'date' => '2026-06-14',
+            'debit_account_code' => '5500',
+            'amount' => 10,
+            'payment_method' => 'cash',
+            'reason' => 'Try again',
+        ])->assertUnprocessable();
+    }
 }

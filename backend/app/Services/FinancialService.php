@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\BankDetail;
+use App\Models\BankReconciliation;
+use App\Models\BankReconciliationItem;
 use App\Models\MChartofAccount;
 use App\Models\MMainAccountType;
 use App\Models\MMainCategory;
@@ -11,6 +13,7 @@ use App\Models\TBankEntry;
 use App\Models\TExpense;
 use App\Models\TPaymentVoucher;
 use App\Models\User;
+use App\Support\DayEnd;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -111,6 +114,161 @@ class FinancialService
             ]);
             return $voucher->fresh()->load(['debitAccount.type.category', 'creditAccount.type.category', 'bankAccount']);
         });
+    }
+
+    /**
+     * Edit a voucher. A draft is changed in place. A posted voucher has its current GL posting
+     * reversed and the new figures posted under "{no}-E{n}"; nothing is removed from the books.
+     */
+    public function updateVoucher(TPaymentVoucher $voucher, array $data, ?string $reason, User $user): TPaymentVoucher
+    {
+        return DB::transaction(function () use ($voucher, $data, $reason, $user) {
+            $voucher = $this->lockVoucher($voucher->id, $user);
+            $this->assertVoucherChangeable($voucher);
+
+            $debit = $this->findAccount($data['debit_account_code'], $user, true);
+            $creditCode = $this->paymentAccount($data['payment_method']);
+            $this->findAccount($creditCode, $user, true);
+            $this->validateBankMethod($data['payment_method'], $data['bank_detail_id'] ?? null, $user);
+
+            $values = [
+                'date' => $data['date'],
+                'cramount' => $data['amount'],
+                'crcode' => $creditCode,
+                'dramount' => $data['amount'],
+                'drcode' => $debit->code,
+                'description' => $data['description'] ?? null,
+                'amount' => $data['amount'],
+                'payment_method' => $data['payment_method'],
+                'bank_detail_id' => $data['payment_method'] === 'bank' ? ($data['bank_detail_id'] ?? null) : null,
+                'UID' => $user->username,
+            ];
+
+            if ($voucher->status === 'draft') {
+                $voucher->update($values);
+
+                return $voucher->fresh()->load(['debitAccount.type.category', 'creditAccount.type.category', 'bankAccount']);
+            }
+
+            if (! $reason || trim($reason) === '') {
+                throw ValidationException::withMessages(['reason' => 'Give a reason for editing a posted voucher.']);
+            }
+            $override = (bool) ($data['override_day_end'] ?? false);
+            DayEnd::assertOpenOrOverride($voucher->date->format('Y-m-d'), $user, $override);
+            DayEnd::assertOpenOrOverride($data['date'], $user, $override);
+
+            $edit = (int) $voucher->edit_count + 1;
+            $this->documentReversalService()->reverseGl(
+                [$voucher->activeGlNumber()],
+                $edit,
+                $voucher->date->format('Y-m-d'),
+                $user
+            );
+
+            $voucher->update($values + ['edit_count' => $edit]);
+            $this->accountingService->postBalanced(
+                'PAYMENT_VOUCHER',
+                "{$voucher->invoice_no}-E{$edit}",
+                $data['date'],
+                $debit->code,
+                $creditCode,
+                (float) $data['amount'],
+                $user
+            );
+
+            return $voucher->fresh()->load(['debitAccount.type.category', 'creditAccount.type.category', 'bankAccount']);
+        });
+    }
+
+    /**
+     * Delete a voucher. Drafts (and cancelled drafts) never reached the ledger, so the row is
+     * removed. A posted voucher has its GL posting reversed and is kept as "void".
+     *
+     * @return string 'deleted' or 'voided'
+     */
+    public function deleteVoucher(TPaymentVoucher $voucher, ?string $reason, bool $override, User $user): string
+    {
+        return DB::transaction(function () use ($voucher, $reason, $override, $user) {
+            $voucher = $this->lockVoucher($voucher->id, $user);
+
+            if (in_array($voucher->status, ['draft', 'cancelled'], true)) {
+                $voucher->delete();
+
+                return 'deleted';
+            }
+
+            $this->assertVoucherChangeable($voucher);
+            if (! $reason || trim($reason) === '') {
+                throw ValidationException::withMessages(['reason' => 'Give a reason for deleting a posted voucher.']);
+            }
+            DayEnd::assertOpenOrOverride($voucher->date->format('Y-m-d'), $user, $override);
+
+            $this->documentReversalService()->reverseGl(
+                [$voucher->activeGlNumber()],
+                (int) $voucher->edit_count + 1,
+                $voucher->date->format('Y-m-d'),
+                $user
+            );
+            $voucher->update([
+                'status' => 'void',
+                'void_reason' => $reason,
+                'voided_by' => $user->username,
+                'voided_at' => now(),
+                'UID' => $user->username,
+            ]);
+
+            return 'voided';
+        });
+    }
+
+    /** Why this voucher cannot be edited or deleted (empty when it can). */
+    public function voucherBlockers(TPaymentVoucher $voucher): array
+    {
+        $blockers = [];
+        if ($voucher->status === 'void') {
+            $blockers[] = 'This voucher has already been deleted (void).';
+        }
+        if ($voucher->status === 'cancelled') {
+            $blockers[] = 'Cancelled vouchers cannot be edited. Delete it and create a new one.';
+        }
+        if ($voucher->status === 'posted' && $voucher->payment_method === 'bank') {
+            $reconciled = BankReconciliationItem::query()
+                ->where('BC', $voucher->BC)
+                ->where('source_type', 'voucher')
+                ->where('source_ref', $voucher->invoice_no)
+                ->whereIn('reconciliation_id', BankReconciliation::query()
+                    ->where('BC', $voucher->BC)
+                    ->where('status', 'finalized')
+                    ->select('id'))
+                ->exists();
+            if ($reconciled) {
+                $blockers[] = 'This voucher is part of a finalized bank reconciliation.';
+            }
+        }
+
+        return $blockers;
+    }
+
+    private function assertVoucherChangeable(TPaymentVoucher $voucher): void
+    {
+        $blockers = $this->voucherBlockers($voucher);
+        if ($blockers !== []) {
+            throw ValidationException::withMessages(['voucher' => $blockers]);
+        }
+    }
+
+    private function lockVoucher(int $id, User $user): TPaymentVoucher
+    {
+        return TPaymentVoucher::query()
+            ->whereKey($id)
+            ->where('BC', $user->BC)
+            ->lockForUpdate()
+            ->firstOrFail();
+    }
+
+    private function documentReversalService(): DocumentReversalService
+    {
+        return app(DocumentReversalService::class);
     }
 
     public function cancelVoucher(TPaymentVoucher $voucher, string $reason, User $user): TPaymentVoucher
@@ -260,7 +418,14 @@ class FinancialService
 
     private function nextNumber(string $prefix, string $branch, string $model, string $column): string
     {
-        $count = $model::query()->where('BC', $branch)->whereBetween('created_at', [today(), today()->endOfDay()])->count() + 1;
-        return "{$prefix}-{$branch}-".now()->format('Ymd').'-'.str_pad($count, 4, '0', STR_PAD_LEFT);
+        // Next after the highest number issued today, so deleting a draft never re-issues a number.
+        $stem = "{$prefix}-{$branch}-".now()->format('Ymd').'-';
+        $last = $model::query()
+            ->where($column, 'like', $stem.'%')
+            ->orderByDesc($column)
+            ->value($column);
+        $sequence = $last ? ((int) substr($last, strlen($stem))) + 1 : 1;
+
+        return $stem.str_pad((string) $sequence, 4, '0', STR_PAD_LEFT);
     }
 }

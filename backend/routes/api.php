@@ -420,6 +420,12 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:accounts,can_update');
     Route::post('/v1/vouchers/{id}/cancel', [App\Http\Controllers\Api\V1\FinancialController::class, 'cancelVoucher'])
         ->middleware('role.permission:accounts,can_update');
+    Route::put('/v1/vouchers/{id}', [App\Http\Controllers\Api\V1\FinancialController::class, 'updateVoucher'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/vouchers/{id}/delete', [App\Http\Controllers\Api\V1\FinancialController::class, 'deleteVoucher'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_delete');
     Route::get('/v1/expenses', [App\Http\Controllers\Api\V1\FinancialController::class, 'expenses'])
         ->middleware('role.permission:accounts');
     Route::post('/v1/expenses', [App\Http\Controllers\Api\V1\FinancialController::class, 'storeExpense'])
