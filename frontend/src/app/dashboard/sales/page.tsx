@@ -72,7 +72,7 @@ import type {
 } from '@/lib/payment-options';
 import { MobileInput } from '@/components/mobile-input';
 import { CustomerAreaRouteFields } from '@/components/customer-area-route-fields';
-import { SearchSelect } from '@/components/search-select';
+import { SearchSelect, type SearchSelectLoader } from '@/components/search-select';
 import { ScanInput } from '@/components/scan-input';
 import { StockQtyInput } from '@/components/stock-qty-input';
 import { WarrantyLineBadge } from '@/components/warranty-line-badge';
@@ -164,6 +164,15 @@ function blankLine(): SaleLineForm {
     discount: '0',
     discount_type: 'amount',
     serial_numbers: '',
+  };
+}
+
+function customerOption(customer: SalesCustomer) {
+  return {
+    value: customer.Code,
+    label: `${customer.Code} - ${customer.name}`,
+    description: customerDetail(customer),
+    keywords: customerKeywords(customer),
   };
 }
 
@@ -482,7 +491,10 @@ export default function SalesPage() {
   const canEditInvoice = featureEnabled('sales_invoice_edit') && hasPermission(SALES_INVOICE_EDIT_MODULE, 'can_update');
 
   const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
-  const [customers, setCustomers] = useState<SalesCustomer[]>([]);
+  // Customers are searched on the server; only the chosen one is kept in memory.
+  const [customerRecord, setCustomerRecord] = useState<SalesCustomer | null>(null);
+  const [hasCustomers, setHasCustomers] = useState(false);
+  const customerCache = useRef(new Map<string, SalesCustomer>());
   const [inventory, setInventory] = useState<StockItem[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [salespeople, setSalespeople] = useState<Salesperson[]>([]);
@@ -581,13 +593,13 @@ export default function SalesPage() {
         salespersonResponse,
         paymentOptionResponse,
       ] = await Promise.all([
-        api.getAll<SalesCustomer>('/v1/customers'),
+        api.getPage<SalesCustomer>('/v1/customers', { perPage: 1 }),
         api.getAll<StockItem>('/v1/stock'),
         api.getAll<Store>('/v1/stores'),
         api.getAll<Salesperson>('/v1/salesmen'),
         api.get<PaymentOptions>('/v1/payment-options'),
       ]);
-      setCustomers(customerResponse.data ?? []);
+      setHasCustomers((customerResponse.meta?.total ?? customerResponse.data?.length ?? 0) > 0);
       setInventory(stockResponse.data ?? []);
       setStores(storeResponse.data ?? []);
       setSalespeople(salespersonResponse.data ?? []);
@@ -627,19 +639,19 @@ export default function SalesPage() {
     setReloadKey((key) => key + 1);
   };
 
-  const selectedCustomer = customers.find(
-    (customer) => customer.Code === form.customer_code
-  );
+  const selectedCustomer = customerRecord && customerRecord.Code === form.customer_code ? customerRecord : undefined;
   const needsBankAccount =
     numeric(form.card_payment) > 0 || numeric(form.bank_transfer) > 0;
   const advanceAvailable = numeric(selectedCustomer?.advance_balance)
     + (editing && editing.invoice.customer_code === form.customer_code ? numeric(editing.invoice.advance_applied) : 0);
 
   // Option lists are memoized so typing in the form does not rebuild them on every keystroke.
-  const customerOptions = useMemo(
-    () => customers.map((customer) => ({ value: customer.Code, label: `${customer.Code} - ${customer.name}`, description: customerDetail(customer), keywords: customerKeywords(customer) })),
-    [customers]
-  );
+  const loadCustomerOptions = useCallback<SearchSelectLoader>(async (query, page, pageSize) => {
+    const response = await api.getPage<SalesCustomer>('/v1/customers', { page, perPage: pageSize, search: query });
+    const list = response.data ?? [];
+    list.forEach((customer) => customerCache.current.set(customer.Code, customer));
+    return { options: list.map(customerOption), total: response.meta?.total ?? list.length };
+  }, []);
   const storeOptions = useMemo(() => stores.map((store) => ({ value: String(store.id), label: store.name })), [stores]);
   const salespersonOptions = useMemo(
     () => salespeople.map((person) => ({ value: String(person.id), label: person.name })),
@@ -765,6 +777,7 @@ export default function SalesPage() {
         qty: line.QTY,
         serial_numbers: line.serial_numbers,
       }))));
+      setCustomerRecord(invoice.customer ?? null);
       setForm({
         ...blankForm(),
         invoice_date: invoice.Invoice_date.slice(0, 10),
@@ -890,6 +903,7 @@ export default function SalesPage() {
       await loadOptions();
 
       if (createdCustomer?.Code) {
+        setCustomerRecord(createdCustomer);
         setForm((current) => ({
           ...current,
           customer_code: createdCustomer.Code,
@@ -1144,7 +1158,7 @@ export default function SalesPage() {
             <button
               type="button"
               onClick={openCreate}
-              disabled={customers.length === 0 || stores.length === 0 || inventory.every((item) => item.total_qty <= 0)}
+              disabled={!hasCustomers || stores.length === 0 || inventory.every((item) => item.total_qty <= 0)}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-200 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
             >
               <Plus className="h-4 w-4" />
@@ -1156,7 +1170,7 @@ export default function SalesPage() {
 
       {notice && <OperationNotice type={notice.type}>{notice.message}</OperationNotice>}
 
-      {(customers.length === 0 || stores.length === 0 || inventory.length === 0) && !optionsLoading && (
+      {(!hasCustomers || stores.length === 0 || inventory.length === 0) && !optionsLoading && (
         <OperationNotice type="error">
           Customers, stock items, and stores must be ready before creating sales invoices.
         </OperationNotice>
@@ -1381,8 +1395,12 @@ export default function SalesPage() {
                     <IconSlot icon={UserRound} className="flex-1">
                       <SearchSelect
                         value={form.customer_code}
-                        onChange={(value) => setForm({ ...form, customer_code: value, advance_amount: '0' })}
-                        options={customerOptions}
+                        onChange={(value) => {
+                          setCustomerRecord(customerCache.current.get(value) ?? null);
+                          setForm({ ...form, customer_code: value, advance_amount: '0' });
+                        }}
+                        loadOptions={loadCustomerOptions}
+                        selectedOption={selectedCustomer ? customerOption(selectedCustomer) : null}
                         placeholder="Select customer"
                         searchPlaceholder="Search by code, name or NIC..."
                         className={iconInputClass}

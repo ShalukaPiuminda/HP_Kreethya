@@ -204,6 +204,18 @@ class JournalEntryTest extends TestCase
             'description' => 'Petty Cash', 'type_id' => $type->id, 'opening_balance' => 5000,
         ])->assertUnprocessable()->assertJsonValidationErrors('opening_balance');
 
+        // The account list reports the same locks, in a fixed number of queries (no per-account lookups).
+        \Illuminate\Support\Facades\DB::flushQueryLog();
+        \Illuminate\Support\Facades\DB::enableQueryLog();
+        $accounts = collect($this->getJson('/api/v1/accounts')->assertOk()->json('data'))->keyBy('code');
+        $queries = count(\Illuminate\Support\Facades\DB::getQueryLog());
+        \Illuminate\Support\Facades\DB::disableQueryLog();
+        $this->assertGreaterThan(10, $accounts->count());
+        $this->assertLessThan(15, $queries);
+        $this->assertStringContainsString('already has transactions', $accounts['1010']['opening_balance_lock']);
+        $this->assertStringContainsString('contra account', $accounts['3001']['opening_balance_lock']);
+        $this->assertNull($accounts['1003']['opening_balance_lock'] ?? null);
+
         // Can't deactivate while it carries a balance, nor change category.
         $this->putJson("/api/v1/accounts/{$id}", [
             'description' => 'Petty Cash', 'type_id' => $type->id, 'is_active' => false,

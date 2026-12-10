@@ -1,7 +1,7 @@
 'use client';
 
 import { ReturnDetails } from '@/components/sales-record-details';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, RefreshCcw, RotateCcw, Search } from 'lucide-react';
 import {
   LoadingTableRow,
@@ -21,7 +21,8 @@ import {
   SalesReturn,
   SalesReturnReason,
 } from '@/lib/sales';
-import { SearchSelect } from '@/components/search-select';
+import { SearchSelect, type SearchSelectLoader } from '@/components/search-select';
+import { DEFAULT_PAGE_SIZE, TablePagination } from '@/components/table-pagination';
 
 interface ReturnLineForm {
   invoice_detail_id: number;
@@ -35,7 +36,12 @@ export default function SalesReturnsPage() {
   const canRead = hasPermission('sales', 'can_read');
   const canCreate = hasPermission('sales', 'can_create');
   const [returns, setReturns] = useState<SalesReturn[]>([]);
-  const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
+  const [metrics, setMetrics] = useState({ returns: 0, value: 0, credit: 0, refunds: 0 });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [pageMeta, setPageMeta] = useState({ last_page: 1, total: 0 });
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [selectedInvoice, setSelectedInvoice] = useState<SalesInvoice | null>(null);
   const [reasons, setReasons] = useState<SalesReturnReason[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [returnDate, setReturnDate] = useState(dateInputValue());
@@ -55,35 +61,59 @@ export default function SalesReturnsPage() {
     }
     setLoading(true);
     try {
-      const [returnResponse, invoiceResponse, reasonResponse] = await Promise.all([
-        api.getAll<SalesReturn>('/v1/sales-returns'),
-        api.getAll<SalesInvoice>('/v1/sales-invoices'),
+      // Only the visible page of returns is fetched; totals come from the server summary.
+      const [returnResponse, reasonResponse] = await Promise.all([
+        api.getPage<SalesReturn>('/v1/sales-returns', { page, perPage: pageSize, search: debouncedSearch }),
         api.getAll<SalesReturnReason>('/v1/sales-return-reasons'),
       ]);
       setReturns(returnResponse.data ?? []);
-      setInvoices(invoiceResponse.data ?? []);
+      setPageMeta({
+        last_page: returnResponse.meta?.last_page ?? 1,
+        total: returnResponse.meta?.total ?? returnResponse.data?.length ?? 0,
+      });
+      setMetrics({
+        returns: returnResponse.summary?.returns ?? 0,
+        value: returnResponse.summary?.value ?? 0,
+        credit: returnResponse.summary?.credit ?? 0,
+        refunds: returnResponse.summary?.refunds ?? 0,
+      });
       setReasons(reasonResponse.data ?? []);
     } catch (error) {
       setNotice({ type: 'error', message: getApiErrorMessage(error, 'Unable to load sales returns.') });
     } finally {
       setLoading(false);
     }
-  }, [canRead]);
+  }, [canRead, page, pageSize, debouncedSearch]);
 
   useEffect(() => {
     const timer = window.setTimeout(loadData, 0);
     return () => window.clearTimeout(timer);
   }, [loadData]);
 
-  const selectedInvoice = invoices.find((invoice) => invoice.Invoice_no === invoiceNo);
-  const eligibleInvoices = invoices.filter((invoice) => invoice.status !== 'returned');
-  const filteredReturns = returns.filter((salesReturn) => {
-    const term = search.trim().toLowerCase();
-    return !term
-      || salesReturn.return_no.toLowerCase().includes(term)
-      || salesReturn.invoice_no.toLowerCase().includes(term)
-      || (salesReturn.customer_nic ?? '').toLowerCase().includes(term);
-  });
+  // Wait for typing to pause before searching on the server.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  // Invoices are searched on the server as the user types; picked ones are kept so their lines can be shown.
+  const invoiceCache = useRef(new Map<string, SalesInvoice>());
+  const loadInvoiceOptions = useCallback<SearchSelectLoader>(async (query, optionPage, optionPageSize) => {
+    const response = await api.getPage<SalesInvoice>('/v1/sales-invoices?returnable=1', {
+      page: optionPage,
+      perPage: optionPageSize,
+      search: query,
+    });
+    const list = response.data ?? [];
+    list.forEach((invoice) => invoiceCache.current.set(invoice.Invoice_no, invoice));
+    return {
+      options: list.map((invoice) => ({ value: invoice.Invoice_no, label: invoice.Invoice_no, description: invoice.Customer_Name })),
+      total: response.meta?.total ?? list.length,
+    };
+  }, []);
 
   const returnTotal = useMemo(() => {
     if (!selectedInvoice) return 0;
@@ -97,20 +127,14 @@ export default function SalesReturnsPage() {
   const currentOutstanding = numeric(selectedInvoice?.Credite);
   const creditAdjustment = Math.min(returnTotal, currentOutstanding);
   const refundAmount = Math.max(0, returnTotal - creditAdjustment);
-  const metrics = {
-    returns: returns.length,
-    value: returns.reduce((sum, salesReturn) => sum + numeric(salesReturn.net_amount), 0),
-    credit: returns.reduce((sum, salesReturn) => sum + numeric(salesReturn.credit_adjustment), 0),
-    refunds: returns.reduce((sum, salesReturn) => sum + numeric(salesReturn.refund_amount), 0),
-  };
-
   if (!canRead) {
     return <OperationNotice type="error">You do not have permission to view sales returns.</OperationNotice>;
   }
 
   const selectInvoice = (value: string) => {
-    const invoice = invoices.find((candidate) => candidate.Invoice_no === value);
+    const invoice = value ? invoiceCache.current.get(value) ?? null : null;
     setInvoiceNo(value);
+    setSelectedInvoice(invoice);
     setLines(invoice?.details.map((detail) => ({
       invoice_detail_id: detail.id,
       qty: '0',
@@ -119,11 +143,10 @@ export default function SalesReturnsPage() {
   };
 
   const openCreate = () => {
-    const invoice = eligibleInvoices[0];
     setReturnDate(dateInputValue());
     setReasonId(reasons[0]?.id.toString() ?? '');
     setRefundMethod('cash');
-    selectInvoice(invoice?.Invoice_no ?? '');
+    selectInvoice('');
     setNotice(null);
     setShowForm(true);
   };
@@ -176,7 +199,7 @@ export default function SalesReturnsPage() {
         description="Return exact invoice lines, restore their original store batches, reduce customer credit, and separate any cash refund."
         icon={RotateCcw}
         actions={canCreate ? (
-          <button type="button" onClick={openCreate} disabled={eligibleInvoices.length === 0 || reasons.length === 0} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-200 disabled:bg-slate-300">
+          <button type="button" onClick={openCreate} disabled={reasons.length === 0} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-200 disabled:bg-slate-300">
             <Plus className="h-4 w-4" /> New Sales Return
           </button>
         ) : undefined}
@@ -200,9 +223,9 @@ export default function SalesReturnsPage() {
           <table className="w-full min-w-[950px] text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3.5">Return</th><th className="px-5 py-3.5">Original Invoice</th><th className="px-5 py-3.5">Reason</th><th className="px-5 py-3.5 text-right">Items</th><th className="px-5 py-3.5 text-right">Credit</th><th className="px-5 py-3.5 text-right">Refund</th><th className="px-5 py-3.5 text-right">Total</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {loading ? <LoadingTableRow columns={7} label="Loading sales returns..." /> : filteredReturns.length === 0 ? (
+              {loading ? <LoadingTableRow columns={7} label="Loading sales returns..." /> : returns.length === 0 ? (
                 <tr><td colSpan={7} className="px-5 py-14 text-center text-slate-400">No sales returns found.</td></tr>
-              ) : filteredReturns.map((salesReturn) => (
+              ) : returns.map((salesReturn) => (
                 <tr key={salesReturn.id} onClick={() => setDetailRecord(salesReturn)} className="cursor-pointer hover:bg-slate-50">
                   <td className="px-5 py-4"><button type="button" aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); setDetailRecord(salesReturn); }} className="font-mono text-xs font-bold text-indigo-700 underline-offset-2 hover:underline">{salesReturn.return_no}</button><div className="mt-1 text-xs text-slate-500">{displayDate(salesReturn.return_date)}</div></td>
                   <td className="px-5 py-4"><div className="font-mono text-xs font-semibold">{salesReturn.invoice_no}</div><div className="mt-1 text-xs text-slate-400">{salesReturn.invoice?.Customer_Name || salesReturn.customer_nic}</div></td>
@@ -216,6 +239,19 @@ export default function SalesReturnsPage() {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={Math.min(page, pageMeta.last_page)}
+          pageSize={pageSize}
+          pageCount={pageMeta.last_page}
+          total={pageMeta.total}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+          disabled={loading}
+          itemLabel="returns"
+        />
       </section>
 
       {detailRecord && <ReturnDetails record={detailRecord} onClose={() => setDetailRecord(null)} />}
@@ -226,7 +262,7 @@ export default function SalesReturnsPage() {
             {notice?.type === 'error' && <OperationNotice type="error">{notice.message}</OperationNotice>}
             <div className="grid gap-4 md:grid-cols-4">
               <OperationField label="Return Date" required><input type="date" value={returnDate} onChange={(event) => setReturnDate(event.target.value)} className={inputClass} required /></OperationField>
-              <OperationField label="Invoice" required className="md:col-span-2"><SearchSelect value={invoiceNo} onChange={selectInvoice} options={eligibleInvoices.map((invoice) => ({ value: invoice.Invoice_no, label: invoice.Invoice_no, description: invoice.Customer_Name }))} placeholder="Select invoice" searchPlaceholder="Search by invoice no or customer..." className={inputClass} required /></OperationField>
+              <OperationField label="Invoice" required className="md:col-span-2"><SearchSelect value={invoiceNo} onChange={selectInvoice} loadOptions={loadInvoiceOptions} selectedOption={selectedInvoice ? { value: selectedInvoice.Invoice_no, label: selectedInvoice.Invoice_no, description: selectedInvoice.Customer_Name } : null} placeholder="Select invoice" searchPlaceholder="Search by invoice no or customer..." className={inputClass} required /></OperationField>
               <OperationField label="Reason" required><SearchSelect value={reasonId} onChange={setReasonId} options={reasons.map((reason) => ({ value: String(reason.id), label: reason.reason }))} placeholder="Select reason" searchPlaceholder="Search reasons..." className={inputClass} required /></OperationField>
             </div>
 

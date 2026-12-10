@@ -21,6 +21,15 @@ export type SearchSelectOption = {
 
 const PAGE_SIZES = [10, 25, 50];
 
+/** Server-side lookup for large lists: return one page of options plus the total match count. */
+export type SearchSelectLoader = (
+  query: string,
+  page: number,
+  pageSize: number,
+) => Promise<{ options: SearchSelectOption[]; total: number }>;
+
+const NO_REMOTE: { options: SearchSelectOption[]; total: number } = { options: [], total: 0 };
+
 const defaultTriggerClass =
   'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100';
 
@@ -45,10 +54,21 @@ export function SearchSelect({
   name,
   id,
   createAction,
+  loadOptions,
+  selectedOption,
 }: {
   value: string | number | null | undefined;
-  onChange: (value: string) => void;
-  options: SearchSelectOption[];
+  /** Receives the chosen value, and the chosen option itself (useful with `loadOptions`). */
+  onChange: (value: string, option?: SearchSelectOption) => void;
+  /** Static list. Ignored for searching and paging when `loadOptions` is given. */
+  options?: SearchSelectOption[];
+  /**
+   * Fetch matches from the server instead of filtering `options` in the browser.
+   * Called (debounced) with the search text and page while the popup is open.
+   */
+  loadOptions?: SearchSelectLoader;
+  /** With `loadOptions`: how to show the current value on the field when it isn't in a loaded page. */
+  selectedOption?: SearchSelectOption | null;
   /** Heading of the popup window. Defaults to the placeholder. */
   title?: string;
   /** Shown on the field when nothing is selected. */
@@ -82,30 +102,71 @@ export function SearchSelect({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [active, setActive] = useState(0);
+  const isRemote = loadOptions !== undefined;
+  const [remote, setRemote] = useState(NO_REMOTE);
+  const [remoteLoading, setRemoteLoading] = useState(false);
+  const loaderRef = useRef(loadOptions);
 
-  const allOptions = useMemo<SearchSelectOption[]>(
-    () => (emptyOption !== undefined ? [{ value: '', label: emptyOption }, ...options] : options),
-    [emptyOption, options],
-  );
-  const selected = allOptions.find((option) => option.value === current);
+  useEffect(() => {
+    loaderRef.current = loadOptions;
+  });
+
+  // Remote mode: fetch the visible page whenever the search text (debounced) or page changes.
+  useEffect(() => {
+    if (!isRemote || !open) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setRemoteLoading(true);
+      try {
+        const result = await loaderRef.current?.(query.trim(), page, pageSize);
+        if (!cancelled) setRemote(result ?? NO_REMOTE);
+      } catch {
+        if (!cancelled) setRemote(NO_REMOTE);
+      } finally {
+        if (!cancelled) setRemoteLoading(false);
+      }
+    }, query.trim() ? 300 : 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isRemote, open, query, page, pageSize]);
+
+  const allOptions = useMemo<SearchSelectOption[]>(() => {
+    const list = isRemote ? remote.options : options ?? [];
+    // In remote mode the blank entry belongs to the unfiltered first page only.
+    const withEmpty = emptyOption !== undefined && (!isRemote || (page === 1 && !query.trim()));
+    return withEmpty ? [{ value: '', label: emptyOption }, ...list] : list;
+  }, [emptyOption, options, isRemote, remote.options, page, query]);
+  const selected = allOptions.find((option) => option.value === current)
+    ?? (selectedOption && selectedOption.value === current ? selectedOption : undefined);
 
   const matches = useMemo(() => {
+    if (isRemote) return allOptions;
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return allOptions;
     return allOptions.filter((option) => {
       const haystack = `${option.label} ${option.description ?? ''} ${option.keywords ?? ''} ${option.value}`.toLowerCase();
       return terms.every((term) => haystack.includes(term));
     });
-  }, [allOptions, query]);
+  }, [allOptions, query, isRemote]);
 
-  const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
+  const totalMatches = isRemote ? remote.total : matches.length;
+  const pageCount = Math.max(1, Math.ceil(totalMatches / pageSize));
   const safePage = Math.min(page, pageCount);
   const start = (safePage - 1) * pageSize;
-  const rows = matches.slice(start, start + pageSize);
+  const rows = isRemote ? matches : matches.slice(start, start + pageSize);
 
   function openPopup(initialQuery = '') {
     if (disabled) return;
     setQuery(initialQuery);
+    if (isRemote) {
+      setRemote(NO_REMOTE);
+      setPage(1);
+      setActive(0);
+      setOpen(true);
+      return;
+    }
     // Start on the page holding the current selection so it is visible straight away.
     const index = initialQuery ? -1 : allOptions.findIndex((option) => option.value === current);
     setPage(index >= 0 ? Math.floor(index / pageSize) + 1 : 1);
@@ -121,7 +182,7 @@ export function SearchSelect({
 
   function choose(option: SearchSelectOption | undefined) {
     if (!option || option.disabled) return;
-    if (option.value !== current) onChange(option.value);
+    if (option.value !== current) onChange(option.value, option);
     close();
   }
 
@@ -174,7 +235,7 @@ export function SearchSelect({
       goToPage(safePage - 1);
     } else if (event.key === 'Enter' && event.target === searchRef.current) {
       event.preventDefault();
-      if (rows.length === 0 && createAction) create();
+      if (rows.length === 0 && createAction && !remoteLoading) create();
       else choose(rows[active]);
     }
   }
@@ -248,7 +309,7 @@ export function SearchSelect({
                     type="button"
                     onClick={create}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      matches.length === 0
+                      rows.length === 0 && !remoteLoading
                         ? 'bg-indigo-600 text-white shadow-sm hover:bg-indigo-700'
                         : 'border border-indigo-200 text-indigo-700 hover:bg-indigo-50'
                     }`}
@@ -302,7 +363,9 @@ export function SearchSelect({
             </div>
 
             <ul id={listId} role="listbox" className="content-scrollbar min-h-48 flex-1 overflow-y-auto px-2 py-2">
-              {rows.length === 0 && <li className="px-3 py-12 text-center text-sm text-slate-400">{noResultsText}</li>}
+              {rows.length === 0 && (
+                <li className="px-3 py-12 text-center text-sm text-slate-400">{remoteLoading ? 'Searching...' : noResultsText}</li>
+              )}
               {rows.map((option, index) => {
                 const isSelected = option.value === current;
                 return (
@@ -340,7 +403,7 @@ export function SearchSelect({
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs text-slate-500">
               <div className="flex items-center gap-2">
                 <span>
-                  {matches.length === 0 ? '0 results' : `${start + 1}–${start + rows.length} of ${matches.length}`}
+                  {totalMatches === 0 || rows.length === 0 ? '0 results' : `${start + 1}–${start + rows.length} of ${totalMatches}`}
                 </span>
                 <select
                   value={pageSize}

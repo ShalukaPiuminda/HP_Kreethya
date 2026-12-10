@@ -196,15 +196,28 @@ abstract class BranchScopedCrudController extends BaseController
         return auth()->user()->BC;
     }
 
+    /**
+     * Alternative spellings of the search text; a row matches when any searchable column contains any of them.
+     *
+     * @return array<int, string>
+     */
+    protected function searchTerms(string $search): array
+    {
+        return [$search];
+    }
+
     public function index(Request $request): JsonResponse
     {
         $query = $this->query();
         $search = trim((string) $request->query('search', ''));
 
         if ($search !== '' && $this->searchableColumns() !== []) {
-            $query->where(function (Builder $searchQuery) use ($search) {
+            $terms = array_values(array_unique(array_filter($this->searchTerms($search), fn ($term) => $term !== '')));
+            $query->where(function (Builder $searchQuery) use ($terms) {
                 foreach ($this->searchableColumns() as $column) {
-                    $searchQuery->orWhere($column, 'like', "%{$search}%");
+                    foreach ($terms as $term) {
+                        $searchQuery->orWhere($column, 'like', "%{$term}%");
+                    }
                 }
             });
         }

@@ -226,8 +226,8 @@ class BankReconciliationService
     private function totals(BankReconciliation $reconciliation, array $rows, User $user): array
     {
         $statementDate = $reconciliation->statement_date->format('Y-m-d');
-        $book = (float) ($this->bankBookService->balancesAsOf($user->BC, $statementDate)
-            ->firstWhere('id', $reconciliation->bank_detail_id)['balance'] ?? 0);
+        $bank = BankDetail::query()->where('BC', $user->BC)->find($reconciliation->bank_detail_id);
+        $book = $bank ? $this->bankBookService->balanceAsOf($user->BC, $bank, $statementDate) : 0.0;
 
         $unclearedIn = 0.0;
         $unclearedOut = 0.0;

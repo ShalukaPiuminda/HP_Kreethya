@@ -30,6 +30,7 @@ class SalesInvoiceController extends BaseController
                         ->orWhere('Customer_NIC', 'like', "%{$search}%");
                 });
             })
+            ->when($request->boolean('returnable'), fn ($query) => $query->where(fn ($w) => $w->whereNull('status')->orWhere('status', '!=', 'returned')))
             ->when($request->query('customer_code'), fn ($query, string $customerCode) => $query->where('customer_code', $customerCode))
             ->when($request->query('payment_status'), fn ($query, string $status) => $query->where('payment_status', $status))
             ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('Invoice_date', '>=', $date))

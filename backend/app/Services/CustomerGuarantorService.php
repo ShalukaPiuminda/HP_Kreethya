@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Customer;
 use App\Models\MGuarantor;
+use App\Support\CodeSequence;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -120,13 +121,7 @@ class CustomerGuarantorService
 
     private function nextCode(): string
     {
-        $maximum = MGuarantor::query()
-            ->where('Code', 'like', 'GUA%')
-            ->lockForUpdate()
-            ->pluck('Code')
-            ->map(fn (string $code) => (int) substr($code, 3))
-            ->max() ?? 0;
-
-        return 'GUA'.str_pad((string) ($maximum + 1), 4, '0', STR_PAD_LEFT);
+        // Same counter as GuarantorController, so both paths hand out one GUA sequence.
+        return CodeSequence::next(MGuarantor::class, 'Code', 'GUA');
     }
 }

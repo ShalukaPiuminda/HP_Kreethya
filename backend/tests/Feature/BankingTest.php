@@ -281,6 +281,50 @@ class BankingTest extends TestCase
         $this->assertEqualsWithDelta(0, $summary->json('data.unallocated'), 0.001);
     }
 
+    public function test_summary_and_book_aggregates_match_movement_rows(): void
+    {
+        $entry = fn (array $data) => $this->postJson('/api/v1/bank-entries', $data + ['offset_account_code' => '1001'])->assertCreated();
+        $entry(['date' => '2026-05-20', 'bank_detail_id' => $this->bank->id, 'entry_type' => 'deposit', 'amount' => 8000]);
+        $entry(['date' => '2026-06-05', 'bank_detail_id' => $this->bank->id, 'entry_type' => 'deposit', 'amount' => 3000, 'bank_charges' => 10]);
+        $entry(['date' => '2026-06-06', 'bank_detail_id' => $this->bank->id, 'entry_type' => 'withdrawal', 'amount' => 700, 'bank_charges' => 5]);
+        $entry(['date' => '2026-06-07', 'bank_detail_id' => $this->savings->id, 'entry_type' => 'deposit', 'amount' => 400]);
+        $this->postJson('/api/v1/bank-entries', [
+            'date' => '2026-06-08', 'bank_detail_id' => $this->bank->id, 'to_bank_detail_id' => $this->savings->id,
+            'entry_type' => 'transfer', 'amount' => 1200, 'bank_charges' => 15,
+        ])->assertCreated();
+        // Pending supplier cheques: one already due, one post-dated far in the future.
+        $this->paySupplierByCheque(300, '2026-06-16');
+        $this->paySupplierByCheque(450, '2099-01-01');
+
+        $service = app(\App\Services\BankBookService::class);
+        $summary = collect($this->getJson('/api/v1/banking/summary?from=2026-06-01&to=2026-06-30')->assertOk()->json('data.accounts'))
+            ->keyBy('id');
+        $rows = $service->movements('HQ', null, '2026-06-01', '2026-06-30')->groupBy('bank_detail_id');
+
+        foreach ([$this->bank->id, $this->savings->id] as $id) {
+            $own = $rows->get($id, collect());
+            $this->assertEqualsWithDelta($own->sum('money_in'), $summary[$id]['period_in'], 0.001);
+            $this->assertEqualsWithDelta($own->sum('money_out'), $summary[$id]['period_out'], 0.001);
+        }
+        $this->assertSame(0, $summary[$this->savings->id]['unpresented_cheques_count']);
+
+        $pending = DB::table('t_sup_cheques')->where('BC', 'HQ')->where('status', 'pending')->where('source_bank_detail_id', $this->bank->id);
+        $postDated = (clone $pending)->where('release_date', '>', date('Y-m-d'));
+        $this->assertSame((clone $pending)->count(), $summary[$this->bank->id]['unpresented_cheques_count']);
+        $this->assertEqualsWithDelta((float) (clone $pending)->sum('amount'), $summary[$this->bank->id]['unpresented_cheques_amount'], 0.001);
+        $this->assertSame($postDated->count(), $summary[$this->bank->id]['post_dated_cheques_count']);
+        $this->assertEqualsWithDelta((float) $postDated->sum('amount'), $summary[$this->bank->id]['post_dated_cheques_amount'], 0.001);
+        $this->assertGreaterThan(0, $summary[$this->bank->id]['post_dated_cheques_count']);
+
+        // A book that starts mid-way opens at the balance the full book reached the day before.
+        foreach ([$this->bank->id, $this->savings->id] as $id) {
+            $full = $this->getJson("/api/v1/banking/book?bank_detail_id={$id}&from=2026-01-01&to=2026-06-07")->assertOk();
+            $this->getJson("/api/v1/banking/book?bank_detail_id={$id}&from=2026-06-08&to=2026-12-31")
+                ->assertOk()
+                ->assertJsonPath('data.opening_balance', $full->json('data.closing_balance'));
+        }
+    }
+
     public function test_opening_balance_is_included(): void
     {
         $this->putJson("/api/v1/banks/{$this->savings->id}", ['opening_balance' => 1500])->assertOk();

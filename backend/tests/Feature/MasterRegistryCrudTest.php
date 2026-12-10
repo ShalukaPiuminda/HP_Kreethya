@@ -75,6 +75,45 @@ class MasterRegistryCrudTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_generated_codes_continue_from_existing_data_and_skip_taken_numbers(): void
+    {
+        Sanctum::actingAs($this->hqAdmin);
+        \App\Models\Supplier::create(['Code' => 'SUP0007', 'name' => 'Legacy', 'type' => 'normal', 'BC' => 'HQ', 'UID' => 'hq-admin']);
+
+        $create = fn () => $this->postJson('/api/v1/suppliers', ['name' => 'New '.uniqid(), 'type' => 'normal'])
+            ->assertCreated()
+            ->json('data.Code');
+
+        // Seeded from the existing maximum, then counted without rescanning.
+        $this->assertSame('SUP0008', $create());
+        $this->assertSame('SUP0009', $create());
+
+        // A code inserted outside the counter is skipped instead of colliding on the unique key.
+        \App\Models\Supplier::create(['Code' => 'SUP0010', 'name' => 'Imported', 'type' => 'normal', 'BC' => 'HQ', 'UID' => 'hq-admin']);
+        $this->assertSame('SUP0011', $create());
+        $this->assertSame(11, (int) \Illuminate\Support\Facades\DB::table('code_sequences')->where('key', 'like', '%:SUP')->value('last_no'));
+    }
+
+    public function test_customer_search_matches_international_phone_formats(): void
+    {
+        Sanctum::actingAs($this->hqAdmin);
+        \App\Models\Customer::create([
+            'Code' => 'CUST0001', 'name' => 'Phone Person', 'NIC' => '901234567V', 'phone' => '0771234567',
+            'advance_balance' => 0, 'BC' => 'HQ', 'UID' => 'hq-admin',
+        ]);
+        \App\Models\Customer::create([
+            'Code' => 'CUST0002', 'name' => 'Someone Else', 'NIC' => '901234568V', 'phone' => '0719999999',
+            'advance_balance' => 0, 'BC' => 'HQ', 'UID' => 'hq-admin',
+        ]);
+
+        foreach (['0771234567', '771234567', '+94 77 123 4567', '0094771234567', 'phone person'] as $search) {
+            $this->getJson('/api/v1/customers?search='.urlencode($search))
+                ->assertOk()
+                ->assertJsonPath('meta.total', 1)
+                ->assertJsonPath('data.0.Code', 'CUST0001');
+        }
+    }
+
     public function test_category_hierarchy_prevents_cycles_and_unsafe_delete(): void
     {
         Sanctum::actingAs($this->hqAdmin);

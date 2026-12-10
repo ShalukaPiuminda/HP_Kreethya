@@ -258,6 +258,17 @@ class ApiClient {
     return this.cached(`GET ${path}`, () => this.request<T>('GET', path));
   }
 
+  /** One page of a paginated list, with optional server-side search. Use this instead of getAll for lists that grow. */
+  async getPage<T = unknown>(
+    path: string,
+    { page = 1, perPage = 25, search = '' }: { page?: number; perPage?: number; search?: string } = {}
+  ) {
+    const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
+    if (search.trim()) params.set('search', search.trim());
+    const separator = path.includes('?') ? '&' : '?';
+    return this.get<T[]>(`${path}${separator}${params.toString()}`);
+  }
+
   async getAll<T = unknown>(path: string, perPage = 100) {
     return this.cached(`ALL ${path}`, () => this.fetchAllPages<T>(path, perPage));
   }

@@ -416,5 +416,20 @@ class SalesWorkflowTest extends TestCase
             'Credite' => 0,
             'status' => 'returned',
         ]);
+
+        // The list sends one page plus server-side totals, and fully returned invoices drop out of the picker.
+        $this->getJson('/api/v1/sales-returns?per_page=10')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('summary.returns', 1)
+            ->assertJsonPath('summary.refunds', 500);
+        $this->assertNotContains(
+            $invoiceNo,
+            collect($this->getJson('/api/v1/sales-invoices?returnable=1')->assertOk()->json('data'))->pluck('Invoice_no')->all()
+        );
+        $this->assertContains(
+            $invoiceNo,
+            collect($this->getJson('/api/v1/sales-invoices')->assertOk()->json('data'))->pluck('Invoice_no')->all()
+        );
     }
 }

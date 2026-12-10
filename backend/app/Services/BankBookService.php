@@ -187,8 +187,8 @@ class BankBookService
         return $rows;
     }
 
-    /** Net movement (in - out) per bank account up to and including $asOf. */
-    public function netByAccount(string $bc, string $asOf): array
+    /** Net movement (in - out) per bank account up to and including $asOf; pass $bankId to compute one account only. */
+    public function netByAccount(string $bc, string $asOf, ?int $bankId = null): array
     {
         $net = [];
         $add = function (int $id, float $amount) use (&$net) {
@@ -199,6 +199,7 @@ class BankBookService
             DB::table($source['table'])
                 ->where('BC', $bc)
                 ->whereNotNull('bank_detail_id')
+                ->when($bankId, fn (Builder $q) => $q->where('bank_detail_id', $bankId))
                 ->whereDateIndexed($source['date'], '<=', $asOf)
                 ->when($source['scope'], fn (Builder $q) => $source['scope']($q))
                 ->groupBy('bank_detail_id')
@@ -211,6 +212,7 @@ class BankBookService
         $this->postedBankEntries($bc)
             ->whereDateIndexed('date', '<=', $asOf)
             ->whereNotNull('bank_detail_id')
+            ->when($bankId, fn (Builder $q) => $q->where('bank_detail_id', $bankId))
             ->groupBy('bank_detail_id')
             ->selectRaw("bank_detail_id, SUM(CASE WHEN entry_type = 'transfer' THEN -(COALESCE(amount, 0) + COALESCE(bank_charges, 0))"
                 ." ELSE (CASE WHEN drcode = '{$bank}' THEN COALESCE(dramount, 0) ELSE 0 END)"
@@ -222,12 +224,77 @@ class BankBookService
             ->whereDateIndexed('date', '<=', $asOf)
             ->where('entry_type', 'transfer')
             ->whereNotNull('to_bank_detail_id')
+            ->when($bankId, fn (Builder $q) => $q->where('to_bank_detail_id', $bankId))
             ->groupBy('to_bank_detail_id')
             ->selectRaw('to_bank_detail_id as bank_detail_id, SUM(COALESCE(amount, 0)) as amount')
             ->get()
             ->each(fn ($row) => $add((int) $row->bank_detail_id, (float) $row->amount));
 
         return $net;
+    }
+
+    /**
+     * Money in / out per bank account between two dates, aggregated in SQL.
+     * Same figures as summing movements() rows, without building every row.
+     *
+     * @return array<int, array{in: float, out: float}>
+     */
+    public function periodTotalsByAccount(string $bc, string $from, string $to): array
+    {
+        $totals = [];
+        $add = function ($row) use (&$totals) {
+            $id = (int) $row->bank_detail_id;
+            $totals[$id] = [
+                'in' => round(($totals[$id]['in'] ?? 0) + (float) $row->money_in, 2),
+                'out' => round(($totals[$id]['out'] ?? 0) + (float) $row->money_out, 2),
+            ];
+        };
+        $split = fn (string $signed) => "SUM(CASE WHEN ({$signed}) > 0 THEN ({$signed}) ELSE 0 END) as money_in, "
+            ."SUM(CASE WHEN ({$signed}) < 0 THEN -({$signed}) ELSE 0 END)";
+
+        foreach ($this->documentSources() as $source) {
+            DB::table($source['table'])
+                ->where('BC', $bc)
+                ->whereNotNull('bank_detail_id')
+                ->whereDateIndexed($source['date'], '>=', $from)
+                ->whereDateIndexed($source['date'], '<=', $to)
+                ->when($source['scope'], fn (Builder $q) => $source['scope']($q))
+                ->groupBy('bank_detail_id')
+                ->selectRaw("bank_detail_id, {$split($source['amount'])} as money_out")
+                ->get()
+                ->each($add);
+        }
+
+        // Mirrors bankEntryRows(): transfers leave the source account (plus charges) and enter the target;
+        // other entries move money in when they debit 1002, out when they credit it, charges always out.
+        $bank = AccountingService::BANK;
+        $signed = "CASE WHEN entry_type = 'transfer' THEN -COALESCE(amount, 0)"
+            ." WHEN drcode = '{$bank}' THEN COALESCE(amount, 0)"
+            ." WHEN crcode = '{$bank}' THEN -COALESCE(amount, 0) ELSE 0 END";
+        $charges = "CASE WHEN COALESCE(bank_charges, 0) > 0"
+            ." AND (entry_type = 'transfer' OR drcode = '{$bank}' OR crcode = '{$bank}')"
+            .' THEN bank_charges ELSE 0 END';
+
+        $this->postedBankEntries($bc)
+            ->whereDateIndexed('date', '>=', $from)
+            ->whereDateIndexed('date', '<=', $to)
+            ->whereNotNull('bank_detail_id')
+            ->groupBy('bank_detail_id')
+            ->selectRaw("bank_detail_id, {$split($signed)} + SUM({$charges}) as money_out")
+            ->get()
+            ->each($add);
+
+        $this->postedBankEntries($bc)
+            ->whereDateIndexed('date', '>=', $from)
+            ->whereDateIndexed('date', '<=', $to)
+            ->where('entry_type', 'transfer')
+            ->whereNotNull('to_bank_detail_id')
+            ->groupBy('to_bank_detail_id')
+            ->selectRaw("to_bank_detail_id as bank_detail_id, {$split('COALESCE(amount, 0)')} as money_out")
+            ->get()
+            ->each($add);
+
+        return $totals;
     }
 
     /** Book balance of every account as of a date: opening balance + all movements. */
@@ -249,12 +316,18 @@ class BankBookService
             ]);
     }
 
+    /** Book balance of one account as of a date (only that account's movements are aggregated). */
+    public function balanceAsOf(string $bc, BankDetail $bank, string $asOf): float
+    {
+        return round((float) $bank->opening_balance + (float) ($this->netByAccount($bc, $asOf, $bank->id)[$bank->id] ?? 0), 2);
+    }
+
     /** Bank book for one account: opening, rows with running balance, totals, closing. */
     public function book(string $bc, int $bankId, string $from, string $to): array
     {
         $bank = BankDetail::query()->where('BC', $bc)->findOrFail($bankId);
         $dayBefore = date('Y-m-d', strtotime($from.' -1 day'));
-        $opening = round((float) $bank->opening_balance + (float) ($this->netByAccount($bc, $dayBefore)[$bank->id] ?? 0), 2);
+        $opening = $this->balanceAsOf($bc, $bank, $dayBefore);
         $cleared = $this->clearedKeys($bc, $bank->id);
 
         $balance = $opening;
@@ -292,13 +365,19 @@ class BankBookService
     {
         $today = date('Y-m-d');
         $balances = $this->balancesAsOf($bc, $today);
-        $period = $this->movements($bc, null, $from, $to)->groupBy('bank_detail_id');
+        $period = $this->periodTotalsByAccount($bc, $from, $to);
 
+        // Unpresented (pending) supplier cheques per account, with the post-dated subset.
         $chequesOut = TSupCheque::query()
             ->where('BC', $bc)
             ->where('status', 'pending')
             ->whereNotNull('source_bank_detail_id')
-            ->get(['source_bank_detail_id', 'amount', 'release_date']);
+            ->groupBy('source_bank_detail_id')
+            ->selectRaw('source_bank_detail_id, COUNT(*) as cnt, SUM(amount) as total,'
+                .' SUM(CASE WHEN release_date > ? THEN 1 ELSE 0 END) as post_cnt,'
+                .' SUM(CASE WHEN release_date > ? THEN amount ELSE 0 END) as post_total', [$today.' 23:59:59', $today.' 23:59:59'])
+            ->get()
+            ->keyBy('source_bank_detail_id');
 
         $lastReconciled = BankReconciliation::query()
             ->where('BC', $bc)
@@ -308,17 +387,16 @@ class BankBookService
             ->pluck('statement_date', 'bank_detail_id');
 
         $accounts = $balances->map(function (array $account) use ($period, $chequesOut, $lastReconciled, $today) {
-            $rows = $period->get($account['id'], collect());
-            $own = $chequesOut->where('source_bank_detail_id', $account['id']);
-            $postDated = $own->filter(fn ($cheque) => $cheque->release_date && $cheque->release_date->format('Y-m-d') > $today);
+            $totals = $period[$account['id']] ?? ['in' => 0.0, 'out' => 0.0];
+            $own = $chequesOut->get($account['id']);
 
             return $account + [
-                'period_in' => round((float) $rows->sum('money_in'), 2),
-                'period_out' => round((float) $rows->sum('money_out'), 2),
-                'unpresented_cheques_count' => $own->count(),
-                'unpresented_cheques_amount' => round((float) $own->sum('amount'), 2),
-                'post_dated_cheques_count' => $postDated->count(),
-                'post_dated_cheques_amount' => round((float) $postDated->sum('amount'), 2),
+                'period_in' => round((float) $totals['in'], 2),
+                'period_out' => round((float) $totals['out'], 2),
+                'unpresented_cheques_count' => (int) ($own->cnt ?? 0),
+                'unpresented_cheques_amount' => round((float) ($own->total ?? 0), 2),
+                'post_dated_cheques_count' => (int) ($own->post_cnt ?? 0),
+                'post_dated_cheques_amount' => round((float) ($own->post_total ?? 0), 2),
                 'last_reconciled' => isset($lastReconciled[$account['id']])
                     ? substr((string) $lastReconciled[$account['id']], 0, 10)
                     : null,

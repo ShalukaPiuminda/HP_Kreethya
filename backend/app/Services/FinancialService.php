@@ -128,17 +128,35 @@ class FinancialService
     /** Why the opening balance can't be changed any more (null when it can). */
     public function openingBalanceLockReason(MChartofAccount $account): ?string
     {
-        if ($account->code === AccountingService::OPENING_BALANCE_EQUITY) {
-            return 'Opening Balance Equity is the contra account for opening balances.';
-        }
-        $other = TAccountTran::query()
-            ->where('AccCode', $account->code)
-            ->whereNotIn('trance_type', [self::OPENING_BALANCE_TYPE, self::OPENING_BALANCE_TYPE.DocumentReversalService::TYPE_SUFFIX])
-            ->exists();
+        return $this->openingBalanceLockReasons([$account->code])[$account->code] ?? null;
+    }
 
-        return $other
-            ? 'The account already has transactions. Correct the opening balance with a journal entry instead.'
-            : null;
+    /**
+     * Opening-balance lock reasons for many accounts in one query, keyed by code (unlocked codes omitted).
+     *
+     * @param  array<int, string>  $codes
+     * @return array<string, string>
+     */
+    public function openingBalanceLockReasons(array $codes): array
+    {
+        $reasons = [];
+        if (in_array(AccountingService::OPENING_BALANCE_EQUITY, $codes, true)) {
+            $reasons[AccountingService::OPENING_BALANCE_EQUITY] = 'Opening Balance Equity is the contra account for opening balances.';
+        }
+
+        $others = array_values(array_diff(array_unique($codes), [AccountingService::OPENING_BALANCE_EQUITY]));
+        foreach (array_chunk($others, 500) as $chunk) {
+            TAccountTran::query()
+                ->whereIn('AccCode', $chunk)
+                ->whereNotIn('trance_type', [self::OPENING_BALANCE_TYPE, self::OPENING_BALANCE_TYPE.DocumentReversalService::TYPE_SUFFIX])
+                ->distinct()
+                ->pluck('AccCode')
+                ->each(function ($code) use (&$reasons) {
+                    $reasons[(string) $code] = 'The account already has transactions. Correct the opening balance with a journal entry instead.';
+                });
+        }
+
+        return $reasons;
     }
 
     /** Ledger balance (Dr - Cr) of one account in a branch. */
