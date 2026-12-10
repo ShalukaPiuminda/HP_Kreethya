@@ -184,10 +184,59 @@ class FinancialController extends BaseController
         $rows = TExpense::query()
             ->where('BC', $request->user()->BC)
             ->with(['account', 'bankAccount'])
+            ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
             ->orderByDesc('Expense_date')
             ->orderByDesc('id')
-            ->paginate(100);
+            ->paginate(100)
+            ->through(fn (TExpense $expense) => $this->presentExpense($expense));
         return $this->paginatedResponse($rows);
+    }
+
+    public function updateExpense(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'expense_date' => ['required', 'date'],
+            'expense_account_code' => ['required', 'string'],
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'payment_method' => ['required', Rule::in(['cash', 'bank'])],
+            'bank_detail_id' => ['nullable', 'integer'],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'reason' => ['nullable', 'string', 'min:3', 'max:1000'],
+            'override_day_end' => ['nullable', 'boolean'],
+        ]);
+        $expense = TExpense::query()->whereKey($id)->where('BC', $request->user()->BC)->firstOrFail();
+        $updated = $this->financialService->updateExpense($expense, $validated, $validated['reason'] ?? null, $request->user());
+
+        return $this->successResponse($this->presentExpense($updated), 'Expense updated.');
+    }
+
+    public function deleteExpense(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'min:3', 'max:1000'],
+            'override_day_end' => ['nullable', 'boolean'],
+        ]);
+        $expense = TExpense::query()->whereKey($id)->where('BC', $request->user()->BC)->firstOrFail();
+        $this->financialService->deleteExpense(
+            $expense,
+            $validated['reason'] ?? null,
+            (bool) ($validated['override_day_end'] ?? false),
+            $request->user()
+        );
+
+        return $this->successResponse(null, 'Expense deleted. Its ledger posting was reversed and it is kept as void.');
+    }
+
+    /** API shape: adds what the user may do with the expense. */
+    private function presentExpense(TExpense $expense): array
+    {
+        $blockers = $this->financialService->expenseBlockers($expense);
+
+        return $expense->toArray() + [
+            'can_edit' => $blockers === [],
+            'can_delete' => $blockers === [],
+            'change_blockers' => $blockers,
+        ];
     }
 
     public function storeExpense(Request $request)

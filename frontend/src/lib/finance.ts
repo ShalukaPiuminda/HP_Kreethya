@@ -88,7 +88,16 @@ export interface Expense {
   Expense_note?: string | null;
   Expense_Amount: string | number;
   payment_method: string;
+  bank_detail_id?: number | null;
   status: string;
+  edit_count?: number;
+  last_edit_reason?: string | null;
+  void_reason?: string | null;
+  voided_by?: string | null;
+  voided_at?: string | null;
+  can_edit?: boolean;
+  can_delete?: boolean;
+  change_blockers?: string[];
   account?: LedgerAccount;
   bank_account?: FinanceBank | null;
 }

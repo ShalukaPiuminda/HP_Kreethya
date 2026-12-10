@@ -437,6 +437,131 @@ class FinancialService
         });
     }
 
+    /**
+     * Edit an expense. Expenses are posted on save, so the current GL posting is reversed and
+     * the new figures are posted under "{no}-E{n}"; nothing is removed from the books.
+     */
+    public function updateExpense(TExpense $expense, array $data, ?string $reason, User $user): TExpense
+    {
+        return DB::transaction(function () use ($expense, $data, $reason, $user) {
+            $expense = $this->lockExpense($expense->id, $user);
+            $this->assertExpenseChangeable($expense);
+            if (! $reason || trim($reason) === '') {
+                throw ValidationException::withMessages(['reason' => 'Give a reason for editing an expense.']);
+            }
+
+            $account = $this->findAccount($data['expense_account_code'], $user, true);
+            $creditCode = $this->paymentAccount($data['payment_method']);
+            $this->findAccount($creditCode, $user, true);
+            $this->validateBankMethod($data['payment_method'], $data['bank_detail_id'] ?? null, $user);
+
+            $override = (bool) ($data['override_day_end'] ?? false);
+            DayEnd::assertOpenOrOverride($expense->Expense_date->format('Y-m-d'), $user, $override);
+            DayEnd::assertOpenOrOverride($data['expense_date'], $user, $override);
+
+            $edit = (int) $expense->edit_count + 1;
+            $this->documentReversalService()->reverseGl(
+                [$expense->activeGlNumber()],
+                $edit,
+                $expense->Expense_date->format('Y-m-d'),
+                $user
+            );
+
+            $expense->update([
+                'Expense_date' => $data['expense_date'],
+                'ExpenseType' => $account->description,
+                'expense_account_code' => $account->code,
+                'Expense_note' => $data['note'] ?? null,
+                'Expense_Amount' => $data['amount'],
+                'payment_method' => $data['payment_method'],
+                'bank_detail_id' => $data['payment_method'] === 'bank' ? ($data['bank_detail_id'] ?? null) : null,
+                'edit_count' => $edit,
+                'last_edit_reason' => trim($reason),
+                'UID' => $user->username,
+            ]);
+            $this->accountingService->postBalanced(
+                'EXPENSE',
+                "{$expense->Expense_no}-E{$edit}",
+                $data['expense_date'],
+                $account->code,
+                $creditCode,
+                (float) $data['amount'],
+                $user
+            );
+
+            return $expense->fresh()->load(['account.type.category', 'bankAccount']);
+        });
+    }
+
+    /** Delete an expense: its GL posting is reversed and the row is kept as "void". */
+    public function deleteExpense(TExpense $expense, ?string $reason, bool $override, User $user): void
+    {
+        DB::transaction(function () use ($expense, $reason, $override, $user) {
+            $expense = $this->lockExpense($expense->id, $user);
+            $this->assertExpenseChangeable($expense);
+            if (! $reason || trim($reason) === '') {
+                throw ValidationException::withMessages(['reason' => 'Give a reason for deleting an expense.']);
+            }
+            DayEnd::assertOpenOrOverride($expense->Expense_date->format('Y-m-d'), $user, $override);
+
+            $this->documentReversalService()->reverseGl(
+                [$expense->activeGlNumber()],
+                (int) $expense->edit_count + 1,
+                $expense->Expense_date->format('Y-m-d'),
+                $user
+            );
+            $expense->update([
+                'status' => 'void',
+                'void_reason' => trim($reason),
+                'voided_by' => $user->username,
+                'voided_at' => now(),
+                'UID' => $user->username,
+            ]);
+        });
+    }
+
+    /** Why this expense cannot be edited or deleted (empty when it can). */
+    public function expenseBlockers(TExpense $expense): array
+    {
+        if ($expense->status === 'void') {
+            return ['This expense has already been deleted (void).'];
+        }
+        $blockers = [];
+        if ($expense->payment_method === 'bank') {
+            $reconciled = BankReconciliationItem::query()
+                ->where('BC', $expense->BC)
+                ->where('source_type', 'expense')
+                ->where('source_ref', $expense->Expense_no)
+                ->whereIn('reconciliation_id', BankReconciliation::query()
+                    ->where('BC', $expense->BC)
+                    ->where('status', 'finalized')
+                    ->select('id'))
+                ->exists();
+            if ($reconciled) {
+                $blockers[] = 'This expense is part of a finalized bank reconciliation.';
+            }
+        }
+
+        return $blockers;
+    }
+
+    private function assertExpenseChangeable(TExpense $expense): void
+    {
+        $blockers = $this->expenseBlockers($expense);
+        if ($blockers !== []) {
+            throw ValidationException::withMessages(['expense' => $blockers]);
+        }
+    }
+
+    private function lockExpense(int $id, User $user): TExpense
+    {
+        return TExpense::query()
+            ->whereKey($id)
+            ->where('BC', $user->BC)
+            ->lockForUpdate()
+            ->firstOrFail();
+    }
+
     /** Kept for older callers; bank entries now live in BankEntryService. */
     public function createBankEntry(array $data, User $user): TBankEntry
     {

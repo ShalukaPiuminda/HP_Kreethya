@@ -239,4 +239,77 @@ class FinancialOperationsTest extends TestCase
             'reason' => 'Try again',
         ])->assertUnprocessable();
     }
+
+    private function postExpense(string $code, float $amount): int
+    {
+        return (int) $this->postJson('/api/v1/expenses', [
+            'expense_date' => '2026-06-14',
+            'expense_account_code' => $code,
+            'amount' => $amount,
+            'payment_method' => 'cash',
+        ])->assertCreated()->json('data.id');
+    }
+
+    public function test_expense_edit_reverses_and_reposts_the_ledger(): void
+    {
+        $this->makeExpenseAccount('5600');
+        $this->makeExpenseAccount('5601');
+        $id = $this->postExpense('5600', 300);
+
+        $body = [
+            'expense_date' => '2026-06-15',
+            'expense_account_code' => '5601',
+            'amount' => 250,
+            'payment_method' => 'bank',
+            'bank_detail_id' => $this->bank->id,
+            'note' => 'Corrected',
+        ];
+        $this->putJson("/api/v1/expenses/{$id}", $body)->assertUnprocessable()->assertJsonValidationErrors('reason');
+
+        $this->putJson("/api/v1/expenses/{$id}", $body + ['reason' => 'Wrong account'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'posted')
+            ->assertJsonPath('data.edit_count', 1)
+            ->assertJsonPath('data.expense_account_code', '5601')
+            ->assertJsonPath('data.ExpenseType', 'Account 5601')
+            ->assertJsonPath('data.can_edit', true);
+
+        $this->assertSame(0.0, $this->glBalance('5600'));
+        $this->assertSame(0.0, $this->glBalance('1001'));
+        $this->assertSame(250.0, $this->glBalance('5601'));
+        $this->assertSame(-250.0, $this->glBalance('1002'));
+
+        // A second edit reverses the "-E1" posting, not the original again.
+        $this->putJson("/api/v1/expenses/{$id}", ['amount' => 200, 'reason' => 'Amount again'] + $body)
+            ->assertOk()->assertJsonPath('data.edit_count', 2);
+        $this->assertSame(200.0, $this->glBalance('5601'));
+        $this->assertSame(-200.0, $this->glBalance('1002'));
+        $this->assertSame(0.0, $this->glBalance('5600'));
+    }
+
+    public function test_expense_delete_reverses_ledger_and_keeps_void_row(): void
+    {
+        $this->makeExpenseAccount('5700');
+        $id = $this->postExpense('5700', 400);
+
+        $this->postJson("/api/v1/expenses/{$id}/delete")->assertUnprocessable()->assertJsonValidationErrors('reason');
+        $this->postJson("/api/v1/expenses/{$id}/delete", ['reason' => 'Entered twice'])->assertOk();
+
+        $this->assertDatabaseHas('t_expenses', ['id' => $id, 'status' => 'void', 'void_reason' => 'Entered twice', 'voided_by' => 'admin']);
+        $this->assertSame(0.0, $this->glBalance('5700'));
+        $this->assertSame(0.0, $this->glBalance('1001'));
+
+        $this->getJson('/api/v1/expenses?status=posted')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/expenses?status=void')->assertOk()
+            ->assertJsonPath('data.0.can_edit', false)
+            ->assertJsonPath('data.0.can_delete', false);
+        $this->postJson("/api/v1/expenses/{$id}/delete", ['reason' => 'Again'])->assertUnprocessable();
+        $this->putJson("/api/v1/expenses/{$id}", [
+            'expense_date' => '2026-06-14',
+            'expense_account_code' => '5700',
+            'amount' => 10,
+            'payment_method' => 'cash',
+            'reason' => 'Try again',
+        ])->assertUnprocessable();
+    }
 }

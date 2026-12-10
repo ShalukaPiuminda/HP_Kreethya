@@ -454,6 +454,12 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:accounts');
     Route::post('/v1/expenses', [App\Http\Controllers\Api\V1\FinancialController::class, 'storeExpense'])
         ->middleware('role.permission:accounts,can_create');
+    Route::put('/v1/expenses/{id}', [App\Http\Controllers\Api\V1\FinancialController::class, 'updateExpense'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/expenses/{id}/delete', [App\Http\Controllers\Api\V1\FinancialController::class, 'deleteExpense'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_delete');
     // Banking: bank entries, bank book, account summary, reconciliation
     Route::get('/v1/bank-entries', [App\Http\Controllers\Api\V1\BankingController::class, 'entries'])
         ->middleware('role.permission:accounts');

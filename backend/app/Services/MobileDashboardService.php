@@ -24,6 +24,9 @@ class MobileDashboardService
         };
         $query = DB::table($table)->where("$table.BC", $branch)->whereBetween($date, [$from, $to])
             ->selectRaw("$table.id as id, $date as day, $ref as reference, $label as label, $amount as amount");
+        if ($metric === 'expenses') {
+            $query->where("$table.status", 'posted');
+        }
         if ($metric === 'sales') {
             $query->selectRaw("CASE WHEN ($settled) > Net_Amount THEN Net_Amount ELSE ($settled) END as settled");
         }
