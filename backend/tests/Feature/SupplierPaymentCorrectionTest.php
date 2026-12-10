@@ -149,6 +149,9 @@ class SupplierPaymentCorrectionTest extends TestCase
 
         $this->assertDatabaseHas('t_purchases_sums', ['Invoice_no' => $grn, 'paid_amount' => 0, 'payment_status' => 'unpaid']);
         $this->assertDatabaseHas('t_sup_cheques', ['cheques_no' => 'CHQ-1', 'status' => 'cancelled']);
+        // The cheque's bank withdrawal is reversed and kept as void.
+        $this->assertDatabaseHas('t_bank_entries', ['source_type' => 'supplier_cheque', 'entry_type' => 'withdrawal', 'status' => 'void']);
+        $this->assertEqualsWithDelta(0, (float) DB::table('t_account_trans')->where('AccCode', '1002')->sum(DB::raw('dr_amount - cr_amount')), 0.001);
         $this->assertEqualsWithDelta(0, $this->supplierLedgerNet(), 0.001);
         $this->assertBooksBalance();
 

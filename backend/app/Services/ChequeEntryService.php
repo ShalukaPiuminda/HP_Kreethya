@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\BankBranch;
 use App\Models\BankDetail;
 use App\Models\ChequeStatusHistory;
+use App\Models\TBankEntry;
 use App\Models\TCusCheque;
 use App\Models\TSupCheque;
 use App\Models\User;
@@ -12,8 +13,10 @@ use Illuminate\Validation\ValidationException;
 
 class ChequeEntryService
 {
-    public function __construct(private readonly AccountingService $accountingService)
-    {
+    public function __construct(
+        private readonly AccountingService $accountingService,
+        private readonly BankEntryService $bankEntryService,
+    ) {
     }
 
     public function options(string $branchCode)
@@ -115,8 +118,49 @@ class ChequeEntryService
             $amount,
             $user
         );
+        $this->recordSupplierWithdrawal($cheque, $user);
 
         return $cheque;
+    }
+
+    /**
+     * A cheque we write is money out of our bank account on the cheque date
+     * (cash-book practice). A post-dated cheque stays in Cheques Payable until then.
+     * Clearing later only marks it as paid by the bank; a return reverses this.
+     */
+    public function recordSupplierWithdrawal(TSupCheque $cheque, User $user): void
+    {
+        $number = "SUP-CHQ-{$cheque->id}-WDL";
+        $date = $cheque->release_date?->format('Y-m-d') ?? now()->format('Y-m-d');
+
+        $this->accountingService->postBalanced(
+            'SUPPLIER_CHEQUE_WDL',
+            $number,
+            $date,
+            AccountingService::CHEQUES_PAYABLE,
+            AccountingService::BANK,
+            (float) $cheque->amount,
+            $user
+        );
+        $this->bankEntryService->recordSystemEntry(
+            $number,
+            $date,
+            (int) $cheque->source_bank_detail_id,
+            TBankEntry::TYPE_WITHDRAWAL,
+            AccountingService::CHEQUES_PAYABLE,
+            AccountingService::BANK,
+            (float) $cheque->amount,
+            "Cheque {$cheque->cheques_no} issued ({$cheque->trans_type} {$cheque->trans_no})",
+            TBankEntry::SOURCE_SUPPLIER_CHEQUE,
+            (string) $cheque->id,
+            $user
+        );
+    }
+
+    /** Undo the bank withdrawal of a cheque that is cancelled or returned before it cleared. */
+    public function reverseSupplierWithdrawal(TSupCheque $cheque, string $reason, User $user): void
+    {
+        $this->bankEntryService->reverseSystemEntry("SUP-CHQ-{$cheque->id}-WDL", $reason, $user);
     }
 
     public function validateSource(array $data, User $user): void

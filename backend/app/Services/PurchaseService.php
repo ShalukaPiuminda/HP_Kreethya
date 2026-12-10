@@ -961,6 +961,11 @@ class PurchaseService
                 'BC' => $user->BC,
                 'UID' => $user->username,
             ]);
+            $this->chequeEntryService->reverseSupplierWithdrawal(
+                $cheque,
+                "Supplier payment {$payment->Payment_no} changed: {$reason}",
+                $user
+            );
         }
 
         if ($cheques->isNotEmpty()) {

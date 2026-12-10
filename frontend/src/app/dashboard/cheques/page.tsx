@@ -141,10 +141,13 @@ export default function ChequesPage() {
     try {
       const path = `/v1/cheques/${actionState.type}/${actionState.cheque.id}/${actionState.action}`;
       await api.post(path, actionState.action === 'pass'
-        ? {
-            action_date: actionDate,
-            bank_detail_id: Number(bankDetailId),
-          }
+        ? actionState.type === 'supplier'
+          // Supplier cheques already left the bank on their cheque date; this only marks them cleared.
+          ? { action_date: actionDate }
+          : {
+              action_date: actionDate,
+              bank_detail_id: Number(bankDetailId),
+            }
         : {
             action_date: actionDate,
             reason,
@@ -155,7 +158,9 @@ export default function ChequesPage() {
       setNotice({
         type: 'success',
         message: actionState.action === 'pass'
-          ? 'Cheque cleared and bank accounting posted.'
+          ? actionState.type === 'supplier'
+            ? 'Cheque marked as cleared by the bank.'
+            : 'Cheque deposited and bank accounting posted.'
           : `${actionState.type === 'customer' ? 'Customer debt' : 'Supplier payable'} restored successfully.`,
       });
     } catch (error) {
@@ -377,7 +382,7 @@ export default function ChequesPage() {
                             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100"
                           >
                             <Check className="h-3.5 w-3.5" />
-                            Pass
+                            {tab === 'supplier' ? 'Cleared' : 'Pass'}
                           </button>
                           <button
                             type="button"
@@ -400,7 +405,7 @@ export default function ChequesPage() {
 
       {actionState && (
         <OperationModal
-          title={actionState.action === 'pass' ? 'Clear Cheque' : 'Return Cheque'}
+          title={actionState.action === 'pass' ? (actionState.type === 'supplier' ? 'Mark Cheque Cleared' : 'Clear Cheque') : 'Return Cheque'}
           description={`${actionState.cheque.cheques_no} · ${actionState.cheque.trans_no} · ${formatCurrency(numeric(actionState.cheque.amount))}`}
           onClose={() => !saving && setActionState(null)}
           width="max-w-xl"
@@ -422,10 +427,10 @@ export default function ChequesPage() {
                 {actionState.action === 'pass'
                   ? actionState.type === 'customer'
                     ? 'Moves value from Cheques In Hand into the selected bank account.'
-                    : 'Clears Cheques Payable against the selected bank account.'
+                    : 'The bank withdrawal was already recorded on the cheque date. This only marks the cheque as paid by the bank (used in bank reconciliation).'
                   : actionState.type === 'customer'
                     ? 'Restores the customer invoice balance and accounts receivable.'
-                    : 'Restores the supplier invoice balance and accounts payable.'}
+                    : 'Restores the supplier invoice balance and accounts payable, and reverses the bank withdrawal for this cheque.'}
               </div>
             </div>
 
@@ -439,7 +444,7 @@ export default function ChequesPage() {
               />
             </OperationField>
 
-            {actionState.action === 'pass' ? (
+            {actionState.action === 'pass' && actionState.type === 'supplier' ? null : actionState.action === 'pass' ? (
               <OperationField
                 label="Internal Bank Account"
                 help="This is the ERP bank account affected by the cleared cheque."
@@ -468,7 +473,7 @@ export default function ChequesPage() {
               </OperationField>
             )}
 
-            {actionState.action === 'pass' && summary?.bank_accounts.length === 0 && (
+            {actionState.action === 'pass' && actionState.type === 'customer' && summary?.bank_accounts.length === 0 && (
               <OperationNotice type="error">
                 Create an internal bank account under Banks & Branches before clearing cheques.
               </OperationNotice>
@@ -476,11 +481,11 @@ export default function ChequesPage() {
 
             <OperationActions
               saving={saving}
-              submitLabel={actionState.action === 'pass' ? 'Clear Cheque' : 'Return Cheque'}
+              submitLabel={actionState.action === 'pass' ? (actionState.type === 'supplier' ? 'Mark Cleared' : 'Clear Cheque') : 'Return Cheque'}
               onCancel={() => setActionState(null)}
               disabled={
                 !actionDate
-                || (actionState.action === 'pass' ? !bankDetailId : !reason.trim())
+                || (actionState.action === 'pass' ? actionState.type === 'customer' && !bankDetailId : !reason.trim())
               }
             />
           </form>

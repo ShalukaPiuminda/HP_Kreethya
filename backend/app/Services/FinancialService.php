@@ -164,55 +164,12 @@ class FinancialService
         });
     }
 
+    /** Kept for older callers; bank entries now live in BankEntryService. */
     public function createBankEntry(array $data, User $user): TBankEntry
     {
-        return DB::transaction(function () use ($data, $user) {
-            $bank = BankDetail::query()
-                ->whereKey($data['bank_detail_id'])
-                ->where('BC', $user->BC)
-                ->firstOrFail();
-            $offset = $this->findAccount($data['offset_account_code'], $user, true);
-            $amount = round((float) $data['amount'], 2);
-            $charges = round((float) ($data['bank_charges'] ?? 0), 2);
-            $entryNo = $this->nextNumber('BNK', $user->BC, TBankEntry::class, 'invoice_no');
-            $isDeposit = $data['entry_type'] === 'deposit';
+        $entry = app(BankEntryService::class)->create($data, $user);
 
-            if ($isDeposit && $charges > $amount) {
-                throw ValidationException::withMessages(['bank_charges' => 'Bank charges cannot exceed a deposit.']);
-            }
-
-            $entry = TBankEntry::create([
-                'invoice_no' => $entryNo,
-                'bank_detail_id' => $bank->id,
-                'entry_type' => $data['entry_type'],
-                'date' => $data['date'],
-                'cramount' => $isDeposit ? $amount : $amount + $charges,
-                'crcode' => $isDeposit ? $offset->code : AccountingService::BANK,
-                'dramount' => $isDeposit ? $amount - $charges : $amount,
-                'drcode' => $isDeposit ? AccountingService::BANK : $offset->code,
-                'description' => $data['description'] ?? null,
-                'amount' => $amount,
-                'bank_charges' => $charges,
-                'status' => 'posted',
-                'BC' => $user->BC,
-                'UID' => $user->username,
-            ]);
-
-            $lines = $isDeposit
-                ? [
-                    ['account' => AccountingService::BANK, 'debit' => $amount - $charges],
-                    ['account' => AccountingService::BANK_CHARGES, 'debit' => $charges],
-                    ['account' => $offset->code, 'credit' => $amount],
-                ]
-                : [
-                    ['account' => $offset->code, 'debit' => $amount],
-                    ['account' => AccountingService::BANK_CHARGES, 'debit' => $charges],
-                    ['account' => AccountingService::BANK, 'credit' => $amount + $charges],
-                ];
-            $this->accountingService->postJournal('BANK_ENTRY', $entryNo, $data['date'], $lines, $user);
-
-            return $entry->load(['bankAccount', 'debitAccount', 'creditAccount']);
-        });
+        return TBankEntry::query()->findOrFail($entry['id']);
     }
 
     public function summary(User $user): array

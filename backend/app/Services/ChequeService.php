@@ -31,8 +31,10 @@ use Illuminate\Validation\ValidationException;
 
 class ChequeService
 {
-    public function __construct(private readonly AccountingService $accountingService)
-    {
+    public function __construct(
+        private readonly AccountingService $accountingService,
+        private readonly BankEntryService $bankEntryService,
+    ) {
     }
 
     public function customerCheques(array $filters, string $branchCode)
@@ -177,14 +179,17 @@ class ChequeService
                 (float) $cheque->amount,
                 $user
             );
-            $this->recordBankEntry(
+            $this->bankEntryService->recordSystemEntry(
                 "CUS-CHQ-{$cheque->id}-PASS",
                 $date,
                 $bank->id,
+                TBankEntry::TYPE_DEPOSIT,
                 AccountingService::BANK,
                 AccountingService::CHEQUES_IN_HAND,
                 (float) $cheque->amount,
-                "Customer cheque {$cheque->cheques_no} cleared",
+                "Customer cheque {$cheque->cheques_no} deposited",
+                TBankEntry::SOURCE_CUSTOMER_CHEQUE,
+                (string) $cheque->id,
                 $user
             );
 
@@ -246,36 +251,51 @@ class ChequeService
         });
     }
 
+    /**
+     * Supplier cheques leave the bank on their cheque date when they are issued
+     * (SUP-CHQ-{id}-WDL), so clearing only records that the bank has paid it.
+     * Cheques issued before that change have no withdrawal yet; for those the
+     * withdrawal is posted now, on the clearing date.
+     */
     public function passSupplierCheque(
         int $chequeId,
         string $date,
-        int $bankDetailId,
+        ?int $bankDetailId,
         User $user
     ): TSupCheque {
         return DB::transaction(function () use ($chequeId, $date, $bankDetailId, $user) {
             $cheque = $this->lockSupplierCheque($chequeId, $user);
-            $bank = $this->findBankAccount($bankDetailId, $user->BC);
             $this->assertPending($cheque->status);
+            $withdrawal = $this->bankEntryService->postedSystemEntry("SUP-CHQ-{$cheque->id}-WDL", $user);
+            $bank = $this->findBankAccount(
+                (int) ($withdrawal?->bank_detail_id ?? $bankDetailId ?? $cheque->source_bank_detail_id),
+                $user->BC
+            );
 
-            $this->accountingService->postBalanced(
-                'SUPPLIER_CHEQUE_PASS',
-                "SUP-CHQ-{$cheque->id}-PASS",
-                $date,
-                AccountingService::CHEQUES_PAYABLE,
-                AccountingService::BANK,
-                (float) $cheque->amount,
-                $user
-            );
-            $this->recordBankEntry(
-                "SUP-CHQ-{$cheque->id}-PASS",
-                $date,
-                $bank->id,
-                AccountingService::CHEQUES_PAYABLE,
-                AccountingService::BANK,
-                (float) $cheque->amount,
-                "Supplier cheque {$cheque->cheques_no} cleared",
-                $user
-            );
+            if (! $withdrawal) {
+                $this->accountingService->postBalanced(
+                    'SUPPLIER_CHEQUE_PASS',
+                    "SUP-CHQ-{$cheque->id}-PASS",
+                    $date,
+                    AccountingService::CHEQUES_PAYABLE,
+                    AccountingService::BANK,
+                    (float) $cheque->amount,
+                    $user
+                );
+                $this->bankEntryService->recordSystemEntry(
+                    "SUP-CHQ-{$cheque->id}-PASS",
+                    $date,
+                    $bank->id,
+                    TBankEntry::TYPE_WITHDRAWAL,
+                    AccountingService::CHEQUES_PAYABLE,
+                    AccountingService::BANK,
+                    (float) $cheque->amount,
+                    "Supplier cheque {$cheque->cheques_no} cleared",
+                    TBankEntry::SOURCE_SUPPLIER_CHEQUE,
+                    (string) $cheque->id,
+                    $user
+                );
+            }
 
             return $this->finishSupplierTransition(
                 $cheque,
@@ -298,6 +318,11 @@ class ChequeService
             $cheque = $this->lockSupplierCheque($chequeId, $user);
             $this->assertPending($cheque->status);
             $supplierCode = $this->reverseSupplierTransaction($cheque, $user);
+            $this->bankEntryService->reverseSystemEntry(
+                "SUP-CHQ-{$cheque->id}-WDL",
+                "Cheque {$cheque->cheques_no} returned: {$reason}",
+                $user
+            );
 
             TSupPurchaseTrance::create([
                 'no' => "SUP-CHQ-{$cheque->id}-RETURN",
@@ -989,32 +1014,6 @@ class ChequeService
             'action_date' => $date,
             'bank_detail_id' => $bankDetailId,
             'reason' => $reason,
-            'BC' => $user->BC,
-            'UID' => $user->username,
-        ]);
-    }
-
-    private function recordBankEntry(
-        string $number,
-        string $date,
-        int $bankDetailId,
-        string $debitCode,
-        string $creditCode,
-        float $amount,
-        string $description,
-        User $user
-    ): void {
-        TBankEntry::create([
-            'invoice_no' => $number,
-            'bank_detail_id' => $bankDetailId,
-            'date' => $date,
-            'cramount' => $amount,
-            'crcode' => $creditCode,
-            'dramount' => $amount,
-            'drcode' => $debitCode,
-            'description' => $description,
-            'amount' => $amount,
-            'bank_charges' => 0,
             'BC' => $user->BC,
             'UID' => $user->username,
         ]);

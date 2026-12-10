@@ -7,6 +7,7 @@ import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
 interface BankRecord extends CrudRecord {
   bank_name: string;
   account_no: string;
+  opening_balance?: string | number;
   branches_count: number;
 }
 
@@ -33,7 +34,7 @@ export default function BanksPage() {
         singular="Bank Account"
         plural="Bank Accounts"
         icon={Landmark}
-        initialValues={{ bank_name: '', account_no: '' }}
+        initialValues={{ bank_name: '', account_no: '', opening_balance: '0' }}
         searchKeys={['bank_name', 'account_no']}
         onRecordsChange={handleBanksChange}
         fields={[
@@ -49,6 +50,13 @@ export default function BanksPage() {
             required: true,
             placeholder: 'e.g. 1234567890',
           },
+          {
+            name: 'opening_balance',
+            label: 'Opening balance (Rs)',
+            type: 'number',
+            step: 0.01,
+            help: 'Balance of this account before the first transaction entered in the system. Used as the starting point of the bank book.',
+          },
         ]}
         columns={[
           {
@@ -61,6 +69,11 @@ export default function BanksPage() {
             ),
           },
           { key: 'account_no', label: 'Account Number' },
+          {
+            key: 'opening_balance',
+            label: 'Opening Balance',
+            render: (record) => Number(record.opening_balance || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+          },
           {
             key: 'branches_count',
             label: 'Branches',

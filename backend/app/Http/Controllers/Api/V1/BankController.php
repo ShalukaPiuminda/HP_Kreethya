@@ -35,6 +35,9 @@ class BankController extends BranchScopedCrudController
                     ->where('BC', $this->branchCode())
                     ->ignore($model?->getKey()),
             ],
+            // Balance of the account before its first transaction recorded in this system.
+            'opening_balance' => ['sometimes', 'numeric'],
+            'opening_date' => ['sometimes', 'nullable', 'date'],
         ];
     }
 

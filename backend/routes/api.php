@@ -422,10 +422,46 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:accounts');
     Route::post('/v1/expenses', [App\Http\Controllers\Api\V1\FinancialController::class, 'storeExpense'])
         ->middleware('role.permission:accounts,can_create');
-    Route::get('/v1/bank-entries', [App\Http\Controllers\Api\V1\FinancialController::class, 'bankEntries'])
+    // Banking: bank entries, bank book, account summary, reconciliation
+    Route::get('/v1/bank-entries', [App\Http\Controllers\Api\V1\BankingController::class, 'entries'])
         ->middleware('role.permission:accounts');
-    Route::post('/v1/bank-entries', [App\Http\Controllers\Api\V1\FinancialController::class, 'storeBankEntry'])
+    Route::post('/v1/bank-entries', [App\Http\Controllers\Api\V1\BankingController::class, 'storeEntry'])
         ->middleware('role.permission:accounts,can_create');
+    Route::get('/v1/bank-entries/{id}', [App\Http\Controllers\Api\V1\BankingController::class, 'showEntry'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts');
+    Route::put('/v1/bank-entries/{id}', [App\Http\Controllers\Api\V1\BankingController::class, 'updateEntry'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/bank-entries/{id}/void', [App\Http\Controllers\Api\V1\BankingController::class, 'voidEntry'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_delete');
+    Route::get('/v1/bank-entries/{id}/history', [App\Http\Controllers\Api\V1\BankingController::class, 'entryHistory'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/banking/summary', [App\Http\Controllers\Api\V1\BankingController::class, 'summary'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/banking/book', [App\Http\Controllers\Api\V1\BankingController::class, 'book'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/bank-reconciliations', [App\Http\Controllers\Api\V1\BankingController::class, 'reconciliations'])
+        ->middleware('role.permission:accounts');
+    Route::post('/v1/bank-reconciliations', [App\Http\Controllers\Api\V1\BankingController::class, 'startReconciliation'])
+        ->middleware('role.permission:accounts,can_create');
+    Route::get('/v1/bank-reconciliations/{id}', [App\Http\Controllers\Api\V1\BankingController::class, 'showReconciliation'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts');
+    Route::put('/v1/bank-reconciliations/{id}', [App\Http\Controllers\Api\V1\BankingController::class, 'updateReconciliation'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/bank-reconciliations/{id}/items', [App\Http\Controllers\Api\V1\BankingController::class, 'reconciliationItems'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/bank-reconciliations/{id}/finalize', [App\Http\Controllers\Api\V1\BankingController::class, 'finalizeReconciliation'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::delete('/v1/bank-reconciliations/{id}', [App\Http\Controllers\Api\V1\BankingController::class, 'discardReconciliation'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
     // Monthly opening snapshot dashboard: Super Admin + roles granted 'monthly-snapshot'
     Route::get('/v1/monthly-snapshot', [App\Http\Controllers\Api\V1\MonthlySnapshotController::class, 'show'])
         ->middleware('role.permission:monthly-snapshot');

@@ -79,20 +79,6 @@ export interface Expense {
   bank_account?: FinanceBank | null;
 }
 
-export interface BankEntry {
-  id: number;
-  invoice_no: string;
-  date: string;
-  entry_type: string;
-  description?: string | null;
-  amount: string | number;
-  bank_charges: string | number;
-  status: string;
-  bank_account?: FinanceBank;
-  debit_account?: LedgerAccount;
-  credit_account?: LedgerAccount;
-}
-
 export const financeToday = () => dateInputValue();
 
 export function financeMoney(value: string | number | null | undefined) {

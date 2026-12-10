@@ -292,11 +292,11 @@ export function OperationActions({
 export function StatusPill({ status }: { status: string }) {
   const normalized = status.toLowerCase();
   const classes =
-    normalized === 'paid' || normalized === 'approved' || normalized === 'passed' || normalized === 'repaired' || normalized === 'completed' || normalized === 'customer_paid' || normalized === 'active' || normalized === 'posted' || normalized === 'replaced'
+    normalized === 'paid' || normalized === 'approved' || normalized === 'passed' || normalized === 'repaired' || normalized === 'completed' || normalized === 'customer_paid' || normalized === 'active' || normalized === 'posted' || normalized === 'replaced' || normalized === 'finalized'
       ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
       : normalized === 'partial' || normalized === 'partially_received' || normalized === 'pending' || normalized === 'under_repair'
         ? 'bg-amber-50 text-amber-700 ring-amber-200'
-      : normalized === 'cancelled' || normalized === 'returned' || normalized === 'inactive' || normalized === 'rejected' || normalized === 'seized'
+      : normalized === 'cancelled' || normalized === 'void' || normalized === 'returned' || normalized === 'inactive' || normalized === 'rejected' || normalized === 'seized'
           ? 'bg-rose-50 text-rose-700 ring-rose-200'
           : normalized === 'draft' || normalized === 'received' || normalized === 'invoiced' || normalized === 'converted' || normalized === 'rescheduled' || normalized === 'ordered' || normalized === 'collected'
             ? 'bg-indigo-50 text-indigo-700 ring-indigo-200'

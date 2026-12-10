@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\MChartofAccount;
-use App\Models\TBankEntry;
 use App\Models\TExpense;
 use App\Models\TPaymentVoucher;
 use App\Services\FinancialService;
@@ -142,28 +141,5 @@ class FinancialController extends BaseController
         return $this->successResponse($this->financialService->createExpense($validated, $request->user()), 'Expense posted.', 201);
     }
 
-    public function bankEntries(Request $request)
-    {
-        $rows = TBankEntry::query()
-            ->where('BC', $request->user()->BC)
-            ->with(['bankAccount', 'debitAccount', 'creditAccount'])
-            ->orderByDesc('date')
-            ->orderByDesc('id')
-            ->paginate(100);
-        return $this->paginatedResponse($rows);
-    }
-
-    public function storeBankEntry(Request $request)
-    {
-        $validated = $request->validate([
-            'date' => ['required', 'date'],
-            'bank_detail_id' => ['required', 'integer'],
-            'entry_type' => ['required', Rule::in(['deposit', 'withdrawal'])],
-            'offset_account_code' => ['required', 'string'],
-            'amount' => ['required', 'numeric', 'min:0.01'],
-            'bank_charges' => ['nullable', 'numeric', 'min:0'],
-            'description' => ['nullable', 'string', 'max:1000'],
-        ]);
-        return $this->successResponse($this->financialService->createBankEntry($validated, $request->user()), 'Bank entry posted.', 201);
-    }
+    // Bank entries are handled by BankingController.
 }
