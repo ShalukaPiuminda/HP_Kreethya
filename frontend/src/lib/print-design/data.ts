@@ -6,6 +6,7 @@ import { displayDate, numeric, type PurchaseReceipt, type PurchaseReturn, type S
 import type { RenderedLetter } from '@/lib/reminder-letters';
 import type { SalesInvoice } from '@/lib/sales';
 import { formatDate, lineWarranties, warrantySummary } from '@/lib/warranty';
+import { amountInWords } from '@/lib/number-to-words';
 import type { DocData } from './types';
 
 const text = (value: unknown): string => (value === null || value === undefined ? '' : String(value));
@@ -341,6 +342,49 @@ export function reminderLetterData(letter: RenderedLetter): DocData {
       agreement_no: letter.agreement_no,
       invoice_no: letter.invoice_no,
       stage: letter.stage_label,
+    },
+    tables: {},
+  };
+}
+
+export interface ChequePrintValues {
+  payee: string;
+  amount: number | string;
+  /** yyyy-mm-dd */
+  date: string;
+  chequeNo?: string | null;
+  bank?: string | null;
+  accountNo?: string | null;
+  reference?: string | null;
+  memo?: string | null;
+  /** Print "A/C PAYEE ONLY" crossing. */
+  accountPayee?: boolean;
+  notNegotiable?: boolean;
+}
+
+/** Values a cheque leaf can print: payee, amount in figures and words, and the date one digit per box. */
+export function chequeData(cheque: ChequePrintValues): DocData {
+  const [year = '', month = '', day = ''] = (cheque.date || '').slice(0, 10).split('-');
+  const digits = `${day.padStart(2, '0')}${month.padStart(2, '0')}${year.padStart(4, '0')}`.split('');
+  const hasDate = Boolean(year && month && day);
+  const figures = plain(cheque.amount);
+
+  return {
+    fields: {
+      payee: text(cheque.payee),
+      amount: `**${figures}**`,
+      amount_plain: figures,
+      amount_words: amountInWords(cheque.amount),
+      date: hasDate ? `${day}/${month}/${year}` : '',
+      'date.spaced': hasDate ? digits.join(' ') : '',
+      ...Object.fromEntries(digits.map((digit, index) => [`date.d${index + 1}`, hasDate ? digit : ''])),
+      crossing: cheque.accountPayee ? 'A/C PAYEE ONLY' : '',
+      not_negotiable: cheque.notNegotiable ? 'NOT NEGOTIABLE' : '',
+      cheque_no: text(cheque.chequeNo),
+      bank: text(cheque.bank),
+      account_no: text(cheque.accountNo),
+      reference: text(cheque.reference),
+      memo: text(cheque.memo),
     },
     tables: {},
   };

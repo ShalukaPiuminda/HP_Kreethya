@@ -315,6 +315,9 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:accounts,can_update');
     Route::get('/v1/cheques/supplier', [App\Http\Controllers\Api\V1\ChequeController::class, 'supplierIndex'])
         ->middleware('role.permission:accounts');
+    Route::get('/v1/cheques/supplier/{cheque}/print', [App\Http\Controllers\Api\V1\ChequeController::class, 'supplierPrint'])
+        ->whereNumber('cheque')
+        ->middleware('role.permission:accounts');
     Route::post('/v1/cheques/supplier/{cheque}/pass', [App\Http\Controllers\Api\V1\ChequeController::class, 'passSupplier'])
         ->middleware('role.permission:accounts,can_update');
     Route::post('/v1/cheques/supplier/{cheque}/return', [App\Http\Controllers\Api\V1\ChequeController::class, 'returnSupplier'])

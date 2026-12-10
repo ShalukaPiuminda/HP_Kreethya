@@ -40,6 +40,15 @@ class ChequeController extends BaseController
         );
     }
 
+    /** What a supplier cheque leaf needs: payee, amount, date and the bank account it is drawn on. */
+    public function supplierPrint(Request $request, int $cheque)
+    {
+        return $this->successResponse(
+            $this->chequeService->supplierChequePrint($cheque, $request->user()->BC),
+            'Cheque print details retrieved successfully.'
+        );
+    }
+
     public function passCustomer(Request $request, int $cheque)
     {
         $validated = $this->validatePass($request);

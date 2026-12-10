@@ -14,7 +14,8 @@ export type PrintDocumentKey =
   | 'after_sales_receipt'
   | 'reminder_letter'
   | 'purchase_grn'
-  | 'purchase_return';
+  | 'purchase_return'
+  | 'cheque';
 
 export interface PrintSize {
   key: PrintDocumentKey;
@@ -44,6 +45,7 @@ export const DEFAULT_PRINT_SIZES: Record<PrintDocumentKey, PrintSize> = {
   reminder_letter: { key: 'reminder_letter', label: 'Reminder letter', width_mm: 210, height_mm: 297, margin_y_mm: 15, margin_x_mm: 15 },
   purchase_grn: { key: 'purchase_grn', label: 'Purchase GRN', width_mm: 210, height_mm: 297, margin_y_mm: 10, margin_x_mm: 10 },
   purchase_return: { key: 'purchase_return', label: 'Purchase return', width_mm: 210, height_mm: 297, margin_y_mm: 10, margin_x_mm: 10 },
+  cheque: { key: 'cheque', label: 'Cheque', width_mm: 178, height_mm: 89, margin_y_mm: 0, margin_x_mm: 0 },
 };
 
 /** Common paper sizes offered in the developer settings (width x height in mm). */
@@ -57,6 +59,8 @@ export const PAPER_PRESETS: { id: string; label: string; width_mm: number; heigh
   { id: 'invoice_140x245', label: 'Invoice form portrait (140 × 245)', width_mm: 140, height_mm: 245 },
   { id: 'continuous_245x140', label: 'Continuous form 24.5 × 14 cm (245 × 140)', width_mm: 245, height_mm: 140 },
   { id: 'continuous_241x140', label: 'Continuous form 9.5 × 5.5 in (241 × 140)', width_mm: 241.3, height_mm: 139.7 },
+  { id: 'cheque_178x89', label: 'Cheque leaf (178 × 89)', width_mm: 178, height_mm: 89 },
+  { id: 'cheque_203x89', label: 'Cheque leaf 8 × 3.5 in (203 × 89)', width_mm: 203.2, height_mm: 88.9 },
   { id: 'roll_80', label: 'Receipt roll 80 mm (continuous)', width_mm: 80, height_mm: 0 },
   { id: 'roll_140', label: 'Receipt roll 140 mm (continuous)', width_mm: 140, height_mm: 0 },
 ];

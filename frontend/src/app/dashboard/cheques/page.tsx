@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BadgeCheck,
+  Printer,
   Check,
   CircleArrowDown,
   CircleArrowUp,
@@ -30,6 +32,7 @@ import type {
   ChequeSummary,
   ChequeType,
 } from '@/lib/cheques';
+import { chequePrintHref } from '@/lib/cheques';
 import { useAuth } from '@/lib/auth-context';
 import { formatCurrency } from '@/lib/inventory';
 import { dateInputValue, displayDate, numeric } from '@/lib/purchases';
@@ -357,6 +360,15 @@ export default function ChequesPage() {
                       >
                         <History className="h-4 w-4" />
                       </button>
+                      {tab === 'supplier' && cheque.status !== 'returned' && (
+                        <Link
+                          href={chequePrintHref(cheque.id)}
+                          className="rounded-lg border border-slate-200 p-2 text-slate-500 transition hover:bg-slate-50 hover:text-indigo-700"
+                          title="Print cheque"
+                        >
+                          <Printer className="h-4 w-4" />
+                        </Link>
+                      )}
                       {canUpdate && cheque.status === 'pending' && (
                         <>
                           <button

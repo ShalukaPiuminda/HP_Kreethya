@@ -11,7 +11,14 @@ export type DesignDocumentKey =
   | 'after_sales_handover'
   | 'reminder_letter'
   | 'purchase_grn'
-  | 'purchase_return';
+  | 'purchase_return'
+  | 'cheque'
+  | ChequeBankKey;
+
+/** Cheque layout for one of our own bank accounts (bank_details.id); falls back to 'cheque'. */
+export type ChequeBankKey = `cheque_bank_${number}`;
+
+export const isChequeKey = (key: string): key is 'cheque' | ChequeBankKey => key === 'cheque' || /^cheque_bank_\d+$/.test(key);
 
 export type ElementType = 'text' | 'logo' | 'line' | 'box' | 'table';
 export type Align = 'left' | 'center' | 'right';

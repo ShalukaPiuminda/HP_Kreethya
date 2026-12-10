@@ -221,6 +221,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Target Setup', href: '/dashboard/targets', icon: Target, superAdminOnly: true },
       { label: 'Monthly Snapshot', href: '/dashboard/monthly-snapshot', icon: CalendarClock, module: 'monthly-snapshot' },
       { label: 'Reports', href: '/dashboard/reports', icon: ChartNoAxesCombined, module: 'reports' },
+      { label: 'Print Cheques', href: '/dashboard/print-cheques', icon: Banknote, module: 'accounts' },
       { label: 'Print Designer', href: '/dashboard/developer/print-designer', icon: Printer, module: 'print-designer', feature: 'print_designer', action: 'can_update' },
       { label: 'Number Formats', href: '/dashboard/number-formats', icon: Hash, module: 'number-format', feature: 'number_formats' },
       { label: 'Report Builder', href: '/dashboard/report-builder', icon: FileCode2, developerOnly: true },

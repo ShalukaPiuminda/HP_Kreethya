@@ -23,9 +23,17 @@ class PrintDesignController extends BaseController
         $this->assertDocument($document);
 
         $design = PrintDesign::query()->where('document_key', $document)->where('active', true)->first();
+        $resolved = $design ? $document : null;
+
+        // A bank without its own cheque layout prints with the default cheque layout.
+        if (! $design && preg_match(PrintDesign::CHEQUE_BANK_PATTERN, $document) === 1) {
+            $design = PrintDesign::query()->where('document_key', 'cheque')->where('active', true)->first();
+            $resolved = $design ? 'cheque' : null;
+        }
 
         return $this->successResponse([
             'template' => $design?->template,
+            'resolved_key' => $resolved,
             'company' => Company::query()->orderBy('id')->first(),
             'branch' => BranchDel::query()->where('bccode', $request->user()->BC)->first(),
         ]);
@@ -85,7 +93,7 @@ class PrintDesignController extends BaseController
 
     private function assertDocument(string $document): void
     {
-        abort_unless(in_array($document, PrintDesign::DOCUMENTS, true), 404);
+        abort_unless(PrintDesign::isValidKey($document), 404);
     }
 
     /** Only the keys listed here are stored; anything else is dropped. */

@@ -51,7 +51,7 @@ class ChequeService
 
     public function supplierCheques(array $filters, string $branchCode)
     {
-        return $this->applyFilters(
+        $page = $this->applyFilters(
             TSupCheque::query()
                 ->where('BC', $branchCode)
                 ->with(['sourceBank', 'sourceBranch', 'bankAccount', 'history.bankAccount']),
@@ -61,6 +61,80 @@ class ChequeService
             ->orderBy('release_date')
             ->orderByDesc('id')
             ->paginate($filters['per_page'] ?? 25);
+
+        $payees = $this->supplierPayees($page->getCollection(), $branchCode);
+        $page->getCollection()->each(
+            fn (TSupCheque $cheque) => $cheque->setAttribute('payee', $payees[$cheque->id] ?? null)
+        );
+
+        return $page;
+    }
+
+    /** Everything a supplier cheque leaf needs. Cancelled or returned cheques cannot be printed. */
+    public function supplierChequePrint(int $chequeId, string $branchCode): array
+    {
+        $cheque = TSupCheque::query()
+            ->where('BC', $branchCode)
+            ->with(['sourceBank'])
+            ->findOrFail($chequeId);
+
+        if (in_array($cheque->status, ['cancelled', 'returned'], true)) {
+            throw ValidationException::withMessages([
+                'cheque' => "Cheque {$cheque->cheques_no} is {$cheque->status} and cannot be printed.",
+            ]);
+        }
+
+        return [
+            'id' => $cheque->id,
+            'trans_type' => $cheque->trans_type,
+            'trans_no' => $cheque->trans_no,
+            'cheques_no' => $cheque->cheques_no,
+            'release_date' => $cheque->release_date?->format('Y-m-d'),
+            'amount' => (float) $cheque->amount,
+            'status' => $cheque->status,
+            'bank' => $cheque->sourceBank?->bank_name ?? $cheque->bank,
+            'acc_no' => $cheque->sourceBank?->account_no ?? $cheque->acc_no,
+            'source_bank_detail_id' => $cheque->source_bank_detail_id,
+            'payee' => $this->supplierPayees(collect([$cheque]), $branchCode)[$cheque->id] ?? '',
+        ];
+    }
+
+    /**
+     * Supplier name each cheque is written to, from the payment or purchase that issued it.
+     *
+     * @param  \Illuminate\Support\Collection<int, TSupCheque>  $cheques
+     * @return array<int, string>  cheque id => payee
+     */
+    private function supplierPayees($cheques, string $branchCode): array
+    {
+        $paymentNos = $cheques->where('trans_type', 'SUPPLIER_PAYMENT')->pluck('trans_no')->unique()->values();
+        $purchaseNos = $cheques->where('trans_type', 'PURCHASE')->pluck('trans_no')->unique()->values();
+
+        $payments = $paymentNos->isEmpty() ? collect() : TSupplierPayment::query()
+            ->where('BC', $branchCode)
+            ->whereIn('Payment_no', $paymentNos)
+            ->pluck('Supplier_Name', 'Payment_no');
+
+        $purchases = $purchaseNos->isEmpty() ? collect() : TPurchasesSum::query()
+            ->where('BC', $branchCode)
+            ->whereIn('Invoice_no', $purchaseNos)
+            ->with('supplier:Code,name')
+            ->get(['Invoice_no', 'supplier_code'])
+            ->mapWithKeys(fn (TPurchasesSum $purchase) => [$purchase->Invoice_no => $purchase->supplier?->name]);
+
+        $payees = [];
+        foreach ($cheques as $cheque) {
+            $name = match ($cheque->trans_type) {
+                'SUPPLIER_PAYMENT' => $payments[$cheque->trans_no] ?? null,
+                'PURCHASE' => $purchases[$cheque->trans_no] ?? null,
+                default => null,
+            };
+            if ($name !== null && $name !== '') {
+                $payees[$cheque->id] = $name;
+            }
+        }
+
+        return $payees;
     }
 
     public function summary(string $branchCode): array

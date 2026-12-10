@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Eye, ImagePlus, LayoutTemplate, LoaderCircle, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PenTool, Printer, Redo2, RotateCcw, Ruler, Save, ShieldAlert, Square, Minus, Table2, Type, Undo2, Image as ImageIcon, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, Banknote, Copy, Eye, ImagePlus, LayoutTemplate, LoaderCircle, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PenTool, Printer, Redo2, RotateCcw, Ruler, Save, ShieldAlert, Square, Minus, Table2, Type, Undo2, Image as ImageIcon, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useConfirm } from '@/components/confirm-dialog';
 import { OperationNotice } from '@/components/operation-ui';
 import { PrintSettingsCard } from '@/components/print-settings-card';
@@ -12,10 +12,11 @@ import { DesignerCanvas } from '@/components/print-design/designer-canvas';
 import { PropertiesPanel } from '@/components/print-design/properties-panel';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { DOCUMENTS, DOCUMENT_MAP, sampleData } from '@/lib/print-design/catalog';
+import { DESIGNER_DOCUMENTS, DOCUMENT_MAP, documentInfo, sampleData } from '@/lib/print-design/catalog';
+import type { PaymentBankAccount, PaymentOptions } from '@/lib/payment-options';
 import { defaultTemplate } from '@/lib/print-design/defaults';
 import { createElement, moveElement, newId, offPageCount, removeElement, reorderElement, scaleToPaper } from '@/lib/print-design/edit';
-import type { DesignDocumentKey, ElementType, PrintTemplate } from '@/lib/print-design/types';
+import { isChequeKey, type DesignDocumentKey, type ElementType, type PrintTemplate } from '@/lib/print-design/types';
 import { DEFAULT_PRINT_SIZES, fetchPrintSettings } from '@/lib/print-settings';
 
 interface StoredDesign {
@@ -47,23 +48,28 @@ const HISTORY_LIMIT = 60;
 
 /** The starting design for a document, on the Print Settings paper unless another size is given. */
 async function standardDesign(key: DesignDocumentKey, paper?: PrintTemplate['paper']): Promise<PrintTemplate> {
-  const paperKey = DOCUMENT_MAP[key].paperKey;
+  const paperKey = documentInfo(key).paperKey;
   const rows = await fetchPrintSettings(true);
   const settings = rows.find((row) => row.key === paperKey) ?? DEFAULT_PRINT_SIZES[paperKey];
   return defaultTemplate(key, { ...settings, ...paper });
 }
 
-/** Print Settings links here with ?document=... */
-function requestedDocument(): DesignDocumentKey {
-  if (typeof window === 'undefined') return 'sales_invoice';
+type Tab = 'designer' | 'cheques' | 'settings';
+
+/** Print Settings and the cheque print page link here with ?document=... */
+function requestedDocument(): DesignDocumentKey | null {
+  if (typeof window === 'undefined') return null;
   const key = new URLSearchParams(window.location.search).get('document');
-  return key && key in DOCUMENT_MAP ? (key as DesignDocumentKey) : 'sales_invoice';
+  return key && (key in DOCUMENT_MAP || isChequeKey(key)) ? (key as DesignDocumentKey) : null;
 }
 
-/** Print Designer or Print Settings tab */
-function requestedTab(): 'designer' | 'settings' {
+/** Designer, Cheques or Print Settings tab (?tab=..., or the tab of the requested document). */
+function requestedTab(isDeveloper: boolean): Tab {
   if (typeof window === 'undefined') return 'designer';
-  return new URLSearchParams(window.location.search).get('tab') === 'settings' ? 'settings' : 'designer';
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  if (tab === 'settings' && isDeveloper) return 'settings';
+  const requested = requestedDocument();
+  return tab === 'cheques' || (requested && isChequeKey(requested)) ? 'cheques' : 'designer';
 }
 
 export default function PrintDesignerPage() {
@@ -85,8 +91,20 @@ function PrintDesigner() {
   const { isDeveloper, hasPermission } = useAuth();
   const designApi = isDeveloper ? '/v1/developer/print-designs' : '/v1/print-designer';
   const confirm = useConfirm();
-  const [activeTab, setActiveTab] = useState<'designer' | 'settings'>(() => isDeveloper ? requestedTab() : 'designer');
-  const [docKey, setDocKey] = useState<DesignDocumentKey>(requestedDocument);
+  const [activeTab, setActiveTab] = useState<Tab>(() => requestedTab(isDeveloper));
+  // The Designer tab and the Cheques tab each remember the document they edit.
+  const [regularKey, setRegularKey] = useState<DesignDocumentKey>(() => {
+    const key = requestedDocument();
+    return key && !isChequeKey(key) ? key : 'sales_invoice';
+  });
+  const [chequeKey, setChequeKey] = useState<DesignDocumentKey>(() => {
+    const key = requestedDocument();
+    return key && isChequeKey(key) ? key : 'cheque';
+  });
+  const [bankAccounts, setBankAccounts] = useState<PaymentBankAccount[]>([]);
+  const docKey = activeTab === 'cheques' ? chequeKey : regularKey;
+  /** The canvas editor is shown on the Designer and Cheques tabs. */
+  const studio = activeTab !== 'settings';
   // The latest paper-size change; only offered while no other edit has happened since.
   const [paperChange, setPaperChange] = useState<{ from: PrintTemplate['paper']; result: PrintTemplate } | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -115,6 +133,18 @@ function PrintDesigner() {
       if (document.exitFullscreen) void document.exitFullscreen().catch(() => {});
       setIsFullscreen(false);
     }
+  }, []);
+
+  // Our bank accounts: each can have its own cheque layout.
+  useEffect(() => {
+    let live = true;
+    api
+      .get<PaymentOptions>('/v1/payment-options')
+      .then((res) => live && setBankAccounts(res.data?.bank_accounts ?? []))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -155,14 +185,14 @@ function PrintDesigner() {
 
   const ready = session?.key === docKey ? session : null;
   const template = ready?.history.present ?? null;
-  const info = DOCUMENT_MAP[docKey];
+  const info = documentInfo(docKey);
   const dirty = !!ready && JSON.stringify(ready.history.present) !== ready.saved;
   const selected = template?.elements.find((element) => element.id === selectedId) ?? null;
   const company = ready?.company;
   const branch = ready?.branch;
   const data = useMemo(
     // Documents that track reprints show a sample "REPRINT" mark so it can be placed.
-    () => withCommonFields(sampleData(docKey, sampleRows), company, branch, DOCUMENT_MAP[docKey].fields.some((f) => f.key === 'reprint') ? 1 : 0),
+    () => withCommonFields(sampleData(docKey, sampleRows), company, branch, documentInfo(docKey).fields.some((f) => f.key === 'reprint') ? 1 : 0),
     [docKey, sampleRows, company, branch]
   );
 
@@ -311,8 +341,40 @@ function PrintDesigner() {
     setNotice(null);
     setBackground(null);
     setSession(null);
-    setDocKey(key);
+    if (isChequeKey(key)) {
+      setChequeKey(key);
+      setActiveTab('cheques');
+    } else {
+      setRegularKey(key);
+    }
   };
+
+  const switchTab = async (tab: Tab) => {
+    if (tab === activeTab) return;
+    const nextKey = tab === 'cheques' ? chequeKey : regularKey;
+    if (nextKey !== docKey) {
+      if (!(await discardOk())) return;
+      setSelectedId(null);
+      setBackground(null);
+      setSession(null);
+    }
+    setNotice(null);
+    setActiveTab(tab);
+  };
+
+  /** A bank without its own layout starts from the default cheque layout. */
+  const copyDefaultCheque = async () => {
+    if (!template) return;
+    try {
+      const res = await api.get<StoredDesign>(`${designApi}/cheque`);
+      apply(res.data?.template ?? (await standardDesign('cheque')));
+      setSelectedId(null);
+      setNotice({ type: 'success', text: 'Default cheque layout copied. Adjust it for this bank and save.' });
+    } catch (error) {
+      setNotice({ type: 'error', text: getApiErrorMessage(error) });
+    }
+  };
+  const chequeBankKey = activeTab === 'cheques' && docKey !== 'cheque';
 
   const save = async (active: boolean) => {
     if (!template) return;
@@ -402,30 +464,73 @@ function PrintDesigner() {
           </Link>
           <span className="text-sm font-bold text-slate-800 shrink-0 hidden sm:inline">Print Designer</span>
           <div className="h-4 w-px bg-slate-200 hidden sm:block" />
-          <select
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-2xs focus:border-indigo-500 focus:outline-none"
-            value={docKey}
-            aria-label="Document"
-            onChange={(event) => void changeDocument(event.target.value as DesignDocumentKey)}
-          >
-            {DOCUMENTS.map((document) => (
-              <option key={document.key} value={document.key}>
-                {activeKeys.includes(document.key) ? '● ' : ''}{document.label}
-              </option>
-            ))}
-          </select>
-          <span
-            className={`hidden sm:inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
-              ready?.active
-                ? 'bg-emerald-100 text-emerald-700'
-                : ready?.stored
-                ? 'bg-amber-100 text-amber-700'
-                : 'bg-slate-100 text-slate-600'
-            }`}
-          >
-            {ready?.active ? '● Live' : ready?.stored ? '● Draft' : 'Standard'}
-          </span>
-          {dirty && (
+          {activeTab === 'cheques' && (
+            <select
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-2xs focus:border-indigo-500 focus:outline-none"
+              value={docKey}
+              aria-label="Bank account layout"
+              onChange={(event) => void changeDocument(event.target.value as DesignDocumentKey)}
+            >
+              <option value="cheque">{activeKeys.includes('cheque') ? '● ' : ''}Default cheque layout</option>
+              {bankAccounts.map((bank) => {
+                const key = `cheque_bank_${bank.id}`;
+                return (
+                  <option key={key} value={key}>
+                    {activeKeys.includes(key) ? '● ' : ''}{bank.bank_name} · {bank.account_no}
+                  </option>
+                );
+              })}
+            </select>
+          )}
+          {activeTab !== 'cheques' && (
+            <select
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-2xs focus:border-indigo-500 focus:outline-none"
+              value={docKey}
+              aria-label="Document"
+              onChange={(event) => void changeDocument(event.target.value as DesignDocumentKey)}
+            >
+              {DESIGNER_DOCUMENTS.map((document) => (
+                <option key={document.key} value={document.key}>
+                  {activeKeys.includes(document.key) ? '● ' : ''}{document.label}
+                </option>
+              ))}
+            </select>
+          )}
+          {studio && (
+            <span
+              className={`hidden sm:inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                ready?.active
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : ready?.stored
+                  ? 'bg-amber-100 text-amber-700'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {ready?.active ? '● Live' : ready?.stored ? '● Draft' : chequeBankKey ? 'Uses default' : 'Standard'}
+            </span>
+          )}
+          {studio && chequeBankKey && ready && !ready.stored && (
+            <button
+              type="button"
+              onClick={() => void copyDefaultCheque()}
+              className="hidden md:inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+              title="Start this bank's layout from the default cheque layout"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy default
+            </button>
+          )}
+          {activeTab === 'cheques' && (
+            <Link
+              href="/dashboard/print-cheques"
+              className="hidden md:inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+              title="Go to Administration > Print Cheques"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print cheques
+            </Link>
+          )}
+          {studio && dirty && (
             <span className="hidden sm:inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">
               Unsaved
             </span>
@@ -437,7 +542,7 @@ function PrintDesigner() {
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
             <button
               type="button"
-              onClick={() => setActiveTab('designer')}
+              onClick={() => void switchTab('designer')}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                 activeTab === 'designer'
                   ? 'bg-white text-indigo-700 shadow-2xs font-bold'
@@ -447,9 +552,21 @@ function PrintDesigner() {
               <LayoutTemplate className="h-3.5 w-3.5" />
               <span>Designer</span>
             </button>
+            <button
+              type="button"
+              onClick={() => void switchTab('cheques')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                activeTab === 'cheques'
+                  ? 'bg-white text-indigo-700 shadow-2xs font-bold'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Banknote className="h-3.5 w-3.5" />
+              <span>Cheques</span>
+            </button>
             {isDeveloper && <button
               type="button"
-              onClick={() => setActiveTab('settings')}
+              onClick={() => void switchTab('settings')}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                 activeTab === 'settings'
                   ? 'bg-white text-indigo-700 shadow-2xs font-bold'
@@ -463,7 +580,7 @@ function PrintDesigner() {
         </div>
 
         {/* Center Section: View Mode, History, Zoom, Snap, Rulers */}
-        {activeTab === 'designer' && (
+        {studio && (
           <div className="flex items-center gap-1.5 shrink-0">
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
               {(['design', 'preview'] as const).map((value) => (
@@ -575,7 +692,7 @@ function PrintDesigner() {
 
         {/* Right Section: Panel Toggles, Fullscreen, Actions */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {activeTab === 'designer' && mode === 'design' && (
+          {studio && mode === 'design' && (
             <div className="flex items-center gap-1 border-r border-slate-200 pr-1.5">
               <button
                 type="button"
@@ -616,7 +733,7 @@ function PrintDesigner() {
             </div>
           )}
 
-          {activeTab === 'designer' && (
+          {studio && (
             <>
               <button
                 type="button"
@@ -681,6 +798,11 @@ function PrintDesigner() {
         <div className="flex-1 overflow-auto bg-slate-50/60 p-6 print:hidden">
           <PrintSettingsCard
             onOpenDesigner={(key) => {
+              if (key && isChequeKey(key)) {
+                // The cheque layout is edited from the Cheques tab.
+                void switchTab('cheques');
+                return;
+              }
               if (key && key in DOCUMENT_MAP) {
                 void changeDocument(key as DesignDocumentKey);
               }

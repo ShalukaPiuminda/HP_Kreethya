@@ -3,8 +3,8 @@
  * paper size from Print Settings. The developer then moves things around.
  */
 import type { PrintSize } from '@/lib/print-settings';
-import { DOCUMENT_MAP } from './catalog';
-import type { DesignDocumentKey, DesignElement, PrintTemplate, TableColumn } from './types';
+import { documentInfo } from './catalog';
+import { isChequeKey, type DesignDocumentKey, type DesignElement, type PrintTemplate, type TableColumn } from './types';
 
 type Extra = Partial<DesignElement>;
 
@@ -29,7 +29,7 @@ export function defaultTemplate(key: DesignDocumentKey, paper: PrintSize & Parti
   const t = (x: number, y: number, w: number, h: number, text: string, extra: Extra = {}) => add('text', x, y, w, h, { text, ...extra });
   const line = (y: number, extra: Extra = {}) => add('line', mx, y, width, 0.5, { thickness: 1, ...extra });
   const table = (source: string, keys: string[], y: number, h: number, extra: Extra = {}, repeatAcross = 1) => {
-    const info = DOCUMENT_MAP[key].tables.find((item) => item.source === source)!;
+    const info = documentInfo(key).tables.find((item) => item.source === source)!;
     const columns: TableColumn[] = keys.map((k) => ({ ...info.columns.find((c) => c.key === k)! }));
     return add('table', mx, y, width, h, {
       table: { source, columns, showHeader: true, rowLines: true, columnLines: false, repeatAcross },
@@ -61,7 +61,21 @@ export function defaultTemplate(key: DesignDocumentKey, paper: PrintSize & Parti
 
   let font = compact ? 8.5 : 9;
 
-  if (key === 'sales_invoice' || key === 'sales_delivery_order') {
+  if (isChequeKey(key)) {
+    // Typical leaf: crossing top-left, date boxes top-right, payee, words on two lines, amount box.
+    // Positions are relative to the leaf, not the margins, so they line up with the printed boxes.
+    font = 11;
+    const digitW = 5;
+    const dateX = W - 8 - digitW * 8;
+    t(6, 4, 40, 5, '{{crossing}}', { bold: true, fontSize: 9, border: 'bottom' });
+    t(6, 10, 40, 5, '{{not_negotiable}}', { bold: true, fontSize: 8 });
+    for (let i = 0; i < 8; i += 1) {
+      t(dateX + i * digitW, 8, digitW, 6, `{{date.d${i + 1}}}`, { align: 'center', bold: true, fontSize: 12 });
+    }
+    t(18, 24, W - 40, 7, '{{payee}}', { bold: true, fontSize: 12 });
+    t(24, 33, W - 80, 14, '{{amount_words}}', { fontSize: 11 });
+    t(W - 52, 40, 46, 8, '{{amount}}', { bold: true, align: 'right', fontSize: 13 });
+  } else if (key === 'sales_invoice' || key === 'sales_delivery_order') {
     const invoice = key === 'sales_invoice';
     let y = header(invoice ? 'Invoice' : 'Delivery Order', 'No: {{invoice_no}}\nDate: {{invoice_date}}');
     if (invoice) t(right - 50, y, 50, 5, '{{reprint}}', { align: 'right', bold: true });

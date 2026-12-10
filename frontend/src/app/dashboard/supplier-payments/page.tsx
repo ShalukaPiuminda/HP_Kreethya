@@ -9,6 +9,7 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
+  Printer,
   RefreshCcw,
   Search,
   Trash2,
@@ -25,6 +26,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { chequePrintHref } from '@/lib/cheques';
 import { useAuth } from '@/lib/auth-context';
 import { formatCurrency } from '@/lib/inventory';
 import {
@@ -679,6 +681,17 @@ export default function SupplierPaymentsPage() {
                           {activeCheques.length} cheque{activeCheques.length > 1 ? 's' : ''}
                         </div>
                       )}
+                      {!isCancelled && activeCheques.filter((cheque) => cheque.status !== 'returned').map((cheque) => (
+                        <Link
+                          key={cheque.id}
+                          href={chequePrintHref(cheque.id)}
+                          className="mt-1 ml-auto flex w-fit items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
+                          title={`Print cheque ${cheque.cheques_no}`}
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          {cheque.cheques_no}
+                        </Link>
+                      ))}
                     </td>
                     <td className={`px-5 py-4 text-right text-base font-bold ${isCancelled ? 'text-slate-400 line-through' : 'text-slate-950'}`}>
                       {formatCurrency(numeric(payment.Payment_Amount))}

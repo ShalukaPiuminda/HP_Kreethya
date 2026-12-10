@@ -13,7 +13,8 @@ export type TrackedDocumentType =
   | 'hp-downpayment'
   | 'hp-installment-receipt'
   | 'purchase-grn'
-  | 'purchase-return';
+  | 'purchase-return'
+  | 'supplier-cheque';
 
 interface PrintStatus {
   print_count: number;

@@ -1,6 +1,6 @@
 /** What each document can print: its fields, its tables, and sample values for the preview. */
 import type { PrintDocumentKey } from '@/lib/print-settings';
-import type { DesignDocumentKey, DocData, TableColumn, TableRow } from './types';
+import { isChequeKey, type DesignDocumentKey, type DocData, type TableColumn, type TableRow } from './types';
 
 export interface FieldInfo {
   key: string;
@@ -374,6 +374,35 @@ const BASE: DocumentInfo[] = [
     ],
     tables: [returnItems],
   },
+  {
+    key: 'cheque',
+    label: 'Cheque',
+    paperKey: 'cheque',
+    fields: [
+      f('payee', 'Payee (pay to)', 'Sample Distributors (Pvt) Ltd'),
+      f('amount', 'Amount in figures (with stars)', '**120,000.50**'),
+      f('amount_plain', 'Amount in figures (plain)', '120,000.50'),
+      f('amount_words', 'Amount in words', 'One Hundred Twenty Thousand Rupees and Fifty Cents Only'),
+      f('date', 'Cheque date (DD/MM/YYYY)', '15/12/2026'),
+      f('date.d1', 'Date box 1 (D)', '1'),
+      f('date.d2', 'Date box 2 (D)', '5'),
+      f('date.d3', 'Date box 3 (M)', '1'),
+      f('date.d4', 'Date box 4 (M)', '2'),
+      f('date.d5', 'Date box 5 (Y)', '2'),
+      f('date.d6', 'Date box 6 (Y)', '0'),
+      f('date.d7', 'Date box 7 (Y)', '2'),
+      f('date.d8', 'Date box 8 (Y)', '6'),
+      f('date.spaced', 'Date digits spaced (D D M M Y Y Y Y)', '1 5 1 2 2 0 2 6'),
+      f('crossing', 'Crossing (A/C payee only, empty if off)', 'A/C PAYEE ONLY'),
+      f('not_negotiable', 'Not negotiable (empty if off)', 'NOT NEGOTIABLE'),
+      f('cheque_no', 'Cheque number', '000123'),
+      f('bank', 'Bank (drawn on)', 'Sample Bank'),
+      f('account_no', 'Our account number', '1002003001'),
+      f('reference', 'Payment reference', 'SP-000045'),
+      f('memo', 'Memo', ''),
+    ],
+    tables: [],
+  },
 ];
 
 /** Every document also gets the company / branch fields. */
@@ -381,9 +410,17 @@ export const DOCUMENTS: DocumentInfo[] = BASE.map((info) => ({ ...info, fields: 
 
 export const DOCUMENT_MAP = Object.fromEntries(DOCUMENTS.map((d) => [d.key, d])) as Record<DesignDocumentKey, DocumentInfo>;
 
+/** Documents chosen from the Designer tab (cheques have their own tab). */
+export const DESIGNER_DOCUMENTS: DocumentInfo[] = DOCUMENTS.filter((d) => !isChequeKey(d.key));
+
+/** The catalog entry for a key; every per-bank cheque layout shares the cheque entry. */
+export function documentInfo(key: DesignDocumentKey): DocumentInfo {
+  return DOCUMENT_MAP[key] ?? DOCUMENT_MAP[isChequeKey(key) ? 'cheque' : 'sales_invoice'];
+}
+
 /** Made-up values used by the designer preview. */
 export function sampleData(key: DesignDocumentKey, rows: number, logo?: string | null): DocData {
-  const info = DOCUMENT_MAP[key];
+  const info = documentInfo(key);
   return {
     fields: Object.fromEntries(info.fields.map((field) => [field.key, field.sample])),
     tables: Object.fromEntries(

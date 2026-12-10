@@ -31,6 +31,7 @@ class PrintSettings
         'reminder_letter' => ['label' => 'Reminder letter', 'width_mm' => 210, 'height_mm' => 297, 'margin_y_mm' => 15, 'margin_x_mm' => 15],
         'purchase_grn' => ['label' => 'Purchase GRN', 'width_mm' => 210, 'height_mm' => 297, 'margin_y_mm' => 10, 'margin_x_mm' => 10],
         'purchase_return' => ['label' => 'Purchase return', 'width_mm' => 210, 'height_mm' => 297, 'margin_y_mm' => 10, 'margin_x_mm' => 10],
+        'cheque' => ['label' => 'Cheque', 'width_mm' => 178, 'height_mm' => 89, 'margin_y_mm' => 0, 'margin_x_mm' => 0],
     ];
 
     public const FIELDS = ['width_mm', 'height_mm', 'margin_y_mm', 'margin_x_mm'];
