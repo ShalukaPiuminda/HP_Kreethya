@@ -41,6 +41,7 @@ import type {
 import { monthStart, reportToday } from '@/lib/reports';
 import { builtInReport, type BuiltInReportKey } from '@/lib/report-catalog';
 import { SearchSelect } from '@/components/search-select';
+import { BalanceSheetReport } from '@/components/balance-sheet-report';
 import { useConfirm } from '@/components/confirm-dialog';
 
 type Tab = BuiltInReportKey;
@@ -267,14 +268,19 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
 
       {notice && <OperationNotice type={notice.type}>{notice.text}</OperationNotice>}
 
-      <ReportFiltersPanel
-        tab={tab}
-        filters={filters}
-        options={options}
-        onChange={setFilters}
-      />
+      {tab === 'balance-sheet' ? (
+        // Has its own filters (format, comparison date, financial year) and data loading.
+        <BalanceSheetReport initialAsOf={filters.to} />
+      ) : (
+        <ReportFiltersPanel
+          tab={tab}
+          filters={filters}
+          options={options}
+          onChange={setFilters}
+        />
+      )}
 
-      {loading ? (
+      {tab === 'balance-sheet' ? null : loading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-16 text-center text-slate-400">
           Loading report data...
         </div>

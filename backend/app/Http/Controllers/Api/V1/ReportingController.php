@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\DayEndBalance;
+use App\Services\BalanceSheetService;
 use App\Services\Notifications\DailySummaryNotifier;
 use App\Services\ReportingService;
 use Carbon\Carbon;
@@ -50,6 +51,22 @@ class ReportingController extends BaseController
     {
         $to = $request->validate(['to' => ['nullable', 'date']])['to'] ?? today()->format('Y-m-d');
         return $this->successResponse($this->reportingService->trialBalance($request->user(), $to));
+    }
+
+    public function balanceSheet(Request $request, BalanceSheetService $balanceSheet)
+    {
+        $validated = $request->validate([
+            'as_of' => ['nullable', 'date'],
+            'compare_to' => ['nullable', 'date'],
+            'year_start_month' => ['nullable', 'integer', 'between:1,12'],
+        ]);
+
+        return $this->successResponse($balanceSheet->build(
+            $request->user(),
+            $validated['as_of'] ?? today()->format('Y-m-d'),
+            $validated['compare_to'] ?? null,
+            (int) ($validated['year_start_month'] ?? 4)
+        ));
     }
 
     public function dayEnds(Request $request)

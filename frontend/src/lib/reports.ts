@@ -46,6 +46,69 @@ export interface TrialBalance {
   difference: number;
 }
 
+export interface BalanceSheetAccount {
+  /** Null for computed lines (retained earnings, current year profit). */
+  code: string | null;
+  description: string;
+  amount: number;
+  compare_amount: number | null;
+}
+
+export interface BalanceSheetType {
+  name: string;
+  total: number;
+  compare_total: number | null;
+  accounts: BalanceSheetAccount[];
+}
+
+export interface BalanceSheetGroup {
+  key: 'current' | 'non_current' | 'capital' | 'earnings';
+  label: string;
+  total: number;
+  compare_total: number | null;
+  types: BalanceSheetType[];
+}
+
+export interface BalanceSheetSection {
+  key: 'assets' | 'liabilities' | 'equity';
+  label: string;
+  total: number;
+  compare_total: number | null;
+  groups: BalanceSheetGroup[];
+}
+
+export interface BalanceSheetTotals {
+  assets: number;
+  non_current_assets: number;
+  current_assets: number;
+  liabilities: number;
+  non_current_liabilities: number;
+  current_liabilities: number;
+  equity: number;
+  liabilities_and_equity: number;
+  net_assets: number;
+  working_capital: number;
+  current_ratio: number | null;
+  debt_to_equity: number | null;
+  difference: number;
+}
+
+export interface BalanceSheetReport {
+  as_of: string;
+  compare_to: string | null;
+  year_start_month: number;
+  financial_year_start: string;
+  compare_financial_year_start: string | null;
+  sections: {
+    assets: BalanceSheetSection;
+    liabilities: BalanceSheetSection;
+    equity: BalanceSheetSection;
+  };
+  totals: BalanceSheetTotals;
+  compare_totals: BalanceSheetTotals | null;
+  unclassified: { code: string; description: string; category: string | null; balance: number }[];
+}
+
 export interface DayEndPreview {
   date: string;
   opening_balance: number;

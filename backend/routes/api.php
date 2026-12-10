@@ -507,6 +507,8 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/trial-balance', [App\Http\Controllers\Api\V1\ReportingController::class, 'trialBalance'])
         ->middleware('role.permission:reports');
+    Route::get('/v1/reports/balance-sheet', [App\Http\Controllers\Api\V1\ReportingController::class, 'balanceSheet'])
+        ->middleware('role.permission:reports');
     Route::get('/v1/reports/options', [App\Http\Controllers\Api\V1\ReportingController::class, 'options'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/day-ends', [App\Http\Controllers\Api\V1\ReportingController::class, 'dayEnds'])
