@@ -112,7 +112,8 @@ import {
 import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
 import { PriceTypeToggle } from '@/components/price-type-toggle';
 import { IssueSeizureOrderModal } from '@/components/dashboard/hp-seizure-panel';
-import { HP_RESCHEDULE_MODULE, HP_SEIZURE_MODULE, hasSeizedStock, lineSeizureNos, type ReschedulePreview, seizedOption, seizurePrintPath } from '@/lib/hp-seizures';
+import { HP_RESCHEDULE_MODULE, HP_SEIZURE_MODULE, hasSeizedStock, lineSeizedUnit, lineSeizureNos, type ReschedulePreview, seizedOption, seizedUnitLabel, seizurePrintPath, storeSeizedUnits } from '@/lib/hp-seizures';
+import { SeizedUnitDetails } from '@/components/hp/seized-unit-details';
 import { SeizedLineBadge } from '@/components/hp/seized-line-badge';
 import { batchPrice, discountRange, maximumUnitPrice, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
 
@@ -125,7 +126,20 @@ type LineForm = {
   discount_type: 'amount' | 'percent';
   batch_no: string;
   serial_numbers: string;
+  /** Repossessed unit sold on this line (plain items pick it; batch / serial units are found automatically). */
+  seizure_detail_id: string;
 };
+
+/**
+ * Price a line sells at when no price is typed: a seized unit's resale price, else the item price.
+ * (Batch items always use the batch price, which for a seized batch is its resale price.)
+ */
+function defaultLinePrice(item: StockItem, line: LineForm, storeId: number): number {
+  const unit = item.is_batch
+    ? undefined
+    : lineSeizedUnit(item, storeId, line.batch_no, parseSerialNumbers(line.serial_numbers), line.seizure_detail_id);
+  return unit ? unit.resale_price : standardPrice(item, line.price_type);
+}
 
 type OpeningLineForm = {
   item_code: string;
@@ -249,6 +263,7 @@ const emptyLine = (): LineForm => ({
   discount_type: 'amount',
   batch_no: '',
   serial_numbers: '',
+  seizure_detail_id: '',
 });
 
 type AgreementEdit = { agreement: HpAgreement; check: RecordEditCheck };
@@ -297,6 +312,7 @@ function linesFromAgreement(agreement: HpAgreement): LineForm[] {
     discount_type: detail.discount_type ?? 'amount',
     batch_no: detail.batch_no ?? '',
     serial_numbers: (detail.serial_numbers ?? []).join('\n'),
+    seizure_detail_id: detail.seizure_detail_id && !detail.batch_no && !(detail.serial_numbers ?? []).length ? String(detail.seizure_detail_id) : '',
   }));
 }
 
@@ -1392,7 +1408,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
   const { grossItemsAmount, lineDiscountTotal } = useMemo(() => lines.reduce((totals, line) => {
     const item = options.items.find((candidate) => candidate.item_code === line.item_code);
     const batch = item?.batches.find((candidate) => candidate.batch_no === line.batch_no && candidate.store_id === selectedStore);
-    const price = !item ? 0 : item.is_batch ? batchPrice(batch, line.price_type) : Number(line.unit_price || standardPrice(item, line.price_type));
+    const price = !item ? 0 : item.is_batch ? batchPrice(batch, line.price_type) : Number(line.unit_price || defaultLinePrice(item, line, selectedStore));
     const gross = price * Number(line.qty || 0);
     return {
       grossItemsAmount: totals.grossItemsAmount + gross,
@@ -1559,6 +1575,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
           discount_type: line.discount_type,
           batch_no: line.batch_no || null,
           serial_numbers: parseSerialNumbers(line.serial_numbers),
+          seizure_detail_id: line.seizure_detail_id ? Number(line.seizure_detail_id) : null,
         })),
         cheque: form.down_payment_method === 'cheque' && tenderAmount > 0 ? {
           bank_id: Number(form.cheque_bank_id),
@@ -1815,9 +1832,15 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
               const usedElsewhere = lines
                 .filter((other, otherIndex) => otherIndex !== index && other.item_code === line.item_code && (!item?.is_batch || other.batch_no === line.batch_no))
                 .reduce((sum, other) => sum + Number(other.qty || 0), 0);
-              const available = Math.max(0, onHand - usedElsewhere);
+              // Plain items with repossessed units in this store: the line may pick one.
+              const plainSeizedUnits = item && !item.is_batch && !item.is_serialized ? storeSeizedUnits(item, selectedStore) : [];
+              const pickedSeized = line.seizure_detail_id
+                ? plainSeizedUnits.find((unit) => String(unit.seizure_detail_id) === line.seizure_detail_id)
+                : undefined;
+              const seizedUnit = lineSeizedUnit(item, selectedStore, line.batch_no, selectedSerials.filter(Boolean), line.seizure_detail_id);
+              const available = Math.max(0, Math.min(onHand - usedElsewhere, pickedSeized?.qty_available ?? Infinity));
               const stockKnown = Boolean(item && (!item.is_batch || line.batch_no));
-              const price = !item ? 0 : item.is_batch ? batchPrice(batch, line.price_type) : Number(line.unit_price || standardPrice(item, line.price_type));
+              const price = !item ? 0 : item.is_batch ? batchPrice(batch, line.price_type) : Number(line.unit_price || defaultLinePrice(item, line, selectedStore));
               const lineGross = price * Number(line.qty || 0);
               const lineNet = Math.max(0, lineGross - discountAmount(lineGross, line.discount, line.discount_type));
               // Discount allowed before the price drops below the item's minimum (shown as a tooltip).
@@ -1838,7 +1861,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                     </span>
                     <LineField label="Item" required className="col-span-2 md:col-span-4 xl:col-span-1">
                       <IconSlot icon={Package}>
-                        <SearchSelect value={line.item_code} onChange={(value) => updateLine(index, { item_code: value, batch_no: '', price_type: 'retail', unit_price: '', serial_numbers: '' })} options={options.items.filter((candidate) => candidate.stores.some((stock) => stock.store_id === selectedStore && stock.qty_in_hand > 0)).map((candidate) => ({ value: candidate.item_code, label: `${candidate.item_code} · ${candidate.item_description}`, description: `${candidate.stores.find((stock) => stock.store_id === selectedStore)?.qty_in_hand ?? 0} in stock`, keywords: candidate.barcode, ...(hasSeizedStock(candidate, selectedStore) ? { highlight: true, tag: 'Seized stock' } : {}) }))} placeholder={form.store_id ? 'Select item' : 'Select a store first'} searchPlaceholder="Search by code, description or barcode..." className={iconInputClass} required />
+                        <SearchSelect value={line.item_code} onChange={(value) => updateLine(index, { item_code: value, batch_no: '', price_type: 'retail', unit_price: '', serial_numbers: '', seizure_detail_id: '' })} options={options.items.filter((candidate) => candidate.stores.some((stock) => stock.store_id === selectedStore && stock.qty_in_hand > 0)).map((candidate) => ({ value: candidate.item_code, label: `${candidate.item_code} · ${candidate.item_description}`, description: `${candidate.stores.find((stock) => stock.store_id === selectedStore)?.qty_in_hand ?? 0} in stock`, keywords: candidate.barcode, ...(hasSeizedStock(candidate, selectedStore) ? { highlight: true, tag: 'Seized stock' } : {}) }))} placeholder={form.store_id ? 'Select item' : 'Select a store first'} searchPlaceholder="Search by code, description or barcode..." className={iconInputClass} required />
                       </IconSlot>
                     </LineField>
                     <LineField label="Batch" required={Boolean(item?.is_batch)} className="col-span-2 xl:col-span-1">
@@ -1865,7 +1888,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                           {line.batch_no ? money(price) : '—'}
                         </div>
                       ) : (
-                        <input type="number" min="0" step="0.01" value={line.unit_price} placeholder={item ? standardPrice(item, line.price_type).toFixed(2) : '0.00'} onChange={(event) => updateLine(index, { unit_price: event.target.value })} className={`${fieldClass} text-right tabular-nums`} />
+                        <input type="number" min="0" step="0.01" value={line.unit_price} placeholder={item ? defaultLinePrice(item, line, selectedStore).toFixed(2) : '0.00'} onChange={(event) => updateLine(index, { unit_price: event.target.value })} className={`${fieldClass} text-right tabular-nums`} />
                       )}
                       {allowAboveMax && item && (() => {
                         const maxPrice = maximumUnitPrice(item, line.price_type, batch);
@@ -1925,8 +1948,36 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                         </Badge>
                       )}
                       {item.is_serialized && <Badge icon={Barcode} tone="indigo">Serialized item</Badge>}
-                      <SeizedLineBadge seizureNos={lineSeizureNos(item, line.batch_no, selectedSerials)} />
+                      <SeizedLineBadge seizureNos={pickedSeized ? [pickedSeized.seizure_no] : lineSeizureNos(item, line.batch_no, selectedSerials)} />
                       <WarrantyLineBadge item={item} saleDate={form.invoice_date} />
+                    </div>
+                  )}
+
+                  {plainSeizedUnits.length > 0 && (
+                    <div className="mt-3 max-w-md xl:ml-12">
+                      <LineField label="Seized unit">
+                        <SearchSelect
+                          value={line.seizure_detail_id}
+                          // A typed price would hide the seized price: clear it so the unit's price applies.
+                          onChange={(value) => updateLine(index, { seizure_detail_id: value, unit_price: '' })}
+                          emptyOption="Normal stock"
+                          options={plainSeizedUnits.map((unit) => ({
+                            value: String(unit.seizure_detail_id),
+                            label: seizedUnitLabel(unit),
+                            description: `${money(unit.resale_price)} · ${unit.qty_available} left`,
+                            ...seizedOption(unit.seizure_no),
+                          }))}
+                          placeholder="Normal stock"
+                          searchPlaceholder="Search seizing orders..."
+                          className={fieldClass}
+                        />
+                      </LineField>
+                    </div>
+                  )}
+
+                  {seizedUnit && (
+                    <div className="mt-3 xl:ml-12">
+                      <SeizedUnitDetails info={seizedUnit.info} resalePrice={seizedUnit.resale_price} compact />
                     </div>
                   )}
 

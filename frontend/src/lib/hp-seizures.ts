@@ -1,5 +1,5 @@
 import type { LetterheadParty } from '@/components/letterhead';
-import type { StockItem } from '@/lib/inventory';
+import type { SeizedUnit, SeizureFinancials, StockItem } from '@/lib/inventory';
 import type { ArrearsRow } from '@/lib/reminder-letters';
 
 export const HP_SEIZURE_MODULE = 'hp-seizure';
@@ -7,13 +7,13 @@ export const HP_RESCHEDULE_MODULE = 'hp-reschedule';
 
 export type SeizureStatus = 'ordered' | 'collected' | 'cancelled';
 
-/** Whether collected goods are still in the shop (plain items without batch/serial cannot be told apart). */
-export type SeizedStockStatus = 'in_stock' | 'sold' | 'untracked';
+/** Whether collected goods are still in the shop. */
+export type SeizedStockStatus = 'in_stock' | 'partly_sold' | 'sold';
 
 export const STOCK_STATUS_LABELS: Record<SeizedStockStatus, string> = {
   in_stock: 'In stock',
+  partly_sold: 'Partly sold',
   sold: 'Sold',
-  untracked: 'Not tracked',
 };
 
 export interface SeizureDetail {
@@ -32,6 +32,12 @@ export interface SeizureDetail {
   condition_note: string | null;
   stock_status?: SeizedStockStatus;
   qty_in_stock?: number | null;
+  sold_qty?: number;
+  serials_in_stock?: string[];
+  /** Invoices / agreements that sold this unit again. */
+  sold_on?: { doc: string; type: string | null; date: string | null; qty: number }[];
+  /** The item's prices today (batch by batch for batch items), to compare with the seized values. */
+  current_prices?: ItemCurrentPrices | null;
 }
 
 export interface Seizure {
@@ -60,6 +66,8 @@ export interface Seizure {
   UID: string | null;
   details: SeizureDetail[];
   stock_status?: SeizedStockStatus;
+  /** Agreement figures: frozen at collection, or as they stand today for an open order. */
+  financials?: SeizureFinancials | null;
   agreement?: {
     id: number;
     invoice_no: string;
@@ -168,3 +176,56 @@ export const seizureApiPath = (seizureNo: string, action = '') =>
 /** Outstanding still owed on the agreement behind an open order. */
 export const orderOutstanding = (seizure: Seizure) =>
   Number(seizure.agreement?.outstanding_amount || 0) + Number(seizure.agreement?.down_payment_outstanding || 0);
+
+export type { SeizedUnit, SeizureFinancials };
+
+/**
+ * Seized units of an item in a store. Batch / serial units are found from the chosen batch or
+ * serials; plain items only when the line names the unit.
+ */
+export function storeSeizedUnits(item: StockItem | undefined, storeId: string | number): SeizedUnit[] {
+  if (!item?.seized_units?.length || !storeId) return [];
+  return item.seized_units.filter((unit) => unit.store_id === Number(storeId) && unit.qty_available > 0);
+}
+
+/** The seized unit a sale line is taking, if any. */
+export function lineSeizedUnit(
+  item: StockItem | undefined,
+  storeId: string | number,
+  batchNo: string,
+  serialNumbers: string[],
+  seizureDetailId: string
+): SeizedUnit | undefined {
+  const units = storeSeizedUnits(item, storeId);
+  if (units.length === 0) return undefined;
+  if (seizureDetailId) {
+    const chosen = units.find((unit) => String(unit.seizure_detail_id) === seizureDetailId);
+    if (chosen) return chosen;
+  }
+  if (item?.is_batch && batchNo) return units.find((unit) => unit.batch_no === batchNo);
+  if (item?.is_serialized && serialNumbers.length) {
+    return units.find((unit) => unit.serial_numbers.some((serial) => serialNumbers.includes(serial)));
+  }
+  return undefined;
+}
+
+/** Label for a seized unit in the line's "Seized unit" picker. */
+export const seizedUnitLabel = (unit: SeizedUnit) =>
+  `${unit.seizure_no}${unit.info.agreement_no ? ` · ${unit.info.agreement_no}` : ''}`;
+
+/** Item master prices, and for batch items every batch in stock with its own prices. */
+export interface ItemCurrentPrices {
+  is_serialized?: boolean;
+  is_batch: boolean;
+  standard_purchase_price: number;
+  standard_sales_price: number;
+  batches: {
+    batch_no: string;
+    store_name: string | null;
+    purchase_price: number;
+    sales_price: number;
+    qty_in_hand: number;
+    /** Set when the batch holds seized goods. */
+    seizure_no: string | null;
+  }[];
+}

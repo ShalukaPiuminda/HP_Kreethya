@@ -657,6 +657,9 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:hp-seizure,can_update');
     Route::post('/v1/hp-seizures/{seizureNo}/cancel', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'cancel'])
         ->middleware('role.permission:hp-seizure,can_update');
+    Route::patch('/v1/hp-seizures/{seizureNo}/details/{detail}/price', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'updatePrice'])
+        ->whereNumber('detail')
+        ->middleware('role.permission:hp-seizure,can_update');
 
     // ─── Reminder Letters (arrears) ───────────────────────────
     Route::get('/v1/reminder-letters', [App\Http\Controllers\Api\V1\ReminderLetterController::class, 'index'])

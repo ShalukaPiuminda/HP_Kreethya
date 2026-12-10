@@ -30,6 +30,8 @@ export interface SalesInvoiceDetail {
   Net_value: string | number;
   price_type?: 'retail' | 'wholesale';
   serial_numbers?: string[] | null;
+  /** Seized (repossessed) unit this line sold. */
+  seizure_detail_id?: number | null;
   item?: {
     item_code: string;
     item_description: string;

@@ -9,6 +9,7 @@ use App\Models\MGuarantor;
 use App\Models\MSchema;
 use App\Models\Role;
 use App\Models\RolePermission;
+use App\Models\SalesReturnReason;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\StockService;
@@ -141,7 +142,7 @@ class HpSeizureRescheduleTest extends TestCase
         $this->getJson('/api/v1/hp-seizures')->assertOk()
             ->assertJsonCount(0, 'data.orders')
             ->assertJsonCount(1, 'data.seized')
-            ->assertJsonPath('data.seized.0.stock_status', 'untracked');
+            ->assertJsonPath('data.seized.0.stock_status', 'in_stock');
     }
 
     public function test_seized_batch_item_goes_into_a_new_batch_at_the_resale_price(): void
@@ -169,6 +170,158 @@ class HpSeizureRescheduleTest extends TestCase
         $this->assertSame($seizureNo, collect($fridge['batches'])->firstWhere('batch_no', "SZ-{$seizureNo}-1")['seizure_no']);
         $this->assertNull(collect($fridge['batches'])->firstWhere('batch_no', 'B1')['seizure_no']);
         $this->assertSame($seizureNo, collect($fridge['available_serials'])->firstWhere('serial_no', 'SN-001')['seizure_no']);
+    }
+
+    public function test_collected_goods_show_agreement_figures_and_resell_at_the_seized_price(): void
+    {
+        $agreement = $this->createAgreement();
+        $this->payFirstInstallment($agreement);
+        $order = $this->postJson('/api/v1/hp-seizures', ['agreement_id' => $agreement->json('data.id'), 'order_date' => '2026-05-01'])->assertCreated();
+        $seizureNo = $order->json('data.seizure_no');
+        $detailId = $order->json('data.details.0.id');
+
+        // Before collection the order already shows where the agreement stands.
+        $this->getJson("/api/v1/hp-seizures/{$seizureNo}")->assertOk()
+            ->assertJsonPath('data.financials.instalments_paid', 1)
+            ->assertJsonPath('data.financials.instalments_remaining', 3);
+
+        // 1 of 4 installments (22,400) paid; interest 8,000 of 89,600 -> 2,000 paid, 6,000 unpaid.
+        $this->postJson("/api/v1/hp-seizures/{$seizureNo}/collect", $this->collectPayload($detailId))
+            ->assertOk()
+            ->assertJsonPath('data.stock_status', 'in_stock')
+            ->assertJsonPath('data.details.0.qty_in_stock', 1)
+            ->assertJsonPath('data.financials.instalments_total', 4)
+            ->assertJsonPath('data.financials.instalments_paid', 1)
+            ->assertJsonPath('data.financials.instalments_remaining', 3)
+            ->assertJsonPath('data.financials.instalment_paid_amount', 22400)
+            ->assertJsonPath('data.financials.instalment_remaining_amount', 67200)
+            ->assertJsonPath('data.financials.interest_total', 8000)
+            ->assertJsonPath('data.financials.interest_paid', 2000)
+            ->assertJsonPath('data.financials.interest_unpaid', 6000);
+
+        // The resale price can be changed while the goods are in stock.
+        $this->patchJson("/api/v1/hp-seizures/{$seizureNo}/details/{$detailId}/price", ['resale_price' => 52000])
+            ->assertOk()
+            ->assertJsonPath('data.details.0.resale_price', '52000.00')
+            ->assertJsonPath('data.resale_value_total', '52000.00');
+
+        // Sale screens list the seized unit with its own price and history.
+        $tv = collect($this->getJson('/api/v1/hp/options')->assertOk()->json('data.items'))->firstWhere('item_code', 'TV-1');
+        $this->assertCount(1, $tv['seized_units']);
+        $this->assertSame($detailId, $tv['seized_units'][0]['seizure_detail_id']);
+        $this->assertEquals(52000, $tv['seized_units'][0]['resale_price']);
+        $this->assertEquals(6000, $tv['seized_units'][0]['info']['financials']['interest_unpaid']);
+
+        // Sold on a sales invoice at the seized price (below the item's normal 100,000).
+        $invoice = $this->postJson('/api/v1/sales-invoices', [
+            'invoice_date' => '2026-05-12',
+            'customer_code' => $this->customer->Code,
+            'store_id' => $this->store->id,
+            'cash_payment' => 52000,
+            'items' => [['item_code' => 'TV-1', 'qty' => 1, 'seizure_detail_id' => $detailId]],
+        ])->assertCreated();
+        $this->assertDatabaseHas('t_invoice_deils', ['Invoice_no' => $invoice->json('data.Invoice_no'), 'seizure_detail_id' => $detailId, 'Unit_price' => 52000]);
+
+        $this->getJson("/api/v1/hp-seizures/{$seizureNo}")->assertOk()
+            ->assertJsonPath('data.stock_status', 'sold')
+            ->assertJsonPath('data.details.0.qty_in_stock', 0)
+            ->assertJsonPath('data.details.0.sold_on.0.doc', $invoice->json('data.Invoice_no'));
+        $this->getJson('/api/v1/hp-seizures')->assertOk()->assertJsonPath('data.summary.seized_in_stock', 0);
+
+        // The seized unit cannot be sold twice.
+        $this->postJson('/api/v1/sales-invoices', [
+            'invoice_date' => '2026-05-12',
+            'customer_code' => $this->customer->Code,
+            'store_id' => $this->store->id,
+            'cash_payment' => 52000,
+            'items' => [['item_code' => 'TV-1', 'qty' => 1, 'seizure_detail_id' => $detailId]],
+        ])->assertUnprocessable();
+
+        // A return puts it back in stock as seized goods.
+        $reason = SalesReturnReason::create(['reason' => 'Faulty', 'BC' => 'HQ', 'UID' => 'admin']);
+        $this->postJson('/api/v1/sales-returns', [
+            'return_date' => '2026-05-13',
+            'invoice_no' => $invoice->json('data.Invoice_no'),
+            'reason_id' => $reason->id,
+            'refund_method' => 'cash',
+            'items' => [['invoice_detail_id' => $invoice->json('data.details.0.id'), 'qty' => 1]],
+        ])->assertCreated();
+        $this->getJson("/api/v1/hp-seizures/{$seizureNo}")->assertOk()
+            ->assertJsonPath('data.stock_status', 'in_stock');
+    }
+
+    public function test_seized_batch_sells_at_its_own_price_and_is_marked_sold(): void
+    {
+        // Average pricing would otherwise blend the seized batch with normal stock.
+        $this->serialItem->update(['default_batch_price_mode' => 'average']);
+        app(StockService::class)->receiveStock('OPEN-3', 'OPENING', 'FRIDGE-1', 'B2', $this->store->id, 1, 70000, 100000, 'HQ', 'admin', ['SN-002']);
+
+        $agreement = $this->createAgreement([
+            'items' => [['item_code' => 'FRIDGE-1', 'qty' => 1, 'batch_no' => 'B1', 'serial_numbers' => ['SN-001']]],
+        ]);
+        $order = $this->postJson('/api/v1/hp-seizures', ['agreement_id' => $agreement->json('data.id'), 'order_date' => '2026-05-01'])->assertCreated();
+        $seizureNo = $order->json('data.seizure_no');
+        $detailId = $order->json('data.details.0.id');
+        $this->postJson("/api/v1/hp-seizures/{$seizureNo}/collect", $this->collectPayload($detailId))->assertOk();
+
+        // Current prices are listed batch by batch, with the seized batch flagged.
+        $prices = $this->getJson("/api/v1/hp-seizures/{$seizureNo}")->assertOk()
+            ->assertJsonPath('data.details.0.current_prices.is_batch', true)
+            ->assertJsonPath('data.details.0.current_prices.standard_sales_price', 100000)
+            ->json('data.details.0.current_prices.batches');
+        $this->assertEquals(100000, collect($prices)->firstWhere('batch_no', 'B2')['sales_price']);
+        $this->assertNull(collect($prices)->firstWhere('batch_no', 'B2')['seizure_no']);
+        $this->assertSame($seizureNo, collect($prices)->firstWhere('batch_no', "SZ-{$seizureNo}-1")['seizure_no']);
+
+        $this->patchJson("/api/v1/hp-seizures/{$seizureNo}/details/{$detailId}/price", ['resale_price' => 50000])->assertOk();
+        $this->assertSame('50000.00', ItemBatch::query()->where('batch_no', "SZ-{$seizureNo}-1")->value('sales_price'));
+
+        $invoice = $this->postJson('/api/v1/sales-invoices', [
+            'invoice_date' => '2026-05-12',
+            'customer_code' => $this->customer->Code,
+            'store_id' => $this->store->id,
+            'cash_payment' => 50000,
+            'items' => [['item_code' => 'FRIDGE-1', 'qty' => 1, 'batch_no' => "SZ-{$seizureNo}-1", 'serial_numbers' => ['SN-001']]],
+        ])->assertCreated();
+        $this->assertDatabaseHas('t_invoice_deils', ['Invoice_no' => $invoice->json('data.Invoice_no'), 'seizure_detail_id' => $detailId, 'Unit_price' => 50000]);
+
+        $this->getJson("/api/v1/hp-seizures/{$seizureNo}")->assertOk()
+            ->assertJsonPath('data.stock_status', 'sold');
+        // Sold, so its price can no longer be changed.
+        $this->patchJson("/api/v1/hp-seizures/{$seizureNo}/details/{$detailId}/price", ['resale_price' => 45000])->assertUnprocessable();
+    }
+
+    public function test_serialized_goods_without_serials_on_record_take_the_serials_entered_at_collection(): void
+    {
+        // Plain serialized item, sold on an agreement line that carries no serial number.
+        Item::create([
+            'item_code' => 'PHONE-1', 'item_description' => 'Phone', 'is_batch' => false, 'is_serialized' => true,
+            'reorder_level' => 0, 'standard_purchase_price' => 70000, 'standard_sales_price' => 100000, 'BC' => 'HQ', 'UID' => 'admin',
+        ]);
+        app(StockService::class)->receiveStock('OPEN-4', 'OPENING', 'PHONE-1', null, $this->store->id, 1, 70000, 100000, 'HQ', 'admin', ['PH-001']);
+        $agreement = $this->createAgreement(['items' => [['item_code' => 'PHONE-1', 'qty' => 1, 'serial_numbers' => ['PH-001']]]]);
+        \App\Models\THirePurchaseDetail::query()->where('invoice_no', $agreement->json('data.invoice_no'))->update(['serial_numbers' => json_encode([])]);
+
+        $order = $this->postJson('/api/v1/hp-seizures', ['agreement_id' => $agreement->json('data.id'), 'order_date' => '2026-05-01'])->assertCreated();
+        $seizureNo = $order->json('data.seizure_no');
+        $detailId = $order->json('data.details.0.id');
+        $this->assertSame([], $order->json('data.details.0.serial_numbers'));
+
+        // Without the serial the goods cannot go back into stock.
+        $this->postJson("/api/v1/hp-seizures/{$seizureNo}/collect", $this->collectPayload($detailId))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $payload = $this->collectPayload($detailId);
+        $payload['items'][0]['serial_numbers'] = ['PH-SEIZED-1'];
+        $this->postJson("/api/v1/hp-seizures/{$seizureNo}/collect", $payload)
+            ->assertOk()
+            ->assertJsonPath('data.details.0.serial_numbers', ['PH-SEIZED-1'])
+            ->assertJsonPath('data.stock_status', 'in_stock');
+        $this->assertDatabaseHas('t_item_serial_movements', ['trans_code' => 'HP-SEIZE', 'item_serial_no' => 'PH-SEIZED-1', 'qun_in' => 1]);
+
+        $phone = collect($this->getJson('/api/v1/hp/options')->assertOk()->json('data.items'))->firstWhere('item_code', 'PHONE-1');
+        $this->assertSame($seizureNo, collect($phone['available_serials'])->firstWhere('serial_no', 'PH-SEIZED-1')['seizure_no']);
     }
 
     public function test_reschedule_moves_remaining_balance_to_a_new_agreement_with_smaller_installments(): void

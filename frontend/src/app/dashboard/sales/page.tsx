@@ -77,7 +77,8 @@ import { ScanInput } from '@/components/scan-input';
 import { StockQtyInput } from '@/components/stock-qty-input';
 import { WarrantyLineBadge } from '@/components/warranty-line-badge';
 import { SeizedLineBadge } from '@/components/hp/seized-line-badge';
-import { hasSeizedStock, lineSeizureNos, seizedOption } from '@/lib/hp-seizures';
+import { hasSeizedStock, lineSeizedUnit, lineSeizureNos, seizedOption, seizedUnitLabel, storeSeizedUnits } from '@/lib/hp-seizures';
+import { SeizedUnitDetails } from '@/components/hp/seized-unit-details';
 import { findItemByScan } from '@/lib/barcode';
 import { NO_NIC_CONFIRM, nicConfirmMessage, nicError, normalizeNic } from '@/lib/nic';
 import {
@@ -117,6 +118,8 @@ interface SaleLineForm {
   discount: string;
   discount_type: DiscountType;
   serial_numbers: string;
+  /** Repossessed unit sold on this line (plain items pick it; batch / serial units are found automatically). */
+  seizure_detail_id: string;
 }
 
 interface SaleForm {
@@ -164,6 +167,7 @@ function blankLine(): SaleLineForm {
     discount: '0',
     discount_type: 'amount',
     serial_numbers: '',
+    seizure_detail_id: '',
   };
 }
 
@@ -286,6 +290,12 @@ function resolveBatchUnitPrice(
     return toMoneyInput(fallback);
   }
 
+  // A seized (repossessed) batch always sells at its own resale price, whatever the pricing mode.
+  const seizedBatch = batches.find((candidate) => candidate.batch_no === batchNo && candidate.seizure_no);
+  if (seizedBatch) {
+    return toMoneyInput(batchPrice(seizedBatch, priceType));
+  }
+
   if (pricingMode === 'average') {
     const totalQty = batches.reduce((sum, batch) => sum + batch.qty_in_hand, 0);
     if (totalQty <= 0) {
@@ -327,6 +337,7 @@ function selectItemOnLine(
     price_type: 'retail',
     unit_price: resolveBatchUnitPrice(item, storeId, batchNo, pricingMode),
     serial_numbers: '',
+    seizure_detail_id: '',
   };
 }
 
@@ -806,6 +817,7 @@ export default function SalesPage() {
             discount: String(numeric(line.discount_value)),
             discount_type: line.discount_type ?? 'amount',
             serial_numbers: (line.serial_numbers ?? []).join('\n'),
+            seizure_detail_id: line.seizure_detail_id && item && !item.is_batch && !item.is_serialized ? String(line.seizure_detail_id) : '',
           };
         }),
       });
@@ -949,6 +961,7 @@ export default function SalesPage() {
             line.price_type
           ),
           serial_numbers: '',
+          seizure_detail_id: '',
         };
       }),
     }));
@@ -978,7 +991,36 @@ export default function SalesPage() {
             batch_no: value,
             unit_price: resolveBatchUnitPrice(item, current.store_id, value, line.pricing_mode, line.price_type),
             serial_numbers: '',
+            seizure_detail_id: '',
           };
+        }
+
+        if (field === 'seizure_detail_id') {
+          // Plain items: picking a seized unit sells it at its own resale price.
+          const unit = value
+            ? storeSeizedUnits(item, current.store_id).find((candidate) => String(candidate.seizure_detail_id) === value)
+            : undefined;
+          return {
+            ...line,
+            seizure_detail_id: value,
+            unit_price: unit
+              ? toMoneyInput(unit.resale_price)
+              : resolveBatchUnitPrice(item, current.store_id, line.batch_no, line.pricing_mode, line.price_type),
+          };
+        }
+
+        if (field === 'serial_numbers' && item && !item.is_batch) {
+          // Serial items without batches: a seized serial carries the seized resale price.
+          const unit = lineSeizedUnit(item, current.store_id, '', parseSerialNumbers(value), '');
+          const previous = lineSeizedUnit(item, current.store_id, '', parseSerialNumbers(line.serial_numbers), '');
+          if (unit) return { ...line, serial_numbers: value, unit_price: toMoneyInput(unit.resale_price) };
+          if (previous) {
+            return {
+              ...line,
+              serial_numbers: value,
+              unit_price: resolveBatchUnitPrice(item, current.store_id, '', line.pricing_mode, line.price_type),
+            };
+          }
         }
 
         if (field === 'pricing_mode') {
@@ -1133,6 +1175,7 @@ export default function SalesPage() {
         serial_numbers: item?.is_serialized
           ? parseSerialNumbers(line.serial_numbers)
           : [],
+        seizure_detail_id: line.seizure_detail_id ? Number(line.seizure_detail_id) : null,
       };
     }),
     cheque: numeric(form.cheque_payment) > 0
@@ -1497,9 +1540,15 @@ export default function SalesPage() {
                   const usedElsewhere = form.items
                     .filter((other) => other.key !== line.key && other.item_code === line.item_code && (!item?.is_batch || other.batch_no === line.batch_no))
                     .reduce((sum, other) => sum + numeric(other.qty), 0);
-                  const available = Math.max(0, onHand - usedElsewhere);
+                  // Plain items with repossessed units in this store: the line may pick one.
+                  const plainSeizedUnits = item && !item.is_batch && !item.is_serialized ? storeSeizedUnits(item, form.store_id) : [];
+                  const pickedSeized = line.seizure_detail_id
+                    ? plainSeizedUnits.find((unit) => String(unit.seizure_detail_id) === line.seizure_detail_id)
+                    : undefined;
+                  const available = Math.max(0, Math.min(onHand - usedElsewhere, pickedSeized?.qty_available ?? Infinity));
                   const stockKnown = Boolean(item && form.store_id && (!item.is_batch || line.batch_no));
                   const selectedSerials = serialSelections(line.serial_numbers, line.qty);
+                  const seizedUnit = lineSeizedUnit(item, form.store_id, line.batch_no, selectedSerials.filter(Boolean), line.seizure_detail_id);
                   const availableSerials = item?.available_serials.filter(
                     (serial) => serial.store_id === Number(form.store_id)
                   ) ?? [];
@@ -1616,8 +1665,35 @@ export default function SalesPage() {
                             </Badge>
                           )}
                           {item.is_serialized && <Badge icon={Barcode} tone="indigo">Serialized item</Badge>}
-                          <SeizedLineBadge seizureNos={lineSeizureNos(item, line.batch_no, selectedSerials)} />
+                          <SeizedLineBadge seizureNos={pickedSeized ? [pickedSeized.seizure_no] : lineSeizureNos(item, line.batch_no, selectedSerials)} />
                           <WarrantyLineBadge item={item} saleDate={form.invoice_date} />
+                        </div>
+                      )}
+
+                      {plainSeizedUnits.length > 0 && (
+                        <div className="mt-3 max-w-md xl:ml-12">
+                          <LineField label="Seized unit">
+                            <SearchSelect
+                              value={line.seizure_detail_id}
+                              onChange={(value) => updateLine(line.key, 'seizure_detail_id', value)}
+                              emptyOption="Normal stock"
+                              options={plainSeizedUnits.map((unit) => ({
+                                value: String(unit.seizure_detail_id),
+                                label: seizedUnitLabel(unit),
+                                description: `${formatCurrency(unit.resale_price)} · ${unit.qty_available} left`,
+                                ...seizedOption(unit.seizure_no),
+                              }))}
+                              placeholder="Normal stock"
+                              searchPlaceholder="Search seizing orders..."
+                              className={fieldClass}
+                            />
+                          </LineField>
+                        </div>
+                      )}
+
+                      {seizedUnit && (
+                        <div className="mt-3 xl:ml-12">
+                          <SeizedUnitDetails info={seizedUnit.info} resalePrice={seizedUnit.resale_price} compact />
                         </div>
                       )}
 

@@ -34,7 +34,9 @@ class HpSeizureService
         private readonly StockService $stockService,
         private readonly AccountingService $accountingService,
         private readonly WarrantyService $warrantyService,
-        private readonly ReminderLetterService $reminderLetters
+        private readonly ReminderLetterService $reminderLetters,
+        private readonly SeizedStockService $seizedStock,
+        private readonly PriceRevisionService $priceRevisions
     ) {}
 
     public function list(User $user, array $filters = []): array
@@ -60,6 +62,7 @@ class HpSeizureService
         $orders = $seizures->where('status', HpSeizure::STATUS_ORDERED)->values();
         $seized = $seizures->where('status', HpSeizure::STATUS_COLLECTED)->values();
         $this->attachStockStatus($seized, $user);
+        $this->attachCurrentPrices($seizures, $user);
 
         $openInvoices = HpSeizure::query()
             ->where('BC', $user->BC)
@@ -82,7 +85,7 @@ class HpSeizureService
                 'orders' => $orders->count(),
                 'orders_outstanding' => round((float) $orders->sum(fn (HpSeizure $seizure) => (float) ($seizure->agreement->outstanding_amount ?? 0) + (float) ($seizure->agreement->down_payment_outstanding ?? 0)), 2),
                 'seized' => $seized->count(),
-                'seized_in_stock' => $seized->filter(fn (HpSeizure $seizure) => $seizure->getAttribute('stock_status') === 'in_stock')->count(),
+                'seized_in_stock' => $seized->filter(fn (HpSeizure $seizure) => in_array($seizure->getAttribute('stock_status'), [SeizedStockService::STATUS_IN_STOCK, SeizedStockService::STATUS_PARTLY_SOLD], true))->count(),
                 'written_off' => round((float) $seized->sum('written_off_amount'), 2),
             ],
         ];
@@ -92,6 +95,11 @@ class HpSeizureService
     {
         $seizure = $this->find($seizureNo, $user)->load(['details', 'store:id,name', 'agreement']);
         $this->attachStockStatus(collect([$seizure]), $user);
+        $this->attachCurrentPrices(collect([$seizure]), $user);
+        if ($seizure->status === HpSeizure::STATUS_ORDERED && $seizure->agreement) {
+            // Not collected yet: the agreement's figures as they stand today.
+            $seizure->setAttribute('financials', $this->seizedStock->agreementFinancials($seizure->agreement));
+        }
 
         return $seizure;
     }
@@ -219,7 +227,7 @@ class HpSeizureService
                 $resalePrice = round((float) $row['resale_price'], 2);
                 // A fresh batch keeps the seized unit apart so it resells at its own price.
                 $newBatch = $item->is_batch ? 'SZ-'.$seizure->seizure_no.'-'.($index + 1) : null;
-                $serials = $detail->serial_numbers ?? [];
+                $serials = $this->collectSerials($item, $detail, $qty, $row);
 
                 try {
                     $this->stockService->receiveStock(
@@ -251,6 +259,7 @@ class HpSeizureService
 
                 $detail->update([
                     'qty' => $qty,
+                    'serial_numbers' => $serials,
                     'new_batch_no' => $newBatch,
                     'purchase_value' => $purchaseValue,
                     'resale_price' => $resalePrice,
@@ -265,6 +274,8 @@ class HpSeizureService
 
             $outstanding = round((float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding, 2);
             $writeOff = round($outstanding - $purchaseTotal, 2);
+            // Frozen before the unpaid instalments are cancelled below.
+            $snapshot = $this->seizedStock->agreementFinancials($agreement);
             if ($outstanding > 0 || $purchaseTotal > 0) {
                 $this->accountingService->postJournal('HP_SEIZURE', $seizure->seizure_no, $data['collected_date'], [
                     ['account' => AccountingService::INVENTORY, 'debit' => $purchaseTotal],
@@ -305,6 +316,7 @@ class HpSeizureService
                 'purchase_value_total' => $purchaseTotal,
                 'resale_value_total' => $resaleTotal,
                 'written_off_amount' => max(0, $writeOff),
+                'agreement_snapshot' => $snapshot,
                 'collection_note' => $data['collection_note'] ?? null,
                 'UID' => $user->username,
             ]);
@@ -424,6 +436,39 @@ class HpSeizureService
         return $seizure->load('details');
     }
 
+    /**
+     * Serial numbers the seized units go back into stock with. Agreements entered without serials
+     * (e.g. opening agreements) have none on record, so staff enter the missing ones at collection.
+     */
+    private function collectSerials(Item $item, HpSeizureDetail $detail, int $qty, array $row): array
+    {
+        $known = array_values(array_filter($detail->serial_numbers ?? [], 'filled'));
+        if (! $item->is_serialized) {
+            return $known;
+        }
+        if (count($known) >= $qty) {
+            return array_slice($known, 0, $qty);
+        }
+
+        $missing = $qty - count($known);
+        $entered = collect($row['serial_numbers'] ?? [])
+            ->map(fn ($serial) => trim((string) $serial))
+            ->filter()
+            ->values();
+        $label = $detail->item_description ?: $detail->item_code;
+        if ($entered->count() !== $missing) {
+            throw ValidationException::withMessages([
+                'items' => "{$label} has no serial number on record: enter {$missing} serial number(s) for the unit(s) collected.",
+            ]);
+        }
+        $serials = array_merge($known, $entered->all());
+        if (count(array_unique($serials)) !== count($serials)) {
+            throw ValidationException::withMessages(['items' => "{$label}: the same serial number is entered twice."]);
+        }
+
+        return $serials;
+    }
+
     private function openOrderNo(THirePurchaseSum $agreement, User $user): ?string
     {
         return HpSeizure::query()
@@ -443,49 +488,156 @@ class HpSeizureService
     }
 
     /**
-     * Whether collected goods are still in the shop: "in_stock", "sold" or "untracked"
-     * (plain items without a batch or serial cannot be told apart from other stock).
+     * Changes the resale price of a seized line still in stock. For batch items the seized batch's
+     * sales price changes too, so the sale screens pick it up.
+     */
+    public function updateResalePrice(string $seizureNo, int $detailId, float $price, User $user): HpSeizure
+    {
+        return DB::transaction(function () use ($seizureNo, $detailId, $price, $user) {
+            $seizure = $this->find($seizureNo, $user, true);
+            if ($seizure->status !== HpSeizure::STATUS_COLLECTED) {
+                throw ValidationException::withMessages(['seizure' => "Seizing order {$seizureNo} is not collected yet."]);
+            }
+            $detail = $seizure->details()->whereKey($detailId)->lockForUpdate()->firstOrFail();
+            $state = $this->seizedStock->stockByDetail($user->BC, collect([$detail]))[$detail->id] ?? null;
+            if (! $state || $state['qty_in_stock'] <= 0) {
+                throw ValidationException::withMessages(['resale_price' => "{$detail->item_code} from {$seizureNo} is already sold."]);
+            }
+
+            $price = round($price, 2);
+            $oldPrice = round((float) $detail->resale_price, 2);
+            $detail->update(['resale_price' => $price, 'UID' => $user->username]);
+
+            if ($detail->new_batch_no) {
+                $batches = ItemBatch::query()
+                    ->where('BC', $user->BC)
+                    ->where('item_code', $detail->item_code)
+                    ->where('batch_no', $detail->new_batch_no)
+                    ->lockForUpdate()
+                    ->get();
+                foreach ($batches as $batch) {
+                    $oldPurchase = (float) $batch->purchase_price;
+                    $oldSales = (float) $batch->sales_price;
+                    $batch->update(['sales_price' => $price, 'UID' => $user->username]);
+                    $this->priceRevisions->recordStockPriceChange($batch, $oldPurchase, $oldSales, 'HP-SEIZE-PRICE', $seizureNo, $user->username);
+                }
+            }
+
+            $seizure->update([
+                'resale_value_total' => round($seizure->details()->get()->sum(fn (HpSeizureDetail $line) => (float) $line->resale_price * (int) $line->qty), 2),
+                'UID' => $user->username,
+            ]);
+
+            $agreement = $seizure->agreement()->where('BC', $user->BC)->first();
+            if ($agreement) {
+                $this->hpService->recordHistory(
+                    $agreement,
+                    'seized_price_changed',
+                    $agreement->status,
+                    $agreement->status,
+                    "Resale price of {$detail->item_code} ({$seizureNo}) changed from ".number_format($oldPrice, 2).' to '.number_format($price, 2).'.',
+                    today()->toDateString(),
+                    $user
+                );
+            }
+
+            return $this->show($seizureNo, $user);
+        });
+    }
+
+    /**
+     * The item's prices today, for comparing with the seized unit's values: the item master prices,
+     * and for batch items every batch in stock (seized batches flagged) with its own prices.
+     */
+    private function attachCurrentPrices(Collection $seizures, User $user): void
+    {
+        $details = $seizures->flatMap(fn (HpSeizure $seizure) => $seizure->details);
+        if ($details->isEmpty()) {
+            return;
+        }
+        $codes = $details->pluck('item_code')->unique();
+        $items = Item::query()
+            ->where('BC', $user->BC)
+            ->whereIn('item_code', $codes)
+            ->get(['item_code', 'is_batch', 'is_serialized', 'standard_purchase_price', 'standard_sales_price'])
+            ->keyBy('item_code');
+        $seizedBatches = HpSeizureDetail::query()
+            ->where('BC', $user->BC)
+            ->whereIn('item_code', $codes)
+            ->whereNotNull('new_batch_no')
+            ->get(['item_code', 'new_batch_no', 'seizure_no'])
+            ->mapWithKeys(fn (HpSeizureDetail $detail) => [$detail->item_code.'|'.$detail->new_batch_no => $detail->seizure_no]);
+        $batches = ItemBatch::query()
+            ->where('BC', $user->BC)
+            ->whereIn('item_code', $codes)
+            ->where('qty_in_hand', '>', 0)
+            ->with('store:id,name')
+            ->orderBy('id')
+            ->get(['id', 'item_code', 'batch_no', 'store_id', 'purchase_price', 'sales_price', 'qty_in_hand'])
+            ->groupBy('item_code');
+
+        $prices = $items->map(fn (Item $item) => [
+            'is_batch' => (bool) $item->is_batch,
+            'is_serialized' => (bool) $item->is_serialized,
+            'standard_purchase_price' => round((float) $item->standard_purchase_price, 2),
+            'standard_sales_price' => round((float) $item->standard_sales_price, 2),
+            'batches' => $item->is_batch
+                ? $batches->get($item->item_code, collect())->map(fn (ItemBatch $batch) => [
+                    'batch_no' => $batch->batch_no,
+                    'store_name' => $batch->store?->name,
+                    'purchase_price' => round((float) $batch->purchase_price, 2),
+                    'sales_price' => round((float) $batch->sales_price, 2),
+                    'qty_in_hand' => (int) $batch->qty_in_hand,
+                    'seizure_no' => $seizedBatches[$batch->item_code.'|'.$batch->batch_no] ?? null,
+                ])->values()->all()
+                : [],
+        ]);
+
+        foreach ($details as $detail) {
+            $detail->setAttribute('current_prices', $prices->get($detail->item_code));
+        }
+    }
+
+    /**
+     * Whether collected goods are still in the shop ("in_stock", "partly_sold" or "sold"),
+     * the units left, the invoices they were sold on and the agreement figures.
      */
     private function attachStockStatus(Collection $seizures, User $user): void
     {
-        $items = Item::query()
-            ->where('BC', $user->BC)
-            ->whereIn('item_code', $seizures->flatMap(fn (HpSeizure $seizure) => $seizure->details->pluck('item_code'))->unique())
-            ->get(['item_code', 'is_batch', 'is_serialized'])
-            ->keyBy('item_code');
+        $collected = $seizures->filter(fn (HpSeizure $seizure) => $seizure->status === HpSeizure::STATUS_COLLECTED);
+        if ($collected->isEmpty()) {
+            return;
+        }
+        $stock = $this->seizedStock->stockByDetail($user->BC, $collected->flatMap(fn (HpSeizure $seizure) => $seizure->details));
+        $financials = $this->seizedStock->financialsFor($user->BC, $collected);
 
-        foreach ($seizures as $seizure) {
-            if ($seizure->status !== HpSeizure::STATUS_COLLECTED) {
-                continue;
-            }
+        foreach ($collected as $seizure) {
             $statuses = [];
             foreach ($seizure->details as $detail) {
-                $item = $items->get($detail->item_code);
-                $inStock = null;
-                if ($item?->is_serialized && ! empty($detail->serial_numbers)) {
-                    $inStock = TItemSerialMovement::query()
-                        ->where('bc', $user->BC)
-                        ->where('item_code', $detail->item_code)
-                        ->whereIn('item_serial_no', $detail->serial_numbers)
-                        ->get(['qun_in', 'qun_out'])
-                        ->sum(fn ($movement) => $movement->qun_in - $movement->qun_out);
-                } elseif ($detail->new_batch_no) {
-                    $inStock = (int) ItemBatch::query()
-                        ->where('BC', $user->BC)
-                        ->where('item_code', $detail->item_code)
-                        ->where('batch_no', $detail->new_batch_no)
-                        ->sum('qty_in_hand');
-                }
-                $status = $inStock === null ? 'untracked' : ($inStock > 0 ? 'in_stock' : 'sold');
-                $detail->setAttribute('stock_status', $status);
-                $detail->setAttribute('qty_in_stock', $inStock);
-                $statuses[] = $status;
+                $state = $stock[$detail->id] ?? ['qty_in_stock' => 0, 'status' => SeizedStockService::STATUS_SOLD, 'serials' => []];
+                $detail->setAttribute('stock_status', $state['status']);
+                $detail->setAttribute('qty_in_stock', $state['qty_in_stock']);
+                $detail->setAttribute('serials_in_stock', collect($state['serials'])->pluck('serial_no')->unique()->values()->all());
+                $detail->setAttribute('sold_on', collect($detail->sold_invoices ?? [])
+                    ->groupBy(fn (array $entry) => $entry['ref'] ?? $entry['doc'])
+                    ->map(fn (Collection $entries, string $doc) => [
+                        'doc' => $doc,
+                        'type' => $entries->first()['type'] ?? null,
+                        'date' => $entries->first()['date'] ?? null,
+                        'qty' => (int) $entries->sum('qty'),
+                    ])
+                    ->filter(fn (array $row) => $row['qty'] > 0)
+                    ->values()
+                    ->all());
+                $statuses[] = $state['status'];
             }
+            $statuses = collect($statuses);
             $seizure->setAttribute('stock_status', match (true) {
-                in_array('in_stock', $statuses, true) => 'in_stock',
-                $statuses !== [] && collect($statuses)->every(fn ($status) => $status === 'sold') => 'sold',
-                default => 'untracked',
+                $statuses->isEmpty(), $statuses->every(fn ($status) => $status === SeizedStockService::STATUS_SOLD) => SeizedStockService::STATUS_SOLD,
+                $statuses->every(fn ($status) => $status === SeizedStockService::STATUS_IN_STOCK) => SeizedStockService::STATUS_IN_STOCK,
+                default => SeizedStockService::STATUS_PARTLY_SOLD,
             });
+            $seizure->setAttribute('financials', $financials[$seizure->seizure_no] ?? null);
         }
     }
 }

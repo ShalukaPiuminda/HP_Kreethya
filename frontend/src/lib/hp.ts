@@ -314,6 +314,8 @@ export interface HpDetail {
   discount_value?: string | number;
   net_value: string | number;
   serial_numbers?: string[] | null;
+  /** Seized (repossessed) unit this line sold. */
+  seizure_detail_id?: number | null;
 }
 
 export interface HpHistory {

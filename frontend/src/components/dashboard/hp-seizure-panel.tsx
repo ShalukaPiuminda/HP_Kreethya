@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Ban, PackageCheck, PackageX, Printer, RefreshCcw, ShieldAlert } from 'lucide-react';
+import { Ban, Eye, PackageCheck, PackageX, Pencil, Printer, RefreshCcw, ShieldAlert } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationActions,
@@ -14,6 +14,7 @@ import {
   OperationNotice,
 } from '@/components/operation-ui';
 import { SearchSelect } from '@/components/search-select';
+import { CurrentItemPrices, SeizureFinancialsGrid } from '@/components/hp/seized-unit-details';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { money, shortDate, today } from '@/lib/hp';
@@ -23,6 +24,7 @@ import {
   orderOutstanding,
   STOCK_STATUS_LABELS,
   type Seizure,
+  type SeizureDetail,
   type SeizureList,
   seizureApiPath,
   seizurePrintPath,
@@ -60,6 +62,7 @@ export function HpSeizurePanel() {
   const [issuing, setIssuing] = useState<SeizureTarget | null>(null);
   const [collecting, setCollecting] = useState<Seizure | null>(null);
   const [cancelling, setCancelling] = useState<Seizure | null>(null);
+  const [viewing, setViewing] = useState<Seizure | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -198,11 +201,13 @@ export function HpSeizurePanel() {
                   <th className="px-5 py-3">Customer</th>
                   <th className="px-5 py-3">Goods back in stock</th>
                   <th className="px-5 py-3">Balance closed</th>
+                  <th className="px-5 py-3">Interest</th>
                   <th className="px-5 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {loading && !data ? <LoadingTableRow columns={5} label="Loading seized items..." /> : data?.seized.length ? data.seized.map((seizure) => (
+                {loading && !data ? <LoadingTableRow columns={7} label="Loading seized items..." /> : data?.seized.length ? data.seized.map((seizure) => (
                   <tr key={seizure.id} className="align-top hover:bg-slate-50/70">
                     <td className="px-5 py-4"><div className="font-semibold text-slate-900">{seizure.seizure_no}</div><div className="text-xs text-slate-500">{seizure.agreement_no} · collected {shortDate(seizure.collected_date)}</div><div className="text-xs text-slate-500">{seizure.store?.name}</div></td>
                     <td className="px-5 py-4 font-medium text-slate-800">{seizure.customer_name}</td>
@@ -212,7 +217,10 @@ export function HpSeizurePanel() {
                           <div key={detail.id}>
                             <div className="font-medium text-slate-800">{detail.item_description || detail.item_code} × {detail.qty}</div>
                             <div className="text-xs text-slate-500">
-                              Resale {money(detail.resale_price)}{detail.new_batch_no ? ` · batch ${detail.new_batch_no}` : ''}{detail.serial_numbers?.length ? ` · ${detail.serial_numbers.join(', ')}` : ''}
+                              Sold at {money(detail.original_unit_price)} · stock value {money(detail.purchase_value)} · resale <span className="font-semibold text-emerald-700">{money(detail.resale_price)}</span>
+                            </div>
+                            <div className="text-xs text-slate-500">
+                              {detail.qty_in_stock ?? 0} of {detail.qty} in stock{detail.new_batch_no ? ` · batch ${detail.new_batch_no}` : ''}{detail.serial_numbers?.length ? ` · ${detail.serial_numbers.join(', ')}` : ''}
                             </div>
                             {detail.condition_note && <div className="text-xs italic text-slate-500">{detail.condition_note}</div>}
                           </div>
@@ -220,9 +228,21 @@ export function HpSeizurePanel() {
                       </div>
                     </td>
                     <td className="px-5 py-4"><div className="font-semibold text-slate-900">{money(seizure.outstanding_at_seizure)}</div><div className="text-xs text-slate-500">Valued {money(seizure.purchase_value_total)}</div><div className="text-xs font-semibold text-rose-700">Written off {money(seizure.written_off_amount)}</div></td>
-                    <td className="px-5 py-4"><StockBadge status={seizure.stock_status ?? 'untracked'} /></td>
+                    <td className="px-5 py-4">
+                      {seizure.financials ? (
+                        <>
+                          <div className="text-xs text-slate-500">{seizure.financials.instalments_paid} / {seizure.financials.instalments_total} installments paid</div>
+                          <div className="text-xs font-semibold text-emerald-700">Paid {money(seizure.financials.interest_paid)}</div>
+                          <div className="text-xs font-semibold text-rose-700">Unpaid {money(seizure.financials.interest_unpaid)}</div>
+                        </>
+                      ) : <span className="text-xs text-slate-400">—</span>}
+                    </td>
+                    <td className="px-5 py-4"><StockBadge status={seizure.stock_status ?? 'in_stock'} /></td>
+                    <td className="px-5 py-4 text-right">
+                      <button onClick={() => setViewing(seizure)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Eye className="h-4 w-4" /> Details</button>
+                    </td>
                   </tr>
-                )) : <EmptyRow columns={5} text="No goods have been seized yet." />}
+                )) : <EmptyRow columns={7} text="No goods have been seized yet." />}
               </tbody>
             </table>
           )}
@@ -248,6 +268,18 @@ export function HpSeizurePanel() {
             setCollecting(null);
             setTab('seized');
             setNotice({ type: 'success', text: message || `${seizure.seizure_no} collected into stock.` });
+            void load();
+          }}
+        />
+      )}
+      {viewing && (
+        <SeizureDetailsModal
+          seizure={viewing}
+          canUpdate={canUpdate}
+          onClose={() => setViewing(null)}
+          onChanged={(seizure, message) => {
+            setViewing(seizure);
+            setNotice({ type: 'success', text: message });
             void load();
           }}
         />
@@ -310,15 +342,38 @@ export function IssueSeizureOrderModal({ target, onClose, onIssued }: { target: 
   );
 }
 
-type CollectLine = { id: number; purchase_value: string; resale_price: string; condition_note: string };
+/** `serial_numbers`: entered at collection for serialized units the agreement has no serial for. */
+type CollectLine = { id: number; purchase_value: string; resale_price: string; condition_note: string; serial_numbers: string[] };
+
+/** Serialized units on a seized line with no serial number on record (e.g. opening agreements). */
+function missingSerialCount(detail: SeizureDetail): number {
+  if (!detail.current_prices?.is_serialized) return 0;
+  return Math.max(0, detail.qty - (detail.serial_numbers ?? []).filter(Boolean).length);
+}
 
 function CollectSeizureModal({ seizure, stores, onClose, onSaved }: { seizure: Seizure; stores: { id: number; name: string }[]; onClose: () => void; onSaved: (seizure: Seizure, message?: string) => void }) {
   const [date, setDate] = useState(today());
   const [storeId, setStoreId] = useState(stores.length === 1 ? String(stores[0].id) : '');
   const [note, setNote] = useState('');
-  const [lines, setLines] = useState<CollectLine[]>(seizure.details.map((detail) => ({ id: detail.id, purchase_value: '', resale_price: '', condition_note: '' })));
+  const [lines, setLines] = useState<CollectLine[]>(seizure.details.map((detail) => ({
+    id: detail.id,
+    purchase_value: '',
+    resale_price: '',
+    condition_note: '',
+    serial_numbers: Array.from({ length: missingSerialCount(detail) }, () => ''),
+  })));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Where the agreement stands today (installments, interest), so the value can be judged.
+  const [financials, setFinancials] = useState<Seizure['financials']>(undefined);
+
+  useEffect(() => {
+    let active = true;
+    api.get<Seizure>(seizureApiPath(seizure.seizure_no))
+      .then((response) => { if (active) setFinancials(response.data?.financials ?? null); })
+      .catch(() => { if (active) setFinancials(null); });
+    return () => { active = false; };
+  }, [seizure.seizure_no]);
 
   const outstanding = orderOutstanding(seizure);
   const totals = useMemo(() => seizure.details.reduce((sum, detail, index) => ({
@@ -326,7 +381,8 @@ function CollectSeizureModal({ seizure, stores, onClose, onSaved }: { seizure: S
     resale: sum.resale + Number(lines[index]?.resale_price || 0) * detail.qty,
   }), { cost: 0, resale: 0 }), [lines, seizure.details]);
   const writeOff = Math.max(0, round2(outstanding - totals.cost));
-  const complete = storeId !== '' && lines.every((line) => line.purchase_value !== '' && line.resale_price !== '');
+  const complete = storeId !== '' && lines.every((line) =>
+    line.purchase_value !== '' && line.resale_price !== '' && line.serial_numbers.every((serial) => serial.trim() !== ''));
 
   const update = (index: number, patch: Partial<CollectLine>) =>
     setLines((current) => current.map((line, lineIndex) => (lineIndex === index ? { ...line, ...patch } : line)));
@@ -345,6 +401,7 @@ function CollectSeizureModal({ seizure, stores, onClose, onSaved }: { seizure: S
           purchase_value: Number(line.purchase_value),
           resale_price: Number(line.resale_price),
           condition_note: line.condition_note || null,
+          serial_numbers: line.serial_numbers.length ? line.serial_numbers.map((serial) => serial.trim()) : undefined,
         })),
       });
       if (response.data) onSaved(response.data, response.message);
@@ -364,19 +421,45 @@ function CollectSeizureModal({ seizure, stores, onClose, onSaved }: { seizure: S
           <OperationField label="Receive into store" required><SearchSelect value={storeId} onChange={setStoreId} options={stores.map((store) => ({ value: String(store.id), label: store.name }))} placeholder="Select store" searchPlaceholder="Search stores..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
         </div>
 
+        <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+          <h3 className="text-sm font-bold text-slate-900">Agreement position</h3>
+          {financials === undefined ? <p className="text-xs text-slate-500">Loading agreement figures...</p> : <SeizureFinancialsGrid financials={financials} />}
+        </div>
+
         <div className="space-y-3">
           <h3 className="text-sm font-bold text-slate-900">New value of each item</h3>
           {seizure.details.map((detail, index) => (
             <div key={detail.id} className="rounded-xl border border-slate-200 p-4">
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
                 <div><span className="font-semibold text-slate-900">{detail.item_description || detail.item_code}</span> <span className="text-sm text-slate-500">× {detail.qty}</span></div>
-                <div className="text-xs text-slate-500">Sold at {money(detail.original_unit_price)}{detail.serial_numbers?.length ? ` · ${detail.serial_numbers.join(', ')}` : ''}</div>
+                <div className="text-xs text-slate-500">Sold at {money(detail.original_unit_price)}{detail.original_batch_no ? ` · batch ${detail.original_batch_no}` : ''}{detail.serial_numbers?.length ? ` · ${detail.serial_numbers.join(', ')}` : ''}</div>
               </div>
+              <div className="mb-3"><CurrentItemPrices prices={detail.current_prices} /></div>
               <div className="grid gap-3 sm:grid-cols-3">
                 <OperationField label="Stock value (per unit)" required help="Cost it goes back into stock at."><input type="number" min="0" step="0.01" value={lines[index].purchase_value} onChange={(event) => update(index, { purchase_value: event.target.value })} className={inputClass} /></OperationField>
                 <OperationField label="Resale price (per unit)" required><input type="number" min="0" step="0.01" value={lines[index].resale_price} onChange={(event) => update(index, { resale_price: event.target.value })} className={inputClass} /></OperationField>
                 <OperationField label="Condition"><input value={lines[index].condition_note} onChange={(event) => update(index, { condition_note: event.target.value })} placeholder="e.g. scratched door" maxLength={500} className={inputClass} /></OperationField>
               </div>
+              {lines[index].serial_numbers.length > 0 && (
+                <div className="mt-3 space-y-2 rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-3">
+                  <p className="text-xs text-amber-800">
+                    This is a serialized item but the agreement has no serial number for {lines[index].serial_numbers.length === detail.qty ? 'it' : `${lines[index].serial_numbers.length} unit(s)`}.
+                    Enter the serial number from the unit collected; it goes back into stock under this serial.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {lines[index].serial_numbers.map((serial, serialIndex) => (
+                      <OperationField key={serialIndex} label={`Serial number${lines[index].serial_numbers.length > 1 ? ` #${serialIndex + 1}` : ''}`} required>
+                        <input
+                          value={serial}
+                          onChange={(event) => update(index, { serial_numbers: lines[index].serial_numbers.map((value, valueIndex) => (valueIndex === serialIndex ? event.target.value : value)) })}
+                          maxLength={100}
+                          className={inputClass}
+                        />
+                      </OperationField>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -440,12 +523,118 @@ function GoodsList({ seizure }: { seizure: Seizure }) {
   );
 }
 
+/** A collected seizure: agreement figures, each item's values and resale history, and its resale price. */
+function SeizureDetailsModal({ seizure, canUpdate, onClose, onChanged }: { seizure: Seizure; canUpdate: boolean; onClose: () => void; onChanged: (seizure: Seizure, message: string) => void }) {
+  const [editing, setEditing] = useState<number | null>(null);
+
+  return (
+    <OperationModal title={`Seized goods · ${seizure.seizure_no}`} description={`${seizure.agreement_no} · ${seizure.customer_name}`} onClose={onClose} width="max-w-4xl">
+      <div className="space-y-5 p-6">
+        <div className="grid gap-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 text-sm sm:grid-cols-4">
+          <SummaryLine label="Collected" value={shortDate(seizure.collected_date)} />
+          <SummaryLine label="Store" value={seizure.store?.name ?? '—'} />
+          <SummaryLine label="Balance closed" value={money(seizure.outstanding_at_seizure)} />
+          <SummaryLine label="Written off" value={money(seizure.written_off_amount)} strong />
+        </div>
+
+        <section className="space-y-3 rounded-xl border border-slate-200 p-4">
+          <h3 className="text-sm font-bold text-slate-900">Agreement at seizure</h3>
+          <SeizureFinancialsGrid financials={seizure.financials} />
+        </section>
+
+        <section className="space-y-3">
+          <h3 className="text-sm font-bold text-slate-900">Items</h3>
+          {seizure.details.map((detail) => (
+            <div key={detail.id} className="space-y-3 rounded-xl border border-slate-200 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-slate-900">{detail.item_description || detail.item_code} × {detail.qty}</div>
+                  <div className="text-xs text-slate-500">
+                    {detail.item_code}{detail.new_batch_no ? ` · batch ${detail.new_batch_no}` : ''}{detail.serial_numbers?.length ? ` · ${detail.serial_numbers.join(', ')}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-500">{detail.qty_in_stock ?? 0} of {detail.qty} in stock</span>
+                  <StockBadge status={detail.stock_status ?? 'in_stock'} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                <SummaryLine label="Original sale price" value={money(detail.original_unit_price)} />
+                <SummaryLine label="Purchase (stock) value" value={money(detail.purchase_value)} />
+                <SummaryLine label="Resale price" value={money(detail.resale_price)} strong />
+                <SummaryLine label="Expected margin" value={money(Number(detail.resale_price) - Number(detail.purchase_value))} />
+              </div>
+              {detail.condition_note && <div className="text-xs italic text-slate-500">Condition: {detail.condition_note}</div>}
+              <CurrentItemPrices prices={detail.current_prices} />
+              {detail.sold_on && detail.sold_on.length > 0 && (
+                <div className="text-xs text-slate-600">
+                  Sold on {detail.sold_on.map((sale) => `${sale.doc} (${sale.qty}${sale.date ? `, ${shortDate(sale.date)}` : ''})`).join(', ')}
+                </div>
+              )}
+              {canUpdate && (detail.qty_in_stock ?? 0) > 0 && (
+                editing === detail.id ? (
+                  <ResalePriceForm
+                    seizure={seizure}
+                    detail={detail}
+                    onCancel={() => setEditing(null)}
+                    onSaved={(updated, message) => {
+                      setEditing(null);
+                      onChanged(updated, message);
+                    }}
+                  />
+                ) : (
+                  <button onClick={() => setEditing(detail.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                    <Pencil className="h-3.5 w-3.5" /> Change resale price
+                  </button>
+                )
+              )}
+            </div>
+          ))}
+        </section>
+      </div>
+    </OperationModal>
+  );
+}
+
+function ResalePriceForm({ seizure, detail, onCancel, onSaved }: { seizure: Seizure; detail: SeizureDetail; onCancel: () => void; onSaved: (seizure: Seizure, message: string) => void }) {
+  const [price, setPrice] = useState(String(Number(detail.resale_price)));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await api.patch<Seizure>(seizureApiPath(seizure.seizure_no, `details/${detail.id}/price`), { resale_price: Number(price) });
+      if (response.data) onSaved(response.data, response.message || 'Resale price updated.');
+    } catch (submitError) {
+      setError(getApiErrorMessage(submitError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-2 rounded-xl bg-slate-50 p-3">
+      {error && <OperationNotice type="error">{error}</OperationNotice>}
+      <div className="flex flex-wrap items-end gap-2">
+        <OperationField label="New resale price (per unit)" required help="Sales and HP screens sell this unit at this price.">
+          <input type="number" min="0" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} className={inputClass} autoFocus />
+        </OperationField>
+        <button type="submit" disabled={saving || price === ''} className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{saving ? 'Saving...' : 'Save price'}</button>
+        <button type="button" onClick={onCancel} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-white">Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 function StockBadge({ status }: { status: NonNullable<Seizure['stock_status']> }) {
   const classes = status === 'in_stock'
     ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
     : status === 'sold'
       ? 'bg-indigo-50 text-indigo-700 ring-indigo-200'
-      : 'bg-slate-100 text-slate-600 ring-slate-200';
+      : 'bg-amber-50 text-amber-700 ring-amber-200';
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${classes}`}>{STOCK_STATUS_LABELS[status]}</span>;
 }
 

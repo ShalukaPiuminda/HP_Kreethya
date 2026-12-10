@@ -33,6 +33,62 @@ export interface StockBatch {
   seizure_no?: string | null;
 }
 
+/** Where a seized (repossessed) agreement stood: frozen when the goods were collected. */
+export interface SeizureFinancials {
+  invoice_date: string | null;
+  net_amount: number;
+  contract_amount: number;
+  down_payment: number;
+  down_payment_outstanding: number;
+  document_charge: number;
+  hp_amount: number;
+  monthly_instalment: number;
+  instalments_total: number;
+  instalments_paid: number;
+  instalments_part_paid: number;
+  instalments_remaining: number;
+  instalment_paid_amount: number;
+  instalment_remaining_amount: number;
+  total_paid: number;
+  interest_total: number;
+  interest_paid: number;
+  interest_unpaid: number;
+  capital_paid: number;
+  capital_unpaid: number;
+}
+
+/** History of a seized unit, shown when it is sold again. */
+export interface SeizedUnitInfo {
+  seizure_no: string;
+  invoice_no: string;
+  agreement_no: string | null;
+  customer_code: string | null;
+  customer_name: string | null;
+  collected_date: string | null;
+  item_description: string | null;
+  qty: number;
+  sold_qty: number;
+  original_unit_price: number;
+  purchase_value: number;
+  resale_price: number;
+  condition_note: string | null;
+  outstanding_at_seizure: number;
+  written_off_amount: number;
+  financials: SeizureFinancials | null;
+}
+
+/** Repossessed units of an item still in stock, each with its own resale price. */
+export interface SeizedUnit {
+  seizure_detail_id: number;
+  seizure_no: string;
+  store_id: number;
+  batch_no: string | null;
+  serial_numbers: string[];
+  qty_available: number;
+  resale_price: number;
+  info: SeizedUnitInfo;
+}
+
 export interface StockSerial {
   serial_no: string;
   store_id: number;
@@ -77,6 +133,8 @@ export interface StockItem {
   stores: StockStore[];
   batches: StockBatch[];
   available_serials: StockSerial[];
+  /** Repossessed units still in stock (see lib/hp-seizures). */
+  seized_units?: SeizedUnit[];
 }
 
 export interface StockMovement {

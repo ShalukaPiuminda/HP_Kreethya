@@ -53,11 +53,25 @@ class HpSeizureController extends BaseController
             'items.*.purchase_value' => ['required', 'numeric', 'min:0'],
             'items.*.resale_price' => ['required', 'numeric', 'min:0'],
             'items.*.condition_note' => ['nullable', 'string', 'max:500'],
+            // Only for serialized items whose agreement line has no serial numbers on record.
+            'items.*.serial_numbers' => ['nullable', 'array'],
+            'items.*.serial_numbers.*' => ['nullable', 'string', 'max:100'],
         ]);
 
         $seizure = $this->seizures->collect($seizureNo, $validated, $request->user());
 
         return $this->successResponse($seizure, "Goods collected under {$seizure->seizure_no} and received into stock.");
+    }
+
+    public function updatePrice(Request $request, string $seizureNo, int $detail)
+    {
+        $validated = $request->validate([
+            'resale_price' => ['required', 'numeric', 'min:0'],
+        ]);
+
+        $seizure = $this->seizures->updateResalePrice($seizureNo, $detail, (float) $validated['resale_price'], $request->user());
+
+        return $this->successResponse($seizure, "Resale price updated on {$seizure->seizure_no}.");
     }
 
     public function cancel(Request $request, string $seizureNo)

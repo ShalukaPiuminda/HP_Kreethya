@@ -34,7 +34,8 @@ class SalesService
         private readonly ItemPricingService $pricingService,
         private readonly DocumentReversalService $reversalService,
         private readonly DocumentNumberService $documentNumbers,
-        private readonly InventoryLedgerService $inventoryLedger
+        private readonly InventoryLedgerService $inventoryLedger,
+        private readonly SeizedStockService $seizedStock
     ) {}
 
     public function createAdvance(array $data, User $user): TAdvancCusPayment
@@ -139,6 +140,17 @@ class SalesService
             $qty = (int) $line['qty'];
             $batchNo = $item->is_batch ? ($line['batch_no'] ?? null) : null;
             $priceType = $this->pricingService->normalizePriceType($item, $line['price_type'] ?? null);
+            // Repossessed units sell at their own resale price, outside the item's price rules.
+            $seizedMatches = $this->seizedStock->resolveLine(
+                $user->BC,
+                $item,
+                $batchNo,
+                $line['serial_numbers'] ?? [],
+                $qty,
+                isset($line['seizure_detail_id']) ? (int) $line['seizure_detail_id'] : null,
+                $index
+            );
+            $isSeized = $seizedMatches !== [];
 
             if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
                 if ($item->min_sales_qty !== null && $qty < (int) $item->min_sales_qty) {
@@ -169,7 +181,7 @@ class SalesService
                     ]);
                 }
 
-                $priceMode = $item->default_batch_price_mode ?: 'batch';
+                $priceMode = $isSeized ? 'batch' : ($item->default_batch_price_mode ?: 'batch');
                 $rangeBatch = $batch;
 
                 if ($priceMode === 'average') {
@@ -206,21 +218,25 @@ class SalesService
                 }
             } else {
                 $unitPrice = round(
-                    (float) ($line['unit_price'] ?? $this->pricingService->standardPrice($item, $priceType)),
+                    (float) ($line['unit_price'] ?? ($isSeized
+                        ? $seizedMatches[0]['detail']->resale_price
+                        : $this->pricingService->standardPrice($item, $priceType))),
                     2
                 );
             }
 
-            $this->pricingService->assertTierRules(
-                $item,
-                $priceType,
-                $qty,
-                $unitPrice,
-                $index,
-                $item->is_batch ? $rangeBatch ?? $batch ?? null : null
-            );
+            if (! $isSeized) {
+                $this->pricingService->assertTierRules(
+                    $item,
+                    $priceType,
+                    $qty,
+                    $unitPrice,
+                    $index,
+                    $item->is_batch ? $rangeBatch ?? $batch ?? null : null
+                );
+            }
 
-            if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
+            if (! $isSeized && $item->sales_criteria_enabled && ! $item->wholesale_enabled) {
                 if ($item->min_sales_price !== null && $unitPrice < (float) $item->min_sales_price) {
                     throw ValidationException::withMessages([
                         "items.{$index}.unit_price" => "Minimum sales price for {$item->item_description} is {$item->min_sales_price}.",
@@ -265,6 +281,7 @@ class SalesService
                 'net_value' => $netValue,
                 'batch_no' => $batchNo,
                 'serial_numbers' => $line['serial_numbers'] ?? [],
+                'seized' => $seizedMatches,
             ];
             $grossAmount += $lineGross;
         }
@@ -370,9 +387,11 @@ class SalesService
                 'discount_type' => $line['discount_type'],
                 'discount_value' => $line['discount_value'],
                 'Net_value' => $line['net_value'],
+                'seizure_detail_id' => $line['seized'][0]['detail']->id ?? null,
                 'BC' => $user->BC,
                 'UID' => $user->username,
             ]);
+            $this->seizedStock->recordSale($line['seized'], $invoiceNo, 'SALE', $data['invoice_date'], $user->username);
 
             try {
                 $costOfSales += $this->stockService->dispatchStock(
@@ -580,6 +599,7 @@ class SalesService
                 }
             }
             $this->warrantyService->reverseSale($invoiceNo, $user->BC, $user->username);
+            $this->seizedStock->reverseDocument($user->BC, $invoiceNo, $user->username);
 
             $cheque = $this->reversalService->cancelPendingCheque(
                 'SALE',
@@ -1078,6 +1098,17 @@ class SalesService
                         "items.{$line['index']}.invoice_detail_id" => $exception->getMessage(),
                     ]);
                 }
+                // A returned repossessed unit is back in stock as seized goods.
+                $this->seizedStock->recordReturn(
+                    $user->BC,
+                    $invoice->Invoice_no,
+                    $returnNo,
+                    $detail->seizure_detail_id ? (int) $detail->seizure_detail_id : null,
+                    (int) $line['qty'],
+                    $line['serial_numbers'] ?? [],
+                    $data['return_date'],
+                    $user->username
+                );
 
                 $this->warrantyService->recordReturn(
                     $invoice->Invoice_no,

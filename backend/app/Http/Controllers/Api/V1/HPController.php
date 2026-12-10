@@ -719,6 +719,7 @@ class HPController extends BaseController
             'items.*.discount' => ['nullable', 'numeric', 'min:0'],
             'items.*.discount_type' => ['nullable', Rule::in(['amount', 'percent'])],
             'items.*.batch_no' => ['nullable', 'string', 'max:50'],
+            'items.*.seizure_detail_id' => ['nullable', 'integer'],
             'items.*.serial_numbers' => ['nullable', 'array'],
             'items.*.serial_numbers.*' => ['required', 'string', 'max:100', 'distinct'],
             'cheque' => ['nullable', 'array'],

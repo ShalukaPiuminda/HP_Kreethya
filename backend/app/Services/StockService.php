@@ -24,7 +24,10 @@ class StockService
      */
     private const PRICE_SETTING_TRANS_CODES = ['GRN', 'OPS'];
 
-    public function __construct(private PriceRevisionService $priceRevisionService)
+    public function __construct(
+        private PriceRevisionService $priceRevisionService,
+        private SeizedStockService $seizedStockService
+    )
     {
     }
 
@@ -247,11 +250,11 @@ class StockService
     }
 
     /**
-     * Stock that came back through an HP seizure, keyed "item_code|batch_no" and "item_code|serial_no"
-     * with the seizure number. A serial counts only while its latest receipt is the seizure
-     * (once it is sold and later received another way it is ordinary stock again).
+     * Stock that came back through an HP seizure and is not sold yet, keyed "item_code|batch_no"
+     * and "item_code|serial_no" with the seizure number, plus the seized units per item code
+     * (resale price and where they came from) for the sale screens.
      *
-     * @return array{batches: array<string, string>, serials: array<string, string>}
+     * @return array{batches: array<string, string>, serials: array<string, string>, units: array<string, array>}
      */
     private function seizedStock(string $BC, Collection $itemCodes): array
     {
@@ -263,32 +266,17 @@ class StockService
             ->mapWithKeys(fn (HpSeizureDetail $detail) => [$detail->item_code.'|'.$detail->new_batch_no => $detail->seizure_no])
             ->all();
 
-        $seizeReceipts = TItemSerialMovement::query()
-            ->where('bc', $BC)
-            ->whereIn('item_code', $itemCodes)
-            ->where('trans_code', 'HP-SEIZE')
-            ->where('qun_in', '>', 0)
-            ->get(['id', 'item_code', 'item_serial_no', 'trans_no']);
+        $units = $this->seizedStockService->unitsForSale($BC, $itemCodes);
         $serials = [];
-        if ($seizeReceipts->isNotEmpty()) {
-            $latestReceipt = TItemSerialMovement::query()
-                ->where('bc', $BC)
-                ->whereIn('item_code', $seizeReceipts->pluck('item_code')->unique())
-                ->whereIn('item_serial_no', $seizeReceipts->pluck('item_serial_no')->unique())
-                ->where('qun_in', '>', 0)
-                ->selectRaw('item_code, item_serial_no, MAX(id) as latest_id')
-                ->groupBy('item_code', 'item_serial_no')
-                ->get()
-                ->mapWithKeys(fn ($row) => [$row->item_code.'|'.$row->item_serial_no => (int) $row->latest_id]);
-            foreach ($seizeReceipts as $receipt) {
-                $key = $receipt->item_code.'|'.$receipt->item_serial_no;
-                if (($latestReceipt[$key] ?? null) === (int) $receipt->id) {
-                    $serials[$key] = $receipt->trans_no;
+        foreach ($units as $itemCode => $itemUnits) {
+            foreach ($itemUnits as $unit) {
+                foreach ($unit['serial_numbers'] as $serialNo) {
+                    $serials[$itemCode.'|'.$serialNo] = $unit['seizure_no'];
                 }
             }
         }
 
-        return ['batches' => $batches, 'serials' => $serials];
+        return ['batches' => $batches, 'serials' => $serials, 'units' => $units];
     }
 
     public function getInventorySnapshot(string $BC, ?string $search = null, bool $reorderOnly = false): array
@@ -333,9 +321,9 @@ class StockService
             ->filter(fn (TItemSerialMovement $serial) => (int) $serial->qty_in_hand > 0)
             ->groupBy('item_code');
 
-        ['batches' => $seizedBatches, 'serials' => $seizedSerials] = $this->seizedStock($BC, $itemCodes);
+        ['batches' => $seizedBatches, 'serials' => $seizedSerials, 'units' => $seizedUnits] = $this->seizedStock($BC, $itemCodes);
 
-        return $items->map(function (Item $item) use ($movementTotals, $batches, $stores, $serials, $seizedBatches, $seizedSerials) {
+        return $items->map(function (Item $item) use ($movementTotals, $batches, $stores, $serials, $seizedBatches, $seizedSerials, $seizedUnits) {
             $itemBatches = $batches->get($item->item_code, collect());
             $itemSerials = $serials->get($item->item_code, collect())
                 ->map(function ($serial) use ($stores, $seizedSerials) {
@@ -446,6 +434,8 @@ class StockService
                 'stores' => $storeRows,
                 'batches' => $batchRows,
                 'available_serials' => $itemSerials,
+                // Repossessed units still in stock, each with its own resale price.
+                'seized_units' => $seizedUnits[$item->item_code] ?? [],
             ];
         })->all();
     }

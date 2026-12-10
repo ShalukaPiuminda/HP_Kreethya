@@ -43,7 +43,8 @@ class HPService
         private readonly ItemPricingService $pricingService,
         private readonly DocumentReversalService $reversalService,
         private readonly DocumentNumberService $documentNumbers,
-        private readonly InventoryLedgerService $inventoryLedger
+        private readonly InventoryLedgerService $inventoryLedger,
+        private readonly SeizedStockService $seizedStock
     ) {}
 
     public function calculate(array $data, string $branchCode): array
@@ -340,9 +341,11 @@ class HPService
                 'discount_value' => $line['discount_value'],
                 'net_value' => $line['net_value'],
                 'is_cash_converted' => false,
+                'seizure_detail_id' => $line['seized'][0]['detail']->id ?? null,
                 'BC' => $user->BC,
                 'UID' => $user->username,
             ]);
+            $this->seizedStock->recordSale($line['seized'], $invoiceNo, 'HP-SALE', $data['invoice_date'], $user->username);
 
             try {
                 $costOfSales += $this->stockService->dispatchStock(
@@ -578,6 +581,7 @@ class HPService
                 }
             }
             $this->warrantyService->reverseSale($invoiceNo, $user->BC, $user->username);
+            $this->seizedStock->reverseDocument($user->BC, $invoiceNo, $user->username);
 
             // The 1st installment taken at sale is part of the agreement: its GL / ledger go too.
             $atSale = THpInstallmentPayment::query()
@@ -2104,6 +2108,17 @@ class HPService
                 } catch (\InvalidArgumentException|\RuntimeException $exception) {
                     throw ValidationException::withMessages(['items' => $exception->getMessage()]);
                 }
+                // A returned repossessed unit is back in stock as seized goods.
+                $this->seizedStock->recordReturn(
+                    $user->BC,
+                    $agreement->invoice_no,
+                    $returnNo,
+                    $detail->seizure_detail_id ? (int) $detail->seizure_detail_id : null,
+                    $qty,
+                    $serialNumbers,
+                    $data['return_date'],
+                    $user->username
+                );
 
                 $this->warrantyService->recordReturn(
                     $agreement->invoice_no,
@@ -2514,6 +2529,17 @@ class HPService
             $batchNo = $item->is_batch ? ($line['batch_no'] ?? null) : null;
             $serialNumbers = $line['serial_numbers'] ?? [];
             $priceType = $this->pricingService->normalizePriceType($item, $line['price_type'] ?? null);
+            // Repossessed units sell at their own resale price, outside the item's price rules.
+            $seizedMatches = $this->seizedStock->resolveLine(
+                $user->BC,
+                $item,
+                $batchNo,
+                $serialNumbers,
+                $qty,
+                isset($line['seizure_detail_id']) ? (int) $line['seizure_detail_id'] : null,
+                $index
+            );
+            $isSeized = $seizedMatches !== [];
             if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
                 if ($item->min_sales_qty !== null && $qty < (int) $item->min_sales_qty) {
                     throw ValidationException::withMessages([
@@ -2539,19 +2565,23 @@ class HPService
                 }
                 $unitPrice = round($this->pricingService->batchPrice($batch, $priceType), 2);
             } else {
-                $unitPrice = round((float) ($line['unit_price'] ?? $this->pricingService->standardPrice($item, $priceType)), 2);
+                $unitPrice = round((float) ($line['unit_price'] ?? ($isSeized
+                    ? $seizedMatches[0]['detail']->resale_price
+                    : $this->pricingService->standardPrice($item, $priceType))), 2);
             }
 
-            $this->pricingService->assertTierRules(
-                $item,
-                $priceType,
-                $qty,
-                $unitPrice,
-                $index,
-                $item->is_batch ? $batch ?? null : null
-            );
+            if (! $isSeized) {
+                $this->pricingService->assertTierRules(
+                    $item,
+                    $priceType,
+                    $qty,
+                    $unitPrice,
+                    $index,
+                    $item->is_batch ? $batch ?? null : null
+                );
+            }
 
-            if ($item->sales_criteria_enabled && ! $item->wholesale_enabled) {
+            if (! $isSeized && $item->sales_criteria_enabled && ! $item->wholesale_enabled) {
                 if ($item->min_sales_price !== null && $unitPrice < (float) $item->min_sales_price) {
                     throw ValidationException::withMessages([
                         "items.{$index}.unit_price" => "Minimum sales price for {$item->item_description} is {$item->min_sales_price}.",
@@ -2590,6 +2620,7 @@ class HPService
                 'discount_type' => $discountType,
                 'discount_value' => $discountValue,
                 'net_value' => $net,
+                'seized' => $seizedMatches,
             ];
         }
         return $prepared;
