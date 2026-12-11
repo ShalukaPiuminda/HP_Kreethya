@@ -716,8 +716,8 @@ class PurchaseService
         $payments = TSupplierPayment::query()
             ->where('BC', $BC)
             ->where('Supplier_Code', $supplierCode)
-            ->when($from, fn ($query) => $query->whereDate('Payment_date', '>=', $from))
-            ->when($to, fn ($query) => $query->whereDate('Payment_date', '<=', $to))
+            ->when($from, fn ($query) => $query->whereDateIndexed('Payment_date', '>=', $from))
+            ->when($to, fn ($query) => $query->whereDateIndexed('Payment_date', '<=', $to))
             ->when(! $includeCancelled, fn ($query) => $query->posted())
             ->with(['allocations.purchase', 'bankAccount', 'cheques.sourceBranch', 'revisions'])
             ->orderBy('Payment_date')
@@ -751,8 +751,8 @@ class PurchaseService
                     ->where('BC', $BC)
                     ->where('Supplier_Code', $supplierCode)
                     ->where('status', TSupplierPayment::STATUS_CANCELLED)
-                    ->when($from, fn ($query) => $query->whereDate('Payment_date', '>=', $from))
-                    ->when($to, fn ($query) => $query->whereDate('Payment_date', '<=', $to))
+                    ->when($from, fn ($query) => $query->whereDateIndexed('Payment_date', '>=', $from))
+                    ->when($to, fn ($query) => $query->whereDateIndexed('Payment_date', '<=', $to))
                     ->count(),
                 'total_paid' => round((float) $posted->sum('Payment_Amount'), 2),
                 'cash' => round((float) $posted->sum('cash_payment'), 2),

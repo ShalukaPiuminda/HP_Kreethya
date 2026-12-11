@@ -143,6 +143,9 @@ return [
     |
     */
 
+    // Queries slower than this (ms) are logged to storage/logs/slow-queries-*.log. 0 disables.
+    'slow_query_ms' => (int) env('DB_SLOW_QUERY_MS', 500),
+
     'migrations' => [
         'table' => 'migrations',
         'update_date_on_publish' => true,

@@ -24,8 +24,8 @@ class SmsController extends BaseController
             ->where('BC', $request->user()->BC)
             ->when($request->query('type'), fn ($query, string $type) => $query->where('type', $type))
             ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
-            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDate('created_at', '>=', $date))
-            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDate('created_at', '<=', $date))
+            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('created_at', '>=', $date))
+            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('created_at', '<=', $date))
             ->when($request->query('search'), function ($query, string $search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('invoice_no', 'like', "%{$search}%")
@@ -110,8 +110,8 @@ class SmsController extends BaseController
         $base = SmsLog::query()->where('BC', $request->user()->BC);
 
         return $this->successResponse([
-            'today_sent' => (clone $base)->whereDate('created_at', today())->where('status', 'sent')->count(),
-            'today_failed' => (clone $base)->whereDate('created_at', today())->where('status', 'failed')->count(),
+            'today_sent' => (clone $base)->whereDateIndexed('created_at', today())->where('status', 'sent')->count(),
+            'today_failed' => (clone $base)->whereDateIndexed('created_at', today())->where('status', 'failed')->count(),
             'month_sent' => (clone $base)->where('created_at', '>=', today()->startOfMonth())->where('status', 'sent')->count(),
             'total' => (clone $base)->count(),
         ]);

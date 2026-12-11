@@ -48,6 +48,7 @@ import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
 import { SearchSelect } from '@/components/search-select';
 import { ItemFormModal, type Item, type ItemFormState } from '@/components/item-form-modal';
 import { ScanInput } from '@/components/scan-input';
+import { clearPurchasePriceHintCache, LastPurchaseCostHint } from '@/components/purchase-price-history-modal';
 import { findItemByScan } from '@/lib/barcode';
 import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 import { GrnDetailModal } from '@/components/grn-detail-modal';
@@ -645,6 +646,7 @@ export default function PurchasesPage() {
             }
           : null,
       });
+      clearPurchasePriceHintCache();
 
       setShowForm(false);
       await loadData();
@@ -1339,6 +1341,13 @@ export default function PurchasesPage() {
                             placeholder="0.00"
                             required
                           />
+                          {line.item_code && (
+                            <LastPurchaseCostHint
+                              itemCode={line.item_code}
+                              itemName={item?.item_description}
+                              enteredPrice={line.unit_price}
+                            />
+                          )}
                         </OperationField>
 
                         <OperationField label="Line Discount" className="lg:col-span-2">

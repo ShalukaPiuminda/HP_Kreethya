@@ -814,12 +814,13 @@ class StockService
 
     private function storeQuantity(string $itemCode, int $storeId, string $BC): int
     {
+        // Sum in SQL instead of hydrating every movement row. The row lock still
+        // covers the scanned range (idx_movement_bc_item_store_date keeps it tight).
         return (int) TItemMovement::where('item_code', $itemCode)
             ->where('store_id', $storeId)
             ->where('BC', $BC)
             ->lockForUpdate()
-            ->get()
-            ->sum(fn (TItemMovement $movement) => $movement->qun_in - $movement->qun_out);
+            ->sum(DB::raw('qun_in - qun_out'));
     }
 
     private function serialQuantity(string $itemCode, string $serialNo, string $BC, ?int $storeId = null): int
@@ -828,8 +829,7 @@ class StockService
             ->where('item_serial_no', $serialNo)
             ->where('bc', $BC)
             ->when($storeId, fn ($query) => $query->where('store_id', $storeId))
-            ->get()
-            ->sum(fn (TItemSerialMovement $movement) => $movement->qun_in - $movement->qun_out);
+            ->sum(DB::raw('qun_in - qun_out'));
     }
 
     private function recordMovement(

@@ -31,8 +31,8 @@ class JournalController extends BaseController
             ->where('BC', $request->user()->BC)
             ->with('lines.account:code,description')
             ->when($filters['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
-            ->when($filters['from'] ?? null, fn ($q, $d) => $q->whereDate('date', '>=', $d))
-            ->when($filters['to'] ?? null, fn ($q, $d) => $q->whereDate('date', '<=', $d))
+            ->when($filters['from'] ?? null, fn ($q, $d) => $q->whereDateIndexed('date', '>=', $d))
+            ->when($filters['to'] ?? null, fn ($q, $d) => $q->whereDateIndexed('date', '<=', $d))
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w
                 ->where('jv_no', 'like', "%{$search}%")
                 ->orWhere('narration', 'like', "%{$search}%")

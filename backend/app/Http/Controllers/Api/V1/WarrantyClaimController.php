@@ -52,8 +52,8 @@ class WarrantyClaimController extends BaseController
                     ? $query->whereIn('wc.status', WarrantyClaimService::OPEN_STATUSES)
                     : $query->where('wc.status', $status);
             })
-            ->when($request->query('from'), fn ($query, $from) => $query->whereDate('wc.claim_date', '>=', $from))
-            ->when($request->query('to'), fn ($query, $to) => $query->whereDate('wc.claim_date', '<=', $to))
+            ->when($request->query('from'), fn ($query, $from) => $query->whereDateIndexed('wc.claim_date', '>=', $from))
+            ->when($request->query('to'), fn ($query, $to) => $query->whereDateIndexed('wc.claim_date', '<=', $to))
             ->select('wc.*', 'i.item_description', 's.name as supplier_name')
             // Other claims on the same unit: same serial, or the same invoice line for non-serial items.
             ->selectSub(function ($query) {
@@ -91,7 +91,7 @@ class WarrantyClaimController extends BaseController
         $overdue = WarrantyClaim::query()
             ->where('BC', $request->user()->BC)
             ->where('status', 'sent_to_supplier')
-            ->whereDate('sent_date', '<', now()->subDays(30))
+            ->whereDateIndexed('sent_date', '<', now()->subDays(30))
             ->count();
 
         return $this->successResponse([

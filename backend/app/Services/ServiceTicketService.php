@@ -61,8 +61,8 @@ class ServiceTicketService
                         ->orWhere('item_code', 'like', "%{$search}%");
                 });
             })
-            ->when($filters['date_from'] ?? null, fn (Builder $query, string $date) => $query->whereDate('return_date', '>=', $date))
-            ->when($filters['date_to'] ?? null, fn (Builder $query, string $date) => $query->whereDate('return_date', '<=', $date))
+            ->when($filters['date_from'] ?? null, fn (Builder $query, string $date) => $query->whereDateIndexed('return_date', '>=', $date))
+            ->when($filters['date_to'] ?? null, fn (Builder $query, string $date) => $query->whereDateIndexed('return_date', '<=', $date))
             ->orderByRaw("CASE status
                 WHEN 'received' THEN 1
                 WHEN 'dispatched_to_supplier' THEN 2

@@ -838,7 +838,7 @@ class WarrantyService
             ->where('pd.BC', $BC)
             ->where('pd.Item_code', $item->item_code)
             ->when($item->is_batch && $batchNo, fn ($query) => $query->where('pd.batch_no', $batchNo))
-            ->whereDate('ps.Invoice_date', '<=', $saleDate)
+            ->whereDateIndexed('ps.Invoice_date', '<=', $saleDate)
             ->orderByDesc('ps.Invoice_date')
             ->orderByDesc('pd.id')
             ->select('ps.Invoice_no', 'ps.Invoice_date', 'ps.supplier_code')

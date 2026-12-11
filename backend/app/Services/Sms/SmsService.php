@@ -310,7 +310,7 @@ class SmsService
                 ->where('invoice_no', $agreement->invoice_no)
                 ->where('BC', $agreement->BC)
                 ->whereIn('status', ['pending', 'partial'])
-                ->whereDate('instalment_date', '<', today())
+                ->whereDateIndexed('instalment_date', '<', today())
                 ->orderBy('instalment_date')
                 ->get(['id', 'instalment_date', 'balance_amount']);
             if ($overdue->isEmpty()) {

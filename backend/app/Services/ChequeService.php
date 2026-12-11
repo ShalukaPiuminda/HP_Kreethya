@@ -375,8 +375,8 @@ class ChequeService
                         ->orWhere('acc_no', 'like', "%{$search}%");
                 });
             })
-            ->when($filters['date_from'] ?? null, fn (Builder $builder, string $date) => $builder->whereDate($dateColumn, '>=', $date))
-            ->when($filters['date_to'] ?? null, fn (Builder $builder, string $date) => $builder->whereDate($dateColumn, '<=', $date));
+            ->when($filters['date_from'] ?? null, fn (Builder $builder, string $date) => $builder->whereDateIndexed($dateColumn, '>=', $date))
+            ->when($filters['date_to'] ?? null, fn (Builder $builder, string $date) => $builder->whereDateIndexed($dateColumn, '<=', $date));
     }
 
     private function statusSummary(Builder $query): array

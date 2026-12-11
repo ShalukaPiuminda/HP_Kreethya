@@ -32,8 +32,8 @@ class PurchaseReceiptController extends BaseController
             })
             ->when($request->query('supplier_code'), fn ($query, string $supplierCode) => $query->where('supplier_code', $supplierCode))
             ->when($request->query('payment_status'), fn ($query, string $status) => $query->where('payment_status', $status))
-            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDate('Invoice_date', '>=', $date))
-            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDate('Invoice_date', '<=', $date))
+            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('Invoice_date', '>=', $date))
+            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('Invoice_date', '<=', $date))
             ->orderByDesc('Invoice_date')
             ->orderByDesc('id')
             ->paginate(min(max((int) $request->integer('per_page', 25), 1), 100));

@@ -28,8 +28,8 @@ class SupplierPaymentController extends BaseController
             })
             ->when($request->query('supplier_code'), fn ($query, string $supplierCode) => $query->where('Supplier_Code', $supplierCode))
             ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
-            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDate('Payment_date', '>=', $date))
-            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDate('Payment_date', '<=', $date))
+            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('Payment_date', '>=', $date))
+            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('Payment_date', '<=', $date))
             ->orderByDesc('Payment_date')
             ->orderByDesc('id')
             ->paginate(min(max((int) $request->integer('per_page', 25), 1), 100));

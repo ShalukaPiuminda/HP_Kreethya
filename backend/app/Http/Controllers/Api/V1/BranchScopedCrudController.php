@@ -12,6 +12,8 @@ use Illuminate\Http\Request;
 
 abstract class BranchScopedCrudController extends BaseController
 {
+    protected const ALL_RECORDS_LIMIT = 5000;
+
     abstract protected function modelClass(): string;
 
     abstract protected function rules(?Model $model = null): array;
@@ -228,8 +230,10 @@ abstract class BranchScopedCrudController extends BaseController
         );
 
         if ($request->boolean('all')) {
+            // Hard ceiling so ?all=1 on a large table (customers, items) cannot
+            // pull the whole table into memory. Dropdown masters stay far below it.
             return $this->successResponse(
-                $query->get(),
+                $query->limit(self::ALL_RECORDS_LIMIT)->get(),
                 ucfirst($this->resourceName()).' records retrieved successfully.'
             );
         }

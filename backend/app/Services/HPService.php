@@ -2232,7 +2232,7 @@ class HPService
                 ->count(),
             'overdue_amount' => round((float) (clone $installments)
                 ->whereIn('status', ['pending', 'partial'])
-                ->whereDate('instalment_date', '<', today())
+                ->whereDateIndexed('instalment_date', '<', today())
                 ->sum('balance_amount'), 2),
             'due_today' => (clone $installments)
                 ->whereIn('status', ['pending', 'partial'])
@@ -2476,7 +2476,7 @@ class HPService
             ->where('invoice_no', $agreement->invoice_no)
             ->whereIn('status', ['pending', 'partial'])
             ->where('is_waived', false)
-            ->whereDate('instalment_date', '<', today())
+            ->whereDateIndexed('instalment_date', '<', today())
             ->where('balance_amount', '>', 0)
             ->get(['instalment_date', 'balance_amount'])
             ->each(function (TInstalment $instalment) use ($agreement, &$penalty) {

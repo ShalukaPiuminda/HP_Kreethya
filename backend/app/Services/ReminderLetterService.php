@@ -337,7 +337,7 @@ class ReminderLetterService
         $overdue = TInstalment::query()
             ->where('BC', $branchCode)
             ->whereIn('status', ['pending', 'partial'])
-            ->whereDate('instalment_date', '<', $today->toDateString())
+            ->whereDateIndexed('instalment_date', '<', $today->toDateString())
             ->where('balance_amount', '>', 0)
             ->orderBy('instalment_date')
             ->get(['invoice_no', 'instalment_date', 'balance_amount'])

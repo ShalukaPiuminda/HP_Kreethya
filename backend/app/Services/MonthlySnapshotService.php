@@ -66,7 +66,7 @@ class MonthlySnapshotService
     {
         return MonthlySnapshot::query()
             ->where('BC', $bc)
-            ->whereDate('period', $period->toDateString())
+            ->whereDateIndexed('period', $period->toDateString())
             ->first()
             ?? $this->snapshot($bc, $period, $user);
     }
@@ -140,7 +140,7 @@ class MonthlySnapshotService
         // month use the next month's opening snapshot as its closing value.
         $nextSnapshot = $isCurrent ? null : MonthlySnapshot::query()
             ->where('BC', $bc)
-            ->whereDate('period', $period->copy()->addMonthNoOverflow()->toDateString())
+            ->whereDateIndexed('period', $period->copy()->addMonthNoOverflow()->toDateString())
             ->first();
 
         $banks = $this->bankBalanceService->balances($bc, $asOf);

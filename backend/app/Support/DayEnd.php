@@ -16,7 +16,7 @@ final class DayEnd
     {
         return DayEndBalance::query()
             ->where('BC', $branchCode)
-            ->whereDate('close_date', '>=', $date)
+            ->whereDateIndexed('close_date', '>=', $date)
             ->exists();
     }
 

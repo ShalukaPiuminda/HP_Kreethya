@@ -91,7 +91,7 @@ class InstallmentReminderService
         $counts = [];
         TInstalment::query()
             ->whereIn('status', ['pending', 'partial'])
-            ->whereDate('instalment_date', today()->addDays($days))
+            ->whereDateIndexed('instalment_date', today()->addDays($days))
             ->where('balance_amount', '>', 0)
             ->whereNotIn('id', $alreadyReminded)
             ->with('sum')
@@ -109,7 +109,7 @@ class InstallmentReminderService
     {
         $overdueInvoices = TInstalment::query()
             ->whereIn('status', ['pending', 'partial'])
-            ->whereDate('instalment_date', '<', today())
+            ->whereDateIndexed('instalment_date', '<', today())
             ->where('balance_amount', '>', 0)
             ->when($branchCode, fn ($query) => $query->where('BC', $branchCode))
             ->distinct()

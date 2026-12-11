@@ -219,6 +219,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/v1/purchase-receipts/{purchaseReceipt}/serials', [App\Http\Controllers\Api\V1\PurchaseReceiptController::class, 'updateSerials'])
         ->middleware('role.permission:purchases');
 
+    Route::get('/v1/items/{itemCode}/purchase-price-history', [App\Http\Controllers\Api\V1\PurchasePriceHistoryController::class, 'index'])
+        ->where('itemCode', '[^/]+')
+        ->middleware('role.permission:purchases');
+    Route::get('/v1/items/{itemCode}/purchase-price-summary', [App\Http\Controllers\Api\V1\PurchasePriceHistoryController::class, 'summary'])
+        ->where('itemCode', '[^/]+')
+        ->middleware('role.permission:purchases');
+
     Route::get('/v1/purchase-returns', [App\Http\Controllers\Api\V1\PurchaseReturnController::class, 'index'])
         ->middleware(['feature:purchase_return', 'role.permission:purchases']);
     Route::post('/v1/purchase-returns', [App\Http\Controllers\Api\V1\PurchaseReturnController::class, 'store'])
