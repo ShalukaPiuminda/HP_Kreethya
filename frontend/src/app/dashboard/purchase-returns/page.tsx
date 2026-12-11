@@ -12,6 +12,7 @@ import {
   OperationNotice,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { useUrlQuery } from '@/lib/url-query';
 import { useAuth } from '@/lib/auth-context';
 import { formatCurrency, parseSerialNumbers } from '@/lib/inventory';
 import {
@@ -64,6 +65,7 @@ export default function PurchaseReturnsPage() {
   const [refundMethod, setRefundMethod] = useState('cash');
   const [lines, setLines] = useState<ReturnLineForm[]>([]);
   const [search, setSearch] = useState('');
+  useUrlQuery(setSearch);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);

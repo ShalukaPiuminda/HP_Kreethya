@@ -46,6 +46,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { useUrlQuery } from '@/lib/url-query';
 import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -521,6 +522,7 @@ export default function SalesPage() {
   const [editOverride, setEditOverride] = useState(false);
   const [editLoadingId, setEditLoadingId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
+  useUrlQuery(setSearch);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');

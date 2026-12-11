@@ -30,6 +30,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { useUrlQuery } from '@/lib/url-query';
 import { useAuth } from '@/lib/auth-context';
 import { formatCurrency, parseSerialNumbers } from '@/lib/inventory';
 import {
@@ -253,6 +254,7 @@ export default function PurchasesPage() {
     initialValues: Partial<ItemFormState>;
   } | null>(null);
   const [search, setSearch] = useState('');
+  useUrlQuery(setSearch);
   const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

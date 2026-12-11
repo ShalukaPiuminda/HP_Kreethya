@@ -78,7 +78,12 @@ function WarrantyLookupWorkspace() {
     const invoice = searchParams.get('invoice');
     const serial = searchParams.get('serial');
     if (!invoice && !serial) return;
-    const timer = window.setTimeout(() => lookup(invoice ?? serial ?? '', invoice ? 'invoice' : 'serial'), 0);
+    const timer = window.setTimeout(() => {
+      // Keep the box in sync when the universal search opens another serial on this same page.
+      setMode(invoice ? 'invoice' : 'serial');
+      setQuery(invoice ?? serial ?? '');
+      lookup(invoice ?? serial ?? '', invoice ? 'invoice' : 'serial');
+    }, 0);
     return () => window.clearTimeout(timer);
   }, [lookup, searchParams]);
 

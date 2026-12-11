@@ -74,6 +74,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useFieldTabbing } from '@/lib/use-popup-keyboard';
+import { GlobalSearch, GlobalSearchTrigger, type SearchablePage } from '@/components/global-search';
 import type { FeatureKey } from '@/lib/auth-types';
 import { FEATURE_INFO } from '@/components/feature-gate';
 import { HelpDeskRobotCompanion } from '@/components/helpdesk-robot-companion';
@@ -299,6 +300,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       })).filter((group) => group.items.length > 0),
     [featureEnabled, hasPermission, isDeveloper, isSuperAdmin, smsSetupVisible]
   );
+  // Universal search offers the same screens the sidebar shows this user.
+  const searchablePages = useMemo<SearchablePage[]>(
+    () =>
+      navGroups.flatMap((group) =>
+        group.items.map((item) => ({ label: item.label, href: item.href, group: group.label, icon: item.icon }))
+      ),
+    [navGroups]
+  );
   const activeGroupLabel = useMemo(
     () => {
       if (isDeveloper && isPrintDesigner) return 'Developer';
@@ -411,6 +420,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <X className="h-5 w-5" />
             </button>
+          </div>
+
+          {/* Universal search (Ctrl+K) */}
+          <div className={`pb-3 ${collapsed ? 'px-2' : 'px-4'}`}>
+            <GlobalSearchTrigger collapsed={collapsed} />
           </div>
 
           {/* Navigation */}
@@ -590,6 +604,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
+      <GlobalSearch pages={searchablePages} />
+
       <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden print:block print:h-auto print:overflow-visible">
         <header className={`sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur print:hidden lg:hidden ${isPrintDesigner ? 'hidden' : ''}`}>
           <button
@@ -608,7 +624,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {user?.BC} branch
             </p>
           </div>
-          <ThemeToggleButton className="ml-auto" />
+          <div className="ml-auto flex items-center gap-2">
+            <GlobalSearchTrigger compact />
+            <ThemeToggleButton />
+          </div>
         </header>
 
         <main className="content-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto print:block print:overflow-visible">

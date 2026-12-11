@@ -69,6 +69,19 @@ class User extends Authenticatable
     }
 
     /**
+     * Whether this user's role grants the given action on a permission module.
+     * Same rule as the role.permission middleware: super admins can do everything.
+     */
+    public function canAccessModule(string $module, string $action = 'can_read'): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        return ! empty(RolePermission::cachedForRole($this->role_id)[$module][$action] ?? null);
+    }
+
+    /**
      * The hidden vendor account that switches paid features on and off.
      */
     public function isDeveloper(): bool

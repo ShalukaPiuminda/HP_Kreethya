@@ -307,18 +307,7 @@ class CustomerController extends GeneratedCodeCrudController
     /** A phone typed as "+94 77 123 4567" or "0094771234567" also finds the stored 0771234567. */
     protected function searchTerms(string $search): array
     {
-        $digits = preg_replace('/\D+/', '', $search) ?? '';
-        if (strlen($digits) < 6 || preg_match('/[A-Za-z]/', $search)) {
-            return [$search];
-        }
-        if (str_starts_with($digits, '0094')) {
-            $digits = substr($digits, 2);
-        }
-        if (strlen($digits) === 11 && str_starts_with($digits, '94')) {
-            $digits = '0'.substr($digits, 2);
-        }
-
-        return [$search, $digits];
+        return \App\Support\PhoneSearch::terms($search);
     }
 
     protected function defaultOrderColumn(): string

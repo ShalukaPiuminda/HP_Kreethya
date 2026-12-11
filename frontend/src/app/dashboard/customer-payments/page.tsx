@@ -20,6 +20,7 @@ import {
   OperationNotice,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { useUrlQuery } from '@/lib/url-query';
 import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { smsNote } from '@/lib/sms';
 import { useAuth } from '@/lib/auth-context';
@@ -89,6 +90,7 @@ export default function CustomerPaymentsPage() {
   const [modal, setModal] = useState<'payment' | 'advance' | null>(null);
   const [tab, setTab] = useState<'payments' | 'advances'>('payments');
   const [search, setSearch] = useState('');
+  useUrlQuery(setSearch);
   const [loading, setLoading] = useState(true);
   const [loadingOutstanding, setLoadingOutstanding] = useState(false);
   const [saving, setSaving] = useState(false);

@@ -56,6 +56,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'store']);
     Route::delete('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'destroy']);
 
+    // Universal search (Ctrl+K palette); each result group checks its own module permission.
+    Route::get('/v1/search', [App\Http\Controllers\Api\V1\GlobalSearchController::class, 'index'])
+        ->middleware('throttle:120,1');
+
     // In-app notification history
     Route::get('/v1/notifications', [App\Http\Controllers\Api\V1\NotificationController::class, 'index']);
     Route::get('/v1/notifications/unread-count', [App\Http\Controllers\Api\V1\NotificationController::class, 'unreadCount']);

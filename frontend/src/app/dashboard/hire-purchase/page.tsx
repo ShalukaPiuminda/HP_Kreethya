@@ -54,6 +54,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { useUrlQuery } from '@/lib/url-query';
 import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { parseSerialNumbers, type StockItem } from '@/lib/inventory';
 import { findItemByScan } from '@/lib/barcode';
@@ -474,6 +475,7 @@ export default function HirePurchasePage() {
   const [summary, setSummary] = useState<HpSummary | null>(null);
   const [selected, setSelected] = useState<HpAgreement | null>(null);
   const [search, setSearch] = useState('');
+  useUrlQuery(setSearch);
   const [status, setStatus] = useState('');
   /** '' all, 'opening' only agreements brought in from the old system, 'new' only those created here. */
   const [agreementType, setAgreementType] = useState<'' | 'opening' | 'new'>('');

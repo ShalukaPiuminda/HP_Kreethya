@@ -17,6 +17,7 @@ import { OperationModal, OperationNotice } from './operation-ui';
 import { MobileInput, toLocalMobile } from './mobile-input';
 import { SearchSelect } from '@/components/search-select';
 import { usePopupKeyboard } from '@/lib/use-popup-keyboard';
+import { useUrlQuery } from '@/lib/url-query';
 import { confirmFromText, saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 import { TablePagination, usePagination } from '@/components/table-pagination';
 
@@ -170,6 +171,7 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
   const confirm = useConfirm();
   const [records, setRecords] = useState<TRecord[]>([]);
   const [search, setSearch] = useState('');
+  useUrlQuery(setSearch);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [pendingConfirmation, setPendingConfirmation] = useState<{ payload: Record<string, unknown>; message: string } | null>(null);
