@@ -124,7 +124,7 @@ class InventoryLedgerService
         };
         $day = fn ($value) => substr((string) $value, 0, 10);
 
-        DB::table('t_purchases_sums')->orderBy('id')->get()->each(function ($grn) use ($userFor, $day, $tally) {
+        DB::table('t_purchases_sums')->where('is_opening', false)->orderBy('id')->get()->each(function ($grn) use ($userFor, $day, $tally) {
             $this->postGrn($grn->Invoice_no, $day($grn->Invoice_date), (float) $grn->Net_Amount, (float) $grn->cash_payment, $userFor($grn->BC));
             $tally(self::PURCHASE);
         });

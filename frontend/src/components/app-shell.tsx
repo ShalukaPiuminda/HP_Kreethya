@@ -60,6 +60,8 @@ import {
   UserRoundCheck,
   UsersRound,
   WalletCards,
+  FolderInput,
+  FileUp,
   Wrench,
   X,
   FileCode2,
@@ -119,6 +121,24 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Collectors', href: '/dashboard/collectors', icon: UserCheck, module: 'collectors' },
       { label: 'Schemes', href: '/dashboard/schemas', icon: FileChartColumn, module: 'schemas' },
       { label: 'Areas & Routes', href: '/dashboard/areas', icon: Map, module: 'areas' },
+    ],
+  },
+  {
+    // Go-live: everything brought in from the old system, each posted against 3001 Opening Balance Equity.
+    label: 'Opening Balances',
+    icon: FolderInput,
+    items: [
+      { label: 'Overview & Checklist', href: '/dashboard/opening-balances', icon: ClipboardList, module: 'opening-balances', exact: true },
+      { label: 'Ledger Balances', href: '/dashboard/opening-balances/ledger', icon: Landmark, module: 'accounts' },
+      { label: 'Bank Balances', href: '/dashboard/opening-balances/banks', icon: Banknote, module: 'opening-balances' },
+      { label: 'Opening Stock', href: '/dashboard/opening-balances/stock', icon: Boxes, module: 'items' },
+      { label: 'Opening HP Agreements', href: '/dashboard/opening-balances/hp', icon: ScrollText, module: 'hire-purchase' },
+      { label: 'Customer Outstanding', href: '/dashboard/opening-balances/customers', icon: UsersRound, module: 'opening-balances' },
+      { label: 'Supplier Outstanding', href: '/dashboard/opening-balances/suppliers', icon: Truck, module: 'opening-balances' },
+      { label: 'Cheques in Hand', href: '/dashboard/opening-balances/cheques', icon: BadgeCheck, module: 'opening-balances' },
+      { label: 'Customer Advances', href: '/dashboard/opening-balances/advances', icon: WalletCards, module: 'opening-balances' },
+      { label: 'Seized Goods', href: '/dashboard/opening-balances/seized', icon: PackageX, module: 'opening-balances' },
+      { label: 'Bulk Import (Excel/CSV)', href: '/dashboard/opening-balances/import', icon: FileUp, module: 'opening-balances' },
     ],
   },
   {

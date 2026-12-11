@@ -55,10 +55,12 @@ class ReportingService
     {
         $sales = (float) DB::table('t_invoice_sums')
             ->where('BC', $user->BC)
+            ->where('is_opening', false)
             ->whereBetween('Invoice_date', [$from, $to])
             ->sum('Net_Amount');
         $purchases = (float) DB::table('t_purchases_sums')
             ->where('BC', $user->BC)
+            ->where('is_opening', false)
             ->whereBetween('Invoice_date', [$from, $to])
             ->sum('Net_Amount');
         $expenses = (float) DB::table('t_expenses')
@@ -96,6 +98,7 @@ class ReportingService
         $dailySales = DB::table('t_invoice_sums')
             ->selectRaw('Invoice_date as report_date, SUM(Net_Amount) as total')
             ->where('BC', $user->BC)
+            ->where('is_opening', false)
             ->whereBetween('Invoice_date', [$from, $to])
             ->groupBy('Invoice_date')
             ->orderBy('Invoice_date')
@@ -163,6 +166,7 @@ class ReportingService
         $dailySales = DB::table('t_invoice_sums')
             ->selectRaw('Invoice_date as report_date, SUM(Net_Amount) as total, COUNT(*) as record_count')
             ->where('BC', $user->BC)
+            ->where('is_opening', false)
             ->whereBetween('Invoice_date', [$from, $to])
             ->groupBy('Invoice_date')
             ->orderBy('Invoice_date')
@@ -173,6 +177,7 @@ class ReportingService
         $dailyPurchases = DB::table('t_purchases_sums')
             ->selectRaw('Invoice_date as report_date, SUM(Net_Amount) as total, COUNT(*) as record_count')
             ->where('BC', $user->BC)
+            ->where('is_opening', false)
             ->whereBetween('Invoice_date', [$from, $to])
             ->groupBy('Invoice_date')
             ->orderBy('Invoice_date')
@@ -1497,7 +1502,15 @@ class ReportingService
             ->whereDateIndexed('close_date', '<', $date)
             ->orderByDesc('close_date')
             ->first();
-        $opening = round((float) ($previous?->closing_balance ?? 0), 2);
+        // First close of the branch: start from the cash ledger as it stood the day before, so an
+        // opening cash balance brought in from the old system (Chart of Accounts → 1001) counts.
+        $opening = $previous
+            ? round((float) $previous->closing_balance, 2)
+            : round((float) TAccountTran::query()
+                ->where('BC', $user->BC)
+                ->where('AccCode', AccountingService::CASH)
+                ->whereDateIndexed('Ddate', '<', $date)
+                ->sum(DB::raw('dr_amount - cr_amount')), 2);
         $cashTransactions = TAccountTran::query()
             ->where('BC', $user->BC)
             ->where('AccCode', AccountingService::CASH)
@@ -1612,10 +1625,11 @@ class ReportingService
             ->first();
         // The opening balance is the previous closing balance, so cash moved on
         // days in between that were never closed is not part of it.
-        $skippedCash = (clone $cashLedger)
+        // With no earlier close, everything before the date is already in the opening balance.
+        $skippedCash = $previous ? (clone $cashLedger)
             ->whereDateIndexed('Ddate', '<', $date)
-            ->when($previous, fn ($query) => $query->whereDateIndexed('Ddate', '>', $previous->close_date->format('Y-m-d')))
-            ->sum(DB::raw('dr_amount - cr_amount'));
+            ->whereDateIndexed('Ddate', '>', $previous->close_date->format('Y-m-d'))
+            ->sum(DB::raw('dr_amount - cr_amount')) : 0;
 
         return [
             ...$this->dayEndPreview($user, $date),

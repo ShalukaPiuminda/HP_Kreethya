@@ -340,6 +340,12 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Overview report', 'Trial balance', 'Day-end preview', 'Day-end closing'],
       },
       {
+        module: 'opening-balances',
+        label: 'Opening Balances',
+        description: 'Go-live balances brought in from the old system, posted against Opening Balance Equity.',
+        coverage: ['Overview & checklist', 'Customer / supplier outstanding', 'Cheques in hand, advances, seized goods', 'Bank balances (edit)', 'Excel / CSV import', 'Void unused opening entries (delete)'],
+      },
+      {
         module: 'monthly-snapshot',
         label: 'Monthly Snapshot',
         description: 'Opening cash, bank, stock, collections and expenses frozen on the 1st, compared with the live position.',

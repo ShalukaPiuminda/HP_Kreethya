@@ -342,6 +342,9 @@ class HpSeizureService
     public function printData(string $seizureNo, User $user): array
     {
         $seizure = $this->find($seizureNo, $user)->load('details');
+        if ($seizure->is_opening) {
+            throw ValidationException::withMessages(['seizure' => 'These goods were seized in the old system; there is no seizing order to print.']);
+        }
         $agreement = THirePurchaseSum::query()
             ->where('BC', $user->BC)
             ->where('invoice_no', $seizure->invoice_no)

@@ -9,11 +9,13 @@ class TInvoiceSum extends Model
     use \App\Models\Concerns\LogsActivity;
 
     protected $table = 't_invoice_sums';
-    protected $fillable = ['Invoice_no', 'reference_no', 'Invoice_date', 'customer_code', 'store_id', 'salesman_id', 'Customer_NIC', 'Customer_Name', 'Customer_Phone', 'Customer_Address', 'Gross_Amount', 'Discount', 'discount_type', 'discount_value', 'Net_Amount', 'Cash_Pay', 'card_payment', 'Credite', 'Cheque', 'bank_transfer', 'bank_detail_id', 'advance_applied', 'paid_amount', 'returned_amount', 'payment_status', 'status', 'serial_number', 'edit_count', 'last_edited_at', 'last_edited_by', 'BC', 'UID'];
+    protected $fillable = ['Invoice_no', 'reference_no', 'Invoice_date', 'customer_code', 'store_id', 'salesman_id', 'Customer_NIC', 'Customer_Name', 'Customer_Phone', 'Customer_Address', 'Gross_Amount', 'Discount', 'discount_type', 'discount_value', 'Net_Amount', 'Cash_Pay', 'card_payment', 'Credite', 'Cheque', 'bank_transfer', 'bank_detail_id', 'advance_applied', 'paid_amount', 'returned_amount', 'payment_status', 'status', 'serial_number', 'edit_count', 'last_edited_at', 'last_edited_by', 'is_opening', 'opening_reference_no', 'due_date', 'opening_note', 'BC', 'UID'];
     public $timestamps = false;
 
     protected $casts = [
         'Invoice_date' => 'date:Y-m-d',
+        'due_date' => 'date:Y-m-d',
+        'is_opening' => 'boolean',
         'Gross_Amount' => 'decimal:2',
         'Discount' => 'decimal:2',
         'discount_value' => 'decimal:2',

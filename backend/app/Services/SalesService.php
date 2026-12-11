@@ -679,6 +679,9 @@ class SalesService
     /** @return list<string> human readable reasons the invoice cannot be edited */
     private function invoiceEditBlockers(TInvoiceSum $invoice, User $user): array
     {
+        if ($invoice->is_opening) {
+            return ['This is an opening balance from the old system. Void it under Opening Balances → Customer Outstanding and enter it again.'];
+        }
         $blockers = [];
         if ($invoice->status !== 'posted') {
             $blockers[] = "This invoice is {$invoice->status}; only posted invoices can be edited.";
@@ -979,6 +982,11 @@ class SalesService
                 ->with(['customer', 'details.item'])
                 ->lockForUpdate()
                 ->firstOrFail();
+            if ($invoice->is_opening) {
+                throw ValidationException::withMessages([
+                    'invoice_no' => 'Opening balances from the old system have no items to return.',
+                ]);
+            }
 
             $returnNo = $this->nextNumber('SR', $user->BC, TSalesReturnSum::class, 'return_no');
             $preparedLines = [];

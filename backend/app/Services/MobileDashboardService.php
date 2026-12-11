@@ -27,6 +27,10 @@ class MobileDashboardService
         if ($metric === 'expenses') {
             $query->where("$table.status", 'posted');
         }
+        if ($metric === 'sales' || $metric === 'purchases') {
+            // Opening balances from the old system are not sales or purchases of this period.
+            $query->where("$table.is_opening", false);
+        }
         if ($metric === 'sales') {
             $query->selectRaw("CASE WHEN ($settled) > Net_Amount THEN Net_Amount ELSE ($settled) END as settled");
         }
@@ -39,6 +43,7 @@ class MobileDashboardService
                 ->groupBy('day', 'reference', 'label', 'invoice', 'agreement_no', 'customer_code');
         }
         if ($metric === 'advances') {
+            $query->where("$table.is_opening", false);
             // Historic advances predate tender columns. Store-credit refunds have
             // zero tender and a system-generated refund note from SalesService.
             $query->where(function ($receipts) {

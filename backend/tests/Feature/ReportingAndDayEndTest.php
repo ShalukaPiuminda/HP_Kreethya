@@ -142,12 +142,15 @@ class ReportingAndDayEndTest extends TestCase
             ->assertJsonPath('data.sections.2.rows.0.reference', 'DAY-PAY-1')
             ->assertJsonPath('data.cash_entries.0.reference', 'REC-DAY')
             ->assertJsonCount(1, 'data.cash_entries')
-            ->assertJsonPath('data.unclosed_cash_before', 100)
+            // First close: cash already in the ledger before the date is the opening balance.
+            ->assertJsonPath('data.opening_balance', 100)
+            ->assertJsonPath('data.expected_closing', 600)
+            ->assertJsonPath('data.unclosed_cash_before', 0)
             ->assertJsonPath('data.closed_record', null);
 
         $this->postJson('/api/v1/reports/day-end-close', [
             'close_date' => '2026-06-14',
-            'counted_cash' => 500,
+            'counted_cash' => 600,
         ])->assertCreated();
 
         $this->getJson('/api/v1/reports/day-end-summary?date=2026-06-14')

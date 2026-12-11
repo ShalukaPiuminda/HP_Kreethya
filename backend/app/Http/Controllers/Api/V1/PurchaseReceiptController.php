@@ -20,6 +20,7 @@ class PurchaseReceiptController extends BaseController
     {
         $receipts = TPurchasesSum::query()
             ->where('BC', $request->user()->BC)
+            ->where('is_opening', false)
             ->with(['supplier', 'order', 'store', 'details.item', 'details.returnDetails'])
             ->when($request->query('search'), function ($query, string $search) {
                 $query->where(function ($nested) use ($search) {

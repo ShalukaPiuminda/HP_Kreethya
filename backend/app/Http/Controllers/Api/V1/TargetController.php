@@ -121,6 +121,7 @@ class TargetController extends BaseController
     private function receivable(string $bc): array
     {
         $sales = (float) DB::table('t_invoice_sums')
+            ->where('is_opening', false)
             ->where('BC', $bc)
             ->whereIn('status', ['posted', 'partially_returned'])
             ->selectRaw('COALESCE(SUM(CASE WHEN Net_Amount - COALESCE(returned_amount, 0) - COALESCE(paid_amount, 0) > 0 THEN Net_Amount - COALESCE(returned_amount, 0) - COALESCE(paid_amount, 0) ELSE 0 END), 0) as total')

@@ -300,6 +300,34 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/customer-advances/{customerAdvance}', [App\Http\Controllers\Api\V1\CustomerAdvanceController::class, 'show'])
         ->middleware('role.permission:sales');
 
+    // Opening Balances (go-live): every entry posts against 3001 Opening Balance Equity.
+    Route::prefix('/v1/opening-balances')
+        ->middleware('role.permission:opening-balances')
+        ->controller(App\Http\Controllers\Api\V1\OpeningBalanceController::class)
+        ->group(function () {
+            Route::get('/summary', 'summary');
+            Route::get('/customers', 'customers');
+            Route::post('/customers', 'storeCustomer');
+            Route::delete('/customers/{id}', 'destroyCustomer')->whereNumber('id');
+            Route::get('/suppliers', 'suppliers');
+            Route::post('/suppliers', 'storeSupplier');
+            Route::delete('/suppliers/{id}', 'destroySupplier')->whereNumber('id');
+            Route::get('/import-types', 'importTypes');
+            Route::get('/import/{type}/template', 'importTemplate');
+            Route::post('/import/{type}', 'import');
+            Route::get('/seized', 'seized');
+            Route::post('/seized', 'storeSeized');
+            Route::delete('/seized/{id}', 'destroySeized')->whereNumber('id');
+            Route::get('/banks', 'banks');
+            Route::put('/banks/{id}', 'updateBank')->whereNumber('id');
+            Route::get('/cheques', 'cheques');
+            Route::post('/cheques', 'storeCheque');
+            Route::delete('/cheques/{id}', 'destroyCheque')->whereNumber('id');
+            Route::get('/advances', 'advances');
+            Route::post('/advances', 'storeAdvance');
+            Route::delete('/advances/{id}', 'destroyAdvance')->whereNumber('id');
+        });
+
     Route::get('/v1/customer-payments/outstanding', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'outstanding'])
         ->middleware('role.permission:sales');
     Route::get('/v1/customer-payments/credit-customers', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'creditCustomers'])

@@ -15,7 +15,7 @@ class HpSeizure extends Model
         'seizure_no', 'invoice_no', 'agreement_no', 'customer_code', 'customer_name', 'order_date', 'reason',
         'collector_id', 'collector_name', 'status', 'outstanding_at_order', 'collected_date', 'store_id', 'outstanding_at_seizure',
         'purchase_value_total', 'resale_value_total', 'written_off_amount', 'collection_note', 'cancelled_date',
-        'cancel_reason', 'print_count', 'agreement_snapshot', 'BC', 'UID',
+        'cancel_reason', 'print_count', 'agreement_snapshot', 'is_opening', 'BC', 'UID',
     ];
 
     protected $casts = [
@@ -29,6 +29,7 @@ class HpSeizure extends Model
         'resale_value_total' => 'decimal:2',
         'written_off_amount' => 'decimal:2',
         'print_count' => 'integer',
+        'is_opening' => 'boolean',
         'agreement_snapshot' => 'array',
     ];
 

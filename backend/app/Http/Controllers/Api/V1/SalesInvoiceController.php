@@ -22,6 +22,7 @@ class SalesInvoiceController extends BaseController
     {
         $filtered = TInvoiceSum::query()
             ->where('BC', $request->user()->BC)
+            ->where('is_opening', false)
             ->when($request->query('search'), function ($query, string $search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('Invoice_no', 'like', "%{$search}%")

@@ -410,6 +410,12 @@ class ChequeService
             'HP_DOWN_PAYMENT' => $this->reverseHpDownPaymentCheque($cheque, $date, $reason, $user),
             'HP_INSTALLMENT' => $this->reverseHpInstallmentCheque($cheque, $date, $reason, $user),
             'HP_CONVERSION' => $this->reverseHpConversionCheque($cheque, $date, $reason, $user),
+            // Cheque brought in from the old system: the customer owes the amount again.
+            OpeningBalanceService::CHEQUE_TYPE => $this->customerReversal(
+                app(OpeningBalanceService::class)->receivableForReturnedCheque($cheque, $date, $user),
+                AccountingService::ACCOUNTS_RECEIVABLE,
+                (float) $cheque->amount
+            ),
             default => throw ValidationException::withMessages([
                 'cheque' => "Cheque source {$cheque->trans_type} cannot be reversed automatically.",
             ]),

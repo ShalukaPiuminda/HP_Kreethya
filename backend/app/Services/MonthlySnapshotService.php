@@ -219,6 +219,7 @@ class MonthlySnapshotService
             'sales' => [
                 'invoice_sales' => round((float) DB::table('t_invoice_sums')
                     ->where('BC', $bc)
+                    ->where('is_opening', false)
                     ->where(fn ($w) => $w->whereNull('status')->orWhere('status', '!=', 'cancelled'))
                     ->whereDateIndexed('Invoice_date', '>=', $monthStart)
                     ->whereDateIndexed('Invoice_date', '<=', $asOf)
@@ -313,6 +314,7 @@ class MonthlySnapshotService
         // Net amount not settled at the counter = credit given on new invoices.
         return round((float) DB::table('t_invoice_sums')
             ->where('BC', $bc)
+            ->where('is_opening', false)
             ->where(fn ($w) => $w->whereNull('status')->orWhere('status', '!=', 'cancelled'))
             ->whereDateIndexed('Invoice_date', '>=', $from)
             ->whereDateIndexed('Invoice_date', '<=', $to)

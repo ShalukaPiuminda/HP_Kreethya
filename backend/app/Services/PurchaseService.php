@@ -1167,6 +1167,11 @@ class PurchaseService
                 ->with(['details.item'])
                 ->lockForUpdate()
                 ->firstOrFail();
+            if ($purchase->is_opening) {
+                throw ValidationException::withMessages([
+                    'grn_no' => 'Opening balances from the old system have no items to return.',
+                ]);
+            }
 
             $returnNo = $this->nextNumber('PR', $user->BC, TPurchaseReturnSum::class, 'return_no');
             // The header discount is not stored per line, so spread it across lines by net value.

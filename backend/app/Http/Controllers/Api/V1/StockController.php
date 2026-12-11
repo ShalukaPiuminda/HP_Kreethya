@@ -56,7 +56,10 @@ class StockController extends BaseController
             'wholesale_price' => 'nullable|numeric|min:0',
             'serial_numbers' => 'nullable|array',
             'serial_numbers.*' => 'string|max:100|distinct',
+            // Go-live date the stock was counted; the ledger and stock movements are dated on it.
+            'opening_date' => 'nullable|date|before_or_equal:today',
         ]);
+        $openingDate = $validated['opening_date'] ?? today()->toDateString();
 
         $item = Item::where('item_code', $validated['item_code'])
             ->where('BC', auth()->user()->BC)
@@ -64,15 +67,40 @@ class StockController extends BaseController
 
         if (!$item->is_batch) {
             $validated['batch_no'] = null;
-            $validated['purchase_price'] = (float) $item->standard_purchase_price;
-            $validated['sales_price'] = (float) $item->standard_sales_price;
+            $costChanged = abs((float) $validated['purchase_price'] - (float) $item->standard_purchase_price) >= 0.01
+                || abs((float) $validated['sales_price'] - (float) $item->standard_sales_price) >= 0.01;
+
+            if ($costChanged) {
+                // A non-batch item carries one cost for all its units, so the old system's cost can
+                // only be set while the item has no stock yet; it becomes the item's standard price.
+                $onHand = (int) TItemMovement::query()
+                    ->where('item_code', $item->item_code)
+                    ->where('BC', auth()->user()->BC)
+                    ->sum(DB::raw('qun_in - qun_out'));
+                if ($onHand > 0) {
+                    throw ValidationException::withMessages([
+                        'purchase_price' => "{$item->item_code} already has {$onHand} unit(s) in stock at "
+                            .number_format((float) $item->standard_purchase_price, 2)
+                            .'. Its cost can only be set before the first stock is received; change it with a price revision instead.',
+                    ]);
+                }
+            } else {
+                $validated['purchase_price'] = (float) $item->standard_purchase_price;
+                $validated['sales_price'] = (float) $item->standard_sales_price;
+            }
             $validated['wholesale_price'] = $item->standard_wholesale_price !== null ? (float) $item->standard_wholesale_price : null;
         }
 
         $transNo = $this->stockService->generateTransNo('OPS', auth()->user()->BC);
 
         try {
-            DB::transaction(function () use ($transNo, $validated) {
+            DB::transaction(function () use ($transNo, $validated, $item, $openingDate) {
+                if (!$item->is_batch) {
+                    $item->forceFill([
+                        'standard_purchase_price' => $validated['purchase_price'],
+                        'standard_sales_price' => $validated['sales_price'],
+                    ])->save();
+                }
                 $value = $this->stockService->receiveStock(
                     $transNo,
                     'OPS',
@@ -87,11 +115,15 @@ class StockController extends BaseController
                     $validated['serial_numbers'] ?? null,
                     isset($validated['wholesale_price']) ? (float) $validated['wholesale_price'] : null
                 );
+                if ($openingDate !== today()->toDateString()) {
+                    TItemMovement::query()->where('trans_no', $transNo)->update(['dDate' => $openingDate]);
+                    TItemSerialMovement::query()->where('trans_no', $transNo)->update(['dDate' => $openingDate]);
+                }
                 // Stock the business already owned: Dr Inventory / Cr Opening Balance Equity.
                 $this->inventoryLedger->post(
                     InventoryLedgerService::OPENING_STOCK,
                     $transNo,
-                    today()->toDateString(),
+                    $openingDate,
                     $value,
                     AccountingService::OPENING_BALANCE_EQUITY,
                     auth()->user()
