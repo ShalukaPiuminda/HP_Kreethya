@@ -28,7 +28,16 @@ class HpSeizureController extends BaseController
 
     public function store(Request $request)
     {
-        $branchCode = $request->user()->BC;
+        // Issuing a seizing order is restricted to the developer and Super Admin accounts.
+        $user = $request->user();
+        if (! $user->isDeveloper() && ! $user->isSuperAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only a Super Admin can issue a seizing order.',
+            ], 403);
+        }
+
+        $branchCode = $user->BC;
         $validated = $request->validate([
             'agreement_id' => ['required', 'integer', Rule::exists('t_hire_purchase_sums', 'id')->where('BC', $branchCode)],
             'order_date' => ['required', 'date'],

@@ -113,7 +113,7 @@ import {
 import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
 import { PriceTypeToggle } from '@/components/price-type-toggle';
 import { IssueSeizureOrderModal } from '@/components/dashboard/hp-seizure-panel';
-import { HP_RESCHEDULE_MODULE, HP_SEIZURE_MODULE, hasSeizedStock, lineSeizedUnit, lineSeizureNos, type ReschedulePreview, seizedOption, seizedUnitLabel, seizurePrintPath, storeSeizedUnits } from '@/lib/hp-seizures';
+import { HP_RESCHEDULE_MODULE, hasSeizedStock, lineSeizedUnit, lineSeizureNos, type ReschedulePreview, seizedOption, seizedUnitLabel, seizurePrintPath, storeSeizedUnits } from '@/lib/hp-seizures';
 import { SeizedUnitDetails } from '@/components/hp/seized-unit-details';
 import { SeizedLineBadge } from '@/components/hp/seized-line-badge';
 import { batchPrice, discountRange, maximumUnitPrice, standardPrice, tierIssue, type PriceType } from '@/lib/wholesale';
@@ -469,7 +469,7 @@ function discountAmount(baseAmount: number, value: string, type: 'amount' | 'per
 }
 
 export default function HirePurchasePage() {
-  const { hasPermission, featureEnabled } = useAuth();
+  const { hasPermission, featureEnabled, isSuperAdmin, isDeveloper } = useAuth();
   const [agreements, setAgreements] = useState<HpAgreement[]>([]);
   const [options, setOptions] = useState<HpOptions | null>(null);
   const [summary, setSummary] = useState<HpSummary | null>(null);
@@ -747,7 +747,8 @@ export default function HirePurchasePage() {
           canUpdate={hasPermission('hire-purchase', 'can_update')}
           canEdit={featureEnabled('hp_agreement_edit') && hasPermission(HP_EDIT_MODULE, 'can_update')}
           canReschedule={hasPermission(HP_RESCHEDULE_MODULE, 'can_create')}
-          canSeize={hasPermission(HP_SEIZURE_MODULE, 'can_create')}
+          // Issuing a seizing order is restricted to the developer and Super Admin accounts.
+          canSeize={isDeveloper || isSuperAdmin}
           editLoading={editLoading}
           onEdit={() => openEdit(selected)}
           onClose={() => setSelected(null)}
