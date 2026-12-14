@@ -21,8 +21,8 @@ class CollectorController extends BranchScopedCrudController
     {
         return [
             'name' => [$model ? 'sometimes' : 'required', 'string', 'max:100'],
-            'phone' => $this->phoneRules(),
-            'nic' => ['nullable', 'string', 'max:20'],
+            'phone' => $this->mobilePhoneRules($model),
+            'nic' => $this->nicRules(false, $model, optional: true, column: 'nic'),
         ];
     }
 

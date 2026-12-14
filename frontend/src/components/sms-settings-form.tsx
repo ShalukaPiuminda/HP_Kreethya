@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, MessageSquareText, Send } from 'lucide-react';
 import { OperationField, OperationNotice } from '@/components/operation-ui';
+import { MobileInput } from '@/components/mobile-input';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
@@ -203,7 +204,7 @@ export function SmsSettingsForm({ settingsUrl, testUrl, showEnvHint = false, rea
       {!readOnly && (
       <form onSubmit={sendTest} className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:grid-cols-[1fr_2fr_auto] md:items-end">
         <OperationField label="Test phone number" required>
-          <input className={inputClass} placeholder="07XXXXXXXX" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} required />
+          <MobileInput className={inputClass} value={testPhone} onChange={setTestPhone} required />
         </OperationField>
         <OperationField label="Message" required>
           <input className={inputClass} maxLength={480} value={testMessage} onChange={(e) => setTestMessage(e.target.value)} required />

@@ -52,6 +52,7 @@ import type {
   ServiceTicket,
 } from '@/lib/service';
 import { SearchSelect } from '@/components/search-select';
+import { NicInput } from '@/components/nic-input';
 import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
 type TicketAction =
@@ -1176,7 +1177,7 @@ function ActionModal({
               <input value={form.handed_over_to} onChange={(event) => onChange({ ...form, handed_over_to: event.target.value })} className={inputClass} required />
             </OperationField>
             <OperationField label="NIC">
-              <input value={form.handed_over_nic} onChange={(event) => onChange({ ...form, handed_over_nic: event.target.value })} className={inputClass} />
+              <NicInput value={form.handed_over_nic} onChange={(handed_over_nic) => onChange({ ...form, handed_over_nic })} className={inputClass} />
             </OperationField>
             <OperationField label="Handover note" className="md:col-span-2">
               <textarea value={form.notes} onChange={(event) => onChange({ ...form, notes: event.target.value })} className={inputClass} rows={3} placeholder="Accessories returned, condition, customer remarks..." />

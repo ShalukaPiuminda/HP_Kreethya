@@ -39,7 +39,7 @@ class BranchController extends BranchScopedCrudController
                 Rule::unique('branch_dels', 'bccode')->ignore($model?->getKey()),
             ],
             'name' => [$model ? 'sometimes' : 'required', 'string', 'max:100'],
-            'phone' => $this->phoneRules(),
+            'phone' => $this->phoneRules($model),
             'address' => ['nullable', 'string'],
             'is_active' => ['sometimes', Rule::in(['true', 'false', '1', '0', true, false, 1, 0])],
         ];

@@ -46,6 +46,8 @@ import {
 } from '@/components/operation-ui';
 import { SerialWarrantyCard } from '@/components/serial-warranty-card';
 import { useConfirm } from '@/components/confirm-dialog';
+import { MobileInput } from '@/components/mobile-input';
+import { NicInput } from '@/components/nic-input';
 
 const inputClass =
   'w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
@@ -671,9 +673,10 @@ function NewClaimModal({
                 />
               </OperationField>
               <OperationField label="Customer phone">
-                <input
+                <MobileInput
+                  allowLandline
                   value={form.customer_phone}
-                  onChange={(event) => setForm({ ...form, customer_phone: event.target.value })}
+                  onChange={(customer_phone) => setForm({ ...form, customer_phone })}
                   className={inputClass}
                 />
               </OperationField>
@@ -1284,9 +1287,9 @@ function ClaimDetailModal({
                           />
                         </OperationField>
                         <OperationField label="NIC">
-                          <input
+                          <NicInput
                             value={handover.nic}
-                            onChange={(event) => setHandover({ ...handover, nic: event.target.value })}
+                            onChange={(nic) => setHandover({ ...handover, nic })}
                             className={inputClass}
                           />
                         </OperationField>

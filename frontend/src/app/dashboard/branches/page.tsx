@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { GitBranch } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
 import { api } from '@/lib/api';
-import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
 
 interface BranchRecord extends CrudRecord {
   company_id: number | null;
@@ -81,11 +80,9 @@ export default function BranchesPage() {
         {
           name: 'phone',
           label: 'Phone',
-          type: 'tel',
+          type: 'phone',
           nullable: true,
-          maxLength: 25,
-          pattern: PHONE_PATTERN,
-          patternTitle: PHONE_TITLE,
+          placeholder: '0112345678 or 0771234567',
         },
         {
           name: 'address',

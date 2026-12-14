@@ -2,7 +2,6 @@
 
 import { UserCheck } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
-import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
 
 interface CollectorRecord extends CrudRecord {
   name: string;
@@ -32,19 +31,15 @@ export default function CollectorsPage() {
         {
           name: 'phone',
           label: 'Phone',
-          type: 'tel',
+          type: 'mobile',
           nullable: true,
-          placeholder: '07XXXXXXXX',
-          maxLength: 25,
-          pattern: PHONE_PATTERN,
-          patternTitle: PHONE_TITLE,
         },
         {
           name: 'nic',
           label: 'NIC',
+          type: 'nic',
           nullable: true,
-          placeholder: 'National ID number',
-          maxLength: 20,
+          help: 'Optional. Old: 9 digits + V/X. New: 12 digits.',
         },
       ]}
       columns={[

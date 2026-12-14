@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Rules\SriLankanPhone;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -59,7 +60,7 @@ class HelpDeskController extends BaseController
             'task_type' => ['required', 'string', 'max:50'],
             'priority' => ['nullable', 'string', 'max:20'],
             'description' => ['required', 'string', 'max:10000'],
-            'requester_phone' => ['nullable', 'string', 'max:50'],
+            'requester_phone' => ['nullable', 'string', 'max:50', SriLankanPhone::any()],
             'page_url' => ['nullable', 'string', 'max:500'],
             'files' => ['nullable', 'array', 'max:5'],
             'files.*' => ['file', 'mimes:jpg,jpeg,png,gif,webp,pdf', 'max:10240'],

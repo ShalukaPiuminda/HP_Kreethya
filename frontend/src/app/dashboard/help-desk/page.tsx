@@ -9,6 +9,7 @@ import {
   OperationModal,
   OperationNotice,
 } from '@/components/operation-ui';
+import { MobileInput } from '@/components/mobile-input';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 
@@ -375,7 +376,7 @@ export default function HelpDeskPage() {
                 <input className={inputClass} value={form.page_url} onChange={(e) => set('page_url', e.target.value)} maxLength={500} />
               </OperationField>
               <OperationField label="Contact phone" help="So we can call you if needed">
-                <input className={inputClass} value={form.requester_phone} onChange={(e) => set('requester_phone', e.target.value)} maxLength={50} />
+                <MobileInput allowLandline className={inputClass} value={form.requester_phone} onChange={(phone) => set('requester_phone', phone)} />
               </OperationField>
             </div>
 

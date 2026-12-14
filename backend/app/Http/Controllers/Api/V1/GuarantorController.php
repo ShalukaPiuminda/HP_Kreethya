@@ -36,7 +36,7 @@ class GuarantorController extends GeneratedCodeCrudController
                 ...$this->nicRules($model === null, $model),
                 Rule::unique('m_guarantors', 'NIC')->ignore($model?->getKey()),
             ],
-            'phone' => $this->phoneRules(),
+            'phone' => $this->mobilePhoneRules($model),
             'address' => ['nullable', 'string'],
         ];
     }

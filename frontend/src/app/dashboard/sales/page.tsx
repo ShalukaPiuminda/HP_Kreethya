@@ -72,6 +72,7 @@ import type {
   PaymentOptions,
 } from '@/lib/payment-options';
 import { MobileInput } from '@/components/mobile-input';
+import { NicInput } from '@/components/nic-input';
 import { CustomerAreaRouteFields } from '@/components/customer-area-route-fields';
 import { SearchSelect, type SearchSelectLoader } from '@/components/search-select';
 import { ScanInput } from '@/components/scan-input';
@@ -1880,16 +1881,14 @@ export default function SalesPage() {
               />
             </OperationField>
             <OperationField label="NIC (optional for cash sales)">
-              <input
+              <NicInput
                 value={customerQuickAdd.NIC}
-                onChange={(event) =>
+                onChange={(NIC) =>
                   setCustomerQuickAdd((current) => ({
                     ...current,
-                    NIC: event.target.value,
+                    NIC,
                   }))
                 }
-                maxLength={15}
-                placeholder="901234567V or 199012304567"
                 className={inputClass}
               />
             </OperationField>

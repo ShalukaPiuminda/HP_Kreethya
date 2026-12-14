@@ -50,9 +50,9 @@ class CustomerController extends GeneratedCodeCrudController
                 ...$this->nicRules(false, $model, optional: true),
                 Rule::unique('customers', 'NIC')->ignore($model?->getKey()),
             ],
-            'phone' => $this->mobilePhoneRules(),
+            'phone' => $this->mobilePhoneRules($model),
             // Optional extra contact number: landline or another mobile. Not used for SMS.
-            'phone2' => ['nullable', 'string', 'max:15', 'regex:/^\+?[0-9][0-9\s\-]{5,14}$/'],
+            'phone2' => $this->phoneRules($model, 'phone2'),
             'address' => ['nullable', 'string'],
             // Optional; both must belong to this branch, and the route to the area.
             'area_id' => ['nullable', 'integer', Rule::exists('m_areas', 'id')->where('BC', $this->branchCode())],

@@ -4,6 +4,7 @@ import { CheckCircle2, LoaderCircle, Lock, MapPinned, Phone, UserRound, type Luc
 import { useAreaRouteOptions } from '@/components/customer-area-route-fields';
 import { CustomerLocationInput } from '@/components/customer-location-input';
 import { MobileInput } from '@/components/mobile-input';
+import { NicInput } from '@/components/nic-input';
 import { SearchSelect } from '@/components/search-select';
 import { normalizeNic, parseNic } from '@/lib/nic';
 
@@ -117,13 +118,13 @@ export function CustomerForm({ values, setValues, editing, canEditLockedNic, sav
             </Field>
             <div className="sm:col-span-2">
               <Field label="NIC" help={nicHelp}>
-                <input
+                <NicInput
                   value={values.NIC ?? ''}
-                  onChange={(event) => set({ NIC: event.target.value })}
-                  placeholder="901234567V or 199012304567"
-                  maxLength={15}
+                  onChange={(NIC) => set({ NIC })}
+                  original={editing?.NIC ?? null}
+                  showDetails={false}
                   disabled={locked && !canEditLockedNic}
-                  className={`${inputClass} font-mono tracking-wide`}
+                  className={`${inputClass} tracking-wide`}
                 />
               </Field>
               {nicDetails && (
@@ -155,12 +156,11 @@ export function CustomerForm({ values, setValues, editing, canEditLockedNic, sav
               <MobileInput value={values.phone ?? ''} onChange={(phone) => set({ phone })} className={inputClass} />
             </Field>
             <Field label="Other phone" help="Optional. Not used for SMS.">
-              <input
-                type="tel"
+              <MobileInput
+                allowLandline
                 value={values.phone2 ?? ''}
-                onChange={(event) => set({ phone2: event.target.value })}
+                onChange={(phone2) => set({ phone2 })}
                 placeholder="Landline or another mobile"
-                maxLength={15}
                 className={inputClass}
               />
             </Field>

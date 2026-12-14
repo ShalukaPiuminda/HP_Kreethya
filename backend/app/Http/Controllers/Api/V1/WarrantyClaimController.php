@@ -8,9 +8,13 @@ use App\Models\RolePermission;
 use App\Models\SerialWarranty;
 use App\Models\Store;
 use App\Models\WarrantyClaim;
+use App\Rules\SriLankanNic;
+use App\Rules\SriLankanPhone;
 use App\Services\StockService;
 use App\Services\WarrantyClaimService;
 use App\Services\WarrantyService;
+use App\Support\Nic;
+use App\Support\Phone;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -203,11 +207,12 @@ class WarrantyClaimController extends BaseController
             'qty' => ['nullable', 'integer', 'min:1'],
             'customer_code' => ['nullable', 'string', 'max:50'],
             'customer_name' => ['nullable', 'string', 'max:150'],
-            'customer_phone' => ['nullable', 'string', 'max:50'],
+            'customer_phone' => ['nullable', 'string', 'max:50', SriLankanPhone::any()],
             'fault_description' => ['required', 'string', 'min:3', 'max:2000'],
             'accessories_received' => ['nullable', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:2000'],
         ]);
+        $validated = $this->normaliseContact($validated);
 
         $claim = $this->claimService->create($validated, $request->user());
 
@@ -219,12 +224,13 @@ class WarrantyClaimController extends BaseController
         $claim = $this->findClaim($request, $id);
         $validated = $request->validate([
             'customer_name' => ['nullable', 'string', 'max:150'],
-            'customer_phone' => ['nullable', 'string', 'max:50'],
+            'customer_phone' => ['nullable', 'string', 'max:50', SriLankanPhone::any($claim->customer_phone)],
             'fault_description' => ['sometimes', 'required', 'string', 'min:3', 'max:2000'],
             'accessories_received' => ['nullable', 'string', 'max:255'],
             'supplier_ref_no' => ['nullable', 'string', 'max:50'],
             'remarks' => ['nullable', 'string', 'max:2000'],
         ]);
+        $validated = $this->normaliseContact($validated);
 
         $claim = $this->claimService->update($claim, $validated, $request->user());
 
@@ -247,13 +253,27 @@ class WarrantyClaimController extends BaseController
             'remarks' => ['nullable', 'string', 'max:2000'],
             'handed_over_at' => ['nullable', 'date'],
             'handed_over_to' => ['nullable', 'required_if:status,closed', 'string', 'min:2', 'max:150'],
-            'handed_over_nic' => ['nullable', 'string', 'max:20'],
+            'handed_over_nic' => ['nullable', 'string', 'max:20', new SriLankanNic],
             'handover_note' => ['nullable', 'string', 'max:2000'],
         ]);
+        $validated = $this->normaliseContact($validated);
 
         $claim = $this->claimService->changeStatus($claim, $validated, $request->user());
 
         return $this->successResponse($claim, 'Warranty claim updated successfully.');
+    }
+
+    /** Store phone as 0XXXXXXXXX and NIC without spaces / with uppercase V or X. */
+    private function normaliseContact(array $validated): array
+    {
+        if (array_key_exists('customer_phone', $validated)) {
+            $validated['customer_phone'] = Phone::normalise($validated['customer_phone']);
+        }
+        if (filled($validated['handed_over_nic'] ?? null)) {
+            $validated['handed_over_nic'] = Nic::normalise($validated['handed_over_nic']);
+        }
+
+        return $validated;
     }
 
     public function sendToService(Request $request, int $id): JsonResponse

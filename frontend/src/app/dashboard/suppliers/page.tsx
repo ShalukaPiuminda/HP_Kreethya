@@ -2,7 +2,6 @@
 
 import { Truck } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
-import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
 
 interface SupplierRecord extends CrudRecord {
   Code: string;
@@ -44,12 +43,9 @@ export default function SuppliersPage() {
         {
           name: 'phone',
           label: 'Phone',
-          type: 'tel',
+          type: 'phone',
           nullable: true,
-          placeholder: 'Contact number',
-          maxLength: 25,
-          pattern: PHONE_PATTERN,
-          patternTitle: PHONE_TITLE,
+          placeholder: '0112345678 or 0771234567',
         },
         {
           name: 'address',

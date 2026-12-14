@@ -45,7 +45,7 @@ import {
 } from '@/lib/purchases';
 import { ChequeEntryFields } from '@/components/cheque-entry-fields';
 import type { ChequeBank, PaymentOptions } from '@/lib/payment-options';
-import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
+import { MobileInput } from '@/components/mobile-input';
 import { SearchSelect } from '@/components/search-select';
 import { ItemFormModal, type Item, type ItemFormState } from '@/components/item-form-modal';
 import { ScanInput } from '@/components/scan-input';
@@ -1876,7 +1876,7 @@ export default function PurchasesPage() {
               </select>
             </OperationField>
             <OperationField label="Phone">
-              <input value={quickSupplier.phone} onChange={(event) => setQuickSupplier({ ...quickSupplier, phone: event.target.value })} className={inputClass} pattern={PHONE_PATTERN} title={PHONE_TITLE} />
+              <MobileInput allowLandline value={quickSupplier.phone} onChange={(phone) => setQuickSupplier({ ...quickSupplier, phone })} className={inputClass} />
             </OperationField>
             <OperationField label="Address">
               <textarea value={quickSupplier.address} onChange={(event) => setQuickSupplier({ ...quickSupplier, address: event.target.value })} className={inputClass} rows={3} />

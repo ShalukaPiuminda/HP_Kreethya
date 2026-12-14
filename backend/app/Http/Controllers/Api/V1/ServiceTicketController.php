@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\BranchDel;
 use App\Models\Company;
 use App\Models\TServiceReturn;
+use App\Rules\SriLankanNic;
 use App\Services\ServiceTicketService;
+use App\Support\Nic;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -116,14 +118,19 @@ class ServiceTicketController extends BaseController
         return [
             'handed_over_at' => ['nullable', 'date'],
             'handed_over_to' => ['required', 'string', 'min:2', 'max:150'],
-            'handed_over_nic' => ['nullable', 'string', 'max:20'],
+            'handed_over_nic' => ['nullable', 'string', 'max:20', new SriLankanNic],
             'handover_note' => ['nullable', 'string', 'max:2000'],
         ];
     }
 
     private function validateHandover(Request $request): array
     {
-        return $request->validate(self::handoverRules());
+        $validated = $request->validate(self::handoverRules());
+        if (filled($validated['handed_over_nic'] ?? null)) {
+            $validated['handed_over_nic'] = Nic::normalise($validated['handed_over_nic']);
+        }
+
+        return $validated;
     }
 
     public function update(Request $request, int $serviceTicket)

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Services\Sms\NotifyLkClient;
+use App\Rules\SriLankanNic;
+use App\Rules\SriLankanPhone;
 use App\Support\Nic;
+use App\Support\Phone;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
@@ -55,9 +57,16 @@ abstract class BranchScopedCrudController extends BaseController
 
     protected function prepareValidatedData(array $validated, ?Model $model = null): array
     {
-        foreach (['NIC', 'phone', 'email'] as $field) {
+        foreach (['NIC', 'nic', 'email'] as $field) {
             if (isset($validated[$field]) && is_string($validated[$field])) {
                 $validated[$field] = trim($validated[$field]);
+            }
+        }
+
+        // Store phone numbers in one form (0771234567), so searches and SMS find them.
+        foreach (['phone', 'phone2'] as $field) {
+            if (array_key_exists($field, $validated) && ($validated[$field] === null || is_string($validated[$field]))) {
+                $validated[$field] = Phone::normalise($validated[$field]);
             }
         }
 
@@ -81,78 +90,49 @@ abstract class BranchScopedCrudController extends BaseController
      * When editing, an unchanged NIC is not re-checked, so records created
      * before this rule can still have their other details updated.
      * $optional: the NIC may be left empty, but must be valid when entered.
+     * $column:   the model attribute holding the NIC ('NIC', or 'nic' for collectors).
      */
-    protected function nicRules(bool $required, ?Model $model = null, bool $optional = false): array
+    protected function nicRules(bool $required, ?Model $model = null, bool $optional = false, string $column = 'NIC'): array
     {
         return [
             $optional ? 'nullable' : ($required ? 'required' : 'sometimes'),
             'string',
             'max:15',
-            function (string $attribute, mixed $value, callable $fail) use ($model): void {
-                if ($model !== null && Nic::normalise((string) $value) === Nic::normalise((string) $model->NIC)) {
-                    return;
-                }
-
-                if (! Nic::isValid((string) $value)) {
-                    $fail('Enter a valid NIC: 9 digits followed by V or X (e.g. 901234567V), or 12 digits (e.g. 199012304567).');
-                }
-            },
+            new SriLankanNic($model?->getAttribute($column)),
         ];
     }
 
     /**
-     * Normalise the NIC (no spaces, uppercase V/X) before validation, so the
+     * Normalise NICs (no spaces, uppercase V/X) before validation, so the
      * format and uniqueness checks see the value that will be stored.
      */
     protected function normaliseRequest(Request $request): void
     {
-        if (is_string($request->input('NIC'))) {
-            $nic = Nic::normalise($request->input('NIC'));
-            // An empty NIC is stored as NULL: many NULLs are allowed by the unique index, '' is not.
-            $request->merge(['NIC' => $nic === '' ? null : $nic]);
+        foreach (['NIC', 'nic'] as $field) {
+            if (is_string($request->input($field))) {
+                $nic = Nic::normalise($request->input($field));
+                // An empty NIC is stored as NULL: many NULLs are allowed by the unique index, '' is not.
+                $request->merge([$field => $nic === '' ? null : $nic]);
+            }
         }
     }
 
-    protected function phoneRules(): array
+    /**
+     * Sri Lankan phone number, mobile or landline (e.g. 0771234567 or 0112345678).
+     * Stored as 0XXXXXXXXX. An unchanged value on edit is not re-checked.
+     */
+    protected function phoneRules(?Model $model = null, string $column = 'phone'): array
     {
-        return [
-            'nullable',
-            'string',
-            'max:25',
-            function (string $attribute, mixed $value, callable $fail): void {
-                if ($value === null || $value === '') {
-                    return;
-                }
-
-                $digits = preg_replace('/\D+/', '', (string) $value) ?? '';
-
-                if (strlen($digits) < 8) {
-                    $fail('The '.$attribute.' must contain at least 8 digits.');
-                }
-            },
-        ];
+        return ['nullable', 'string', 'max:25', SriLankanPhone::any($model?->getAttribute($column))];
     }
 
     /**
-     * Sri Lankan mobile number (used for customer SMS), e.g. 0771234567 or +94771234567.
+     * Sri Lankan mobile number (07XXXXXXXX), needed for SMS.
+     * Stored as 07XXXXXXXX. An unchanged value on edit is not re-checked.
      */
-    protected function mobilePhoneRules(): array
+    protected function mobilePhoneRules(?Model $model = null, string $column = 'phone'): array
     {
-        return [
-            'nullable',
-            'string',
-            'max:25',
-            function (string $attribute, mixed $value, callable $fail): void {
-                if ($value === null || $value === '') {
-                    return;
-                }
-
-                $normalised = NotifyLkClient::normalisePhone((string) $value);
-                if (!$normalised || $normalised[2] !== '7') {
-                    $fail('Enter a valid Sri Lankan mobile number, e.g. 0771234567 or +94771234567.');
-                }
-            },
-        ];
+        return ['nullable', 'string', 'max:25', SriLankanPhone::mobile($model?->getAttribute($column))];
     }
 
     /**

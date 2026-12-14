@@ -83,7 +83,7 @@ import { smsNote } from '@/lib/sms';
 import { ChequeEntryFields } from '@/components/cheque-entry-fields';
 import { RecordEditPanel } from '@/components/record-edit-panel';
 import { HP_EDIT_MODULE, type RecordEditCheck, restoreSoldStock } from '@/lib/record-edit';
-import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
+import { NicInput } from '@/components/nic-input';
 import { MobileInput } from '@/components/mobile-input';
 import { CustomerAreaRouteFields } from '@/components/customer-area-route-fields';
 import { SearchSelect } from '@/components/search-select';
@@ -2344,14 +2344,10 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
             <input value={quickAddForm.name} onChange={(event) => setQuickAddForm((current) => ({ ...current, name: event.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Full name" required />
           </OperationField>
           <OperationField label="NIC" required>
-            <input value={quickAddForm.NIC} onChange={(event) => setQuickAddForm((current) => ({ ...current, NIC: event.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" maxLength={15} placeholder="901234567V or 199012304567" required />
+            <NicInput value={quickAddForm.NIC} onChange={(NIC) => setQuickAddForm((current) => ({ ...current, NIC }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 outline-none focus:ring-2" required />
           </OperationField>
-          <OperationField label={quickAddTarget === 'customer' ? 'Mobile number' : 'Phone'}>
-            {quickAddTarget === 'customer' ? (
-              <MobileInput value={quickAddForm.phone} onChange={(phone) => setQuickAddForm((current) => ({ ...current, phone }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 outline-none focus:ring-2" />
-            ) : (
-              <input type="tel" value={quickAddForm.phone} onChange={(event) => setQuickAddForm((current) => ({ ...current, phone: event.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" maxLength={25} pattern={PHONE_PATTERN} title={PHONE_TITLE} placeholder="07XXXXXXXX" />
-            )}
+          <OperationField label="Mobile number">
+            <MobileInput value={quickAddForm.phone} onChange={(phone) => setQuickAddForm((current) => ({ ...current, phone }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 outline-none focus:ring-2" />
           </OperationField>
           <OperationField label="Address" className="sm:col-span-2">
             <textarea value={quickAddForm.address} onChange={(event) => setQuickAddForm((current) => ({ ...current, address: event.target.value }))} rows={3} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="Postal address" />

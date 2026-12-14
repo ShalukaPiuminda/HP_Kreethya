@@ -27,7 +27,7 @@ class CompanyController extends BranchScopedCrudController
         return [
             'name' => [$model ? 'sometimes' : 'required', 'string', 'max:100'],
             'address' => ['nullable', 'string'],
-            'phone' => $this->phoneRules(),
+            'phone' => $this->phoneRules($model),
             'email' => ['nullable', 'email', 'max:100'],
             // Base64 data URL, resized in the browser; ~1 MB ceiling.
             'logo' => ['nullable', 'string', 'max:1400000', 'regex:/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+\/=]+$/'],

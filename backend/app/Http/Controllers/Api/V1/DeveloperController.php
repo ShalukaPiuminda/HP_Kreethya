@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\SystemFeature;
+use App\Rules\SriLankanPhone;
 use App\Services\Sms\SmsService;
 use App\Support\Features;
 use App\Support\PrintSettings;
@@ -134,7 +135,7 @@ class DeveloperController extends BaseController
     public function testSms(Request $request)
     {
         $validated = $request->validate([
-            'phone' => ['required', 'string', 'max:20'],
+            'phone' => ['required', 'string', 'max:20', SriLankanPhone::mobile()],
             'message' => ['required', 'string', 'max:480'],
         ]);
 

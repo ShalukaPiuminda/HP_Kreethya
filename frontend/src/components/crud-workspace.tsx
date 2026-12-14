@@ -15,6 +15,8 @@ import { ApiError, api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { OperationModal, OperationNotice } from './operation-ui';
 import { MobileInput, toLocalMobile } from './mobile-input';
+import { NicInput } from './nic-input';
+import { normalizeNic } from '@/lib/nic';
 import { SearchSelect } from '@/components/search-select';
 import { usePopupKeyboard } from '@/lib/use-popup-keyboard';
 import { useUrlQuery } from '@/lib/url-query';
@@ -35,9 +37,11 @@ export interface CrudField<TRecord extends CrudRecord = CrudRecord> {
   name: string;
   label: string;
   /** 'mobile' = Sri Lankan mobile: digits only, 10 characters, validated while typing. */
+  /** 'phone' = Sri Lankan mobile or landline (0XXXXXXXXX), validated while typing. */
+  /** 'nic' = Sri Lankan NIC (9 digits + V/X, or 12 digits), validated while typing. */
   /** 'image' = uploaded picture stored as a resized base64 data URL. */
   /** 'toggle' = on/off switch: kept as '1' / '0' in the form and sent as a boolean. */
-  type?: 'text' | 'email' | 'tel' | 'mobile' | 'number' | 'textarea' | 'select' | 'image' | 'toggle' | 'hidden';
+  type?: 'text' | 'email' | 'tel' | 'mobile' | 'phone' | 'nic' | 'number' | 'textarea' | 'select' | 'image' | 'toggle' | 'hidden';
   required?: boolean;
   placeholder?: string;
   help?: string | ((editingRecord: TRecord | null, values: Record<string, string>) => string | undefined);
@@ -287,8 +291,12 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
         payload[field.name] = isToggleOn(rawValue);
         return payload;
       }
-      // Send exactly what the mobile input shows (digits only, 07XXXXXXXX).
-      const value = field.type === 'mobile' ? toLocalMobile(rawValue) : rawValue;
+      // Send exactly what the phone input shows (digits only, 0XXXXXXXXX), and NICs without spaces.
+      const value = field.type === 'mobile' || field.type === 'phone'
+        ? toLocalMobile(rawValue)
+        : field.type === 'nic'
+          ? normalizeNic(rawValue)
+          : rawValue;
 
       if (value === '' && field.nullable) {
         payload[field.name] = null;
@@ -652,7 +660,7 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
                         rows={4}
                         className={`resize-y ${inputClass}`}
                       />
-                    ) : field.type === 'mobile' ? (
+                    ) : field.type === 'mobile' || field.type === 'phone' ? (
                       <MobileInput
                         value={values[field.name] ?? ''}
                         onChange={(value) =>
@@ -663,6 +671,22 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
                         }
                         placeholder={field.placeholder}
                         required={field.required}
+                        allowLandline={field.type === 'phone'}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                      />
+                    ) : field.type === 'nic' ? (
+                      <NicInput
+                        value={values[field.name] ?? ''}
+                        onChange={(value) =>
+                          setValues((current) => ({
+                            ...current,
+                            [field.name]: value,
+                          }))
+                        }
+                        original={editingRecord ? String(editingRecord[field.name as keyof TRecord] ?? '') : null}
+                        placeholder={field.placeholder}
+                        required={field.required}
+                        disabled={disabled}
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
                       />
                     ) : field.type === 'select' ? (

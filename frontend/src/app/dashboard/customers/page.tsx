@@ -135,7 +135,7 @@ export default function CustomersPage() {
           hidden: (editing, values) => !changingLockedNic(editing, values.NIC),
         },
         { name: 'phone', label: 'Mobile number', type: 'mobile', nullable: true },
-        { name: 'phone2', label: 'Other phone', nullable: true },
+        { name: 'phone2', label: 'Other phone', type: 'phone', nullable: true },
         { name: 'address', label: 'Address', nullable: true },
         { name: 'area_id', label: 'Area', valueType: 'number', nullable: true },
         { name: 'route_id', label: 'Route', valueType: 'number', nullable: true },

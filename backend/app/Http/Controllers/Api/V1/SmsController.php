@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\SmsLog;
 use App\Models\THirePurchaseSum;
 use App\Services\Sms\InstallmentReminderService;
+use App\Rules\SriLankanPhone;
 use App\Services\Sms\SmsService;
 use App\Support\Features;
 use Illuminate\Http\Request;
@@ -66,7 +67,7 @@ class SmsController extends BaseController
     {
         $this->ensureSetupVisible();
         $validated = $request->validate([
-            'phone' => ['required', 'string', 'max:20'],
+            'phone' => ['required', 'string', 'max:20', SriLankanPhone::mobile()],
             'message' => ['required', 'string', 'max:480'],
         ]);
 

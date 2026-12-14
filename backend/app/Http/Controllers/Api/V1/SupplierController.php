@@ -34,7 +34,7 @@ class SupplierController extends GeneratedCodeCrudController
     {
         return [
             'name' => [$model ? 'sometimes' : 'required', 'string', 'max:100'],
-            'phone' => $this->phoneRules(),
+            'phone' => $this->phoneRules($model),
             'address' => ['nullable', 'string'],
             'type' => [$model ? 'sometimes' : 'required', 'in:normal,service'],
         ];
