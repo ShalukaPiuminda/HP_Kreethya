@@ -956,8 +956,9 @@ function RobotCompanion() {
                   <span className="block text-sm font-semibold leading-snug text-slate-900 line-clamp-2 break-words">
                     {latestUnread.title}
                   </span>
-                  <span className="mt-1 block text-xs leading-relaxed text-slate-600 line-clamp-2 break-words">
-                    {latestUnread.message}
+                  {/* Preview only: first few non-empty lines, line breaks kept; "Read now" shows the rest */}
+                  <span className="mt-1 block whitespace-pre-line text-xs leading-relaxed text-slate-600 line-clamp-3 break-words">
+                    {latestUnread.message.split('\n').filter((l) => l.trim()).slice(0, 3).join('\n')}
                   </span>
                   <span className="mt-1 block text-[10px] text-slate-400">
                     {new Date(latestUnread.created_at).toLocaleString()}
@@ -1291,7 +1292,9 @@ function RobotCompanion() {
                             {!item.is_read && <span className="ml-1.5 rounded-full bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">New</span>}
                           </span>
                           {!expanded && (
-                            <span className="mt-1 block text-[11px] text-slate-500 line-clamp-1 break-words">{item.message}</span>
+                            <span className="mt-1 block text-[11px] text-slate-500 line-clamp-1 break-words">
+                              {item.message.split('\n').find((l) => l.trim()) ?? ''}
+                            </span>
                           )}
                         </span>
                         <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-slate-400 transition-transform duration-300 ${expanded ? 'rotate-180' : ''}`} />
