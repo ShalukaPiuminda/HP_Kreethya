@@ -155,6 +155,24 @@ class HelpDeskTest extends TestCase
         ];
     }
 
+    public function test_announcement_read_status_is_per_user_and_feed_is_shared(): void
+    {
+        Http::fake(['tasks.example.test/api/integration/announcements' => Http::response(['data' => [
+            'site_id' => 42,
+            'items' => [['id' => 7, 'title' => 'Release', 'message' => 'New report', 'created_at' => now()->toISOString()]],
+        ]])]);
+        $path = '/api/v1/help-desk/announcements';
+        Sanctum::actingAs($this->user);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.0.is_read', false);
+        $this->postJson("$path/7/read")->assertOk();
+        $this->postJson("$path/7/read")->assertOk();
+        $this->postJson("$path/8/read")->assertNotFound();
+        $this->getJson($path)->assertJsonPath('data.0.is_read', true);
+        Sanctum::actingAs($this->makeUser('manager2', $this->user->role));
+        $this->getJson($path)->assertJsonPath('data.0.is_read', false);
+        Http::assertSentCount(1);
+    }
+
     private function makeUser(string $username, Role $role): User
     {
         return User::create([

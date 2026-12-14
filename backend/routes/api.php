@@ -67,6 +67,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/notifications/{notification}/read', [App\Http\Controllers\Api\V1\NotificationController::class, 'markRead']);
 
     // Help desk: support requests forwarded to the vendor's Task Manager
+    Route::get('/v1/help-desk/announcements', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'announcements'])
+        ->middleware('role.permission:help-desk,can_read');
+    Route::post('/v1/help-desk/announcements/{id}/read', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'readAnnouncement'])
+        ->whereNumber('id')->middleware('role.permission:help-desk,can_read');
     Route::get('/v1/help-desk/meta', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'meta'])
         ->middleware('role.permission:help-desk,can_read');
     Route::get('/v1/help-desk/requests', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'index'])

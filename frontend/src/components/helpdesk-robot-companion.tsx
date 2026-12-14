@@ -60,6 +60,14 @@ interface HelpDeskMeta {
   priorities: string[];
 }
 
+interface Announcement {
+  id: number;
+  title: string;
+  message: string;
+  created_at: string;
+  is_read: boolean;
+}
+
 type HelpDeskFaq = (typeof FAQ_KNOWLEDGE_BASE)[number];
 
 /** Each rich message type carries its own data shape. */
@@ -210,6 +218,11 @@ function clampChatSize(width: number, height: number) {
 }
 
 export function HelpDeskRobotCompanion() {
+  const { user } = useAuth();
+  return <RobotCompanion key={user?.id ?? 'guest'} />;
+}
+
+function RobotCompanion() {
   const pathname = usePathname();
   const { user, hasPermission } = useAuth();
   const canRead = hasPermission('help-desk', 'can_read');
@@ -218,7 +231,54 @@ export function HelpDeskRobotCompanion() {
   // Chat window state
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
-  const [activeTab, setActiveTab] = useState<'chat' | 'tickets' | 'faqs'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'tickets' | 'faqs' | 'updates'>('chat');
+  const [updates, setUpdates] = useState<Announcement[] | null>(null);
+  const [updatesError, setUpdatesError] = useState('');
+  const [readError, setReadError] = useState<number | null>(null);
+  const [expandedUpdate, setExpandedUpdate] = useState<number | null>(null);
+  const [refreshUpdates, setRefreshUpdates] = useState(0);
+  const confirmedReads = useRef(new Set<number>());
+  const unread = canRead ? updates?.filter(item => !item.is_read).length ?? 0 : 0;
+
+  useEffect(() => {
+    if (!user?.id || !canRead) return;
+    let active = true;
+    let loading = false;
+    async function refresh() {
+      if (document.hidden || loading) return;
+      loading = true;
+      try {
+        const { data } = await api.get<Announcement[]>('/v1/help-desk/announcements');
+        if (active) {
+          setUpdates((data ?? []).map(item => ({ ...item, is_read: item.is_read || confirmedReads.current.has(item.id) })));
+          setUpdatesError('');
+        }
+      } catch (err) {
+        if (active) setUpdatesError(getApiErrorMessage(err));
+      } finally {
+        loading = false;
+      }
+    }
+    void refresh();
+    const interval = window.setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [user?.id, canRead, refreshUpdates]);
+
+  async function markUpdateRead(id: number) {
+    try {
+      await api.post(`/v1/help-desk/announcements/${id}/read`, {});
+      confirmedReads.current.add(id);
+      setUpdates(items => items?.map(item => item.id === id ? { ...item, is_read: true } : item) ?? null);
+      setReadError(current => current === id ? null : current);
+    } catch {
+      setReadError(id);
+    }
+  }
 
   // Chat window size: opens compact; the user can drag the top-left corner or use
   // the expand button to make it larger. The window is anchored bottom-right.
@@ -723,6 +783,11 @@ export function HelpDeskRobotCompanion() {
       >
         {/* 3D Robot (stays mounted; when hidden it sinks underground and only its head peeks out) */}
         <div className="group relative" style={{ width: 120 }}>
+          {unread > 0 && <button type="button"
+            aria-label={`Open ${unread} unread Beebo updates`}
+            className="absolute right-0 top-0 z-10 rounded-full bg-indigo-700 px-2 py-1 text-xs font-bold text-white shadow"
+            onClick={() => { setIsMinimized(false); setActiveTab('updates'); setIsOpen(true); }}
+          >{unread}</button>}
           {/* "Ask me" bubble, only while hovering */}
           {!isMinimized && !isOpen && (
             <div className="pointer-events-none absolute bottom-full right-2 mb-1 whitespace-nowrap rounded-2xl rounded-br-sm border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-lg opacity-0 translate-y-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-y-0">
@@ -844,7 +909,7 @@ export function HelpDeskRobotCompanion() {
           </div>
 
           {/* Quick Sub-Navigation Tabs */}
-          <div className="flex items-center border-b border-slate-100 bg-slate-50/90 px-3 py-1.5 text-xs font-semibold text-slate-600 gap-1.5">
+          <div className="flex flex-wrap items-center border-b border-slate-100 bg-slate-50/90 px-3 py-1.5 text-xs font-semibold text-slate-600 gap-1.5">
             <button
               type="button"
               onClick={() => setActiveTab('chat')}
@@ -889,7 +954,28 @@ export function HelpDeskRobotCompanion() {
               <HelpCircle className="h-3.5 w-3.5 text-amber-500" />
               <span>ERP Guides</span>
             </button>
+            {canRead && <button type="button" aria-pressed={activeTab === 'updates'}
+              className="rounded-lg px-2 py-1 aria-pressed:bg-white aria-pressed:text-slate-900 aria-pressed:shadow-sm"
+              onClick={() => setActiveTab('updates')}>Updates{unread > 0 && ` (${unread})`}</button>}
           </div>
+
+          {activeTab === 'updates' && canRead && <section aria-label="System updates" className="flex-1 space-y-3 overflow-y-auto p-4 text-sm text-slate-800">
+            {updatesError && <p role="alert">{updatesError} <button className="underline" onClick={() => setRefreshUpdates(n => n + 1)}>Retry</button></p>}
+            {!updatesError && !updates && <p>Loading updates…</p>}
+            {updates?.length === 0 && <p>No system updates yet.</p>}
+            {updates?.map(item => <article key={item.id} className="rounded-xl border border-slate-200 p-3">
+              <button type="button" className="w-full text-left" aria-expanded={expandedUpdate === item.id} onClick={() => {
+                const opening = expandedUpdate !== item.id;
+                setExpandedUpdate(opening ? item.id : null);
+                if (opening && !item.is_read) void markUpdateRead(item.id);
+              }}>
+                <span className="block break-words font-semibold">{item.title}</span>
+                <span className="text-xs text-slate-600">{new Date(item.created_at).toLocaleString()}{!item.is_read && ' · Unread'}</span>
+              </button>
+              {expandedUpdate === item.id && <p className="mt-2 whitespace-pre-wrap break-words">{item.message}</p>}
+              {readError === item.id && !item.is_read && <p role="alert">Couldn’t save read status. <button className="underline" onClick={() => void markUpdateRead(item.id)}>Retry</button></p>}
+            </article>)}
+          </section>}
 
           {/* Tab 1: Interactive Chat */}
           {activeTab === 'chat' && (

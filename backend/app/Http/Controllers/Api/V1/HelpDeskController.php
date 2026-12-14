@@ -9,6 +9,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -46,6 +47,48 @@ class HelpDeskController extends BaseController
             60,
             fn (PendingRequest $http) => $http->get($this->url('/integration/requests'))
         );
+    }
+
+    private function announcementFeed(): JsonResponse
+    {
+        $key = hash('sha256', $this->url('|').config('services.task_manager.key'));
+        return $this->cachedForward('helpdesk:announcements:'.$key, 30,
+            fn (PendingRequest $http) => $http->get($this->url('/integration/announcements')));
+    }
+
+    private function announcementSite(array $feed): string
+    {
+        return hash('sha256', $this->url('|').$feed['site_id']);
+    }
+
+    public function announcements(Request $request): JsonResponse
+    {
+        $response = $this->announcementFeed();
+        if (! $response->isSuccessful()) {
+            return $response;
+        }
+        $feed = $response->getData(true)['data'];
+        $read = DB::table('announcement_reads')->where('user_id', $request->user()->id)
+            ->where('site', $this->announcementSite($feed))->pluck('announcement_id')->flip();
+        return $this->successResponse(collect($feed['items'])->map(fn ($item) => [
+            ...$item, 'is_read' => $read->has($item['id']),
+        ]));
+    }
+
+    public function readAnnouncement(Request $request, int $id): JsonResponse
+    {
+        $response = $this->announcementFeed();
+        if (! $response->isSuccessful()) {
+            return $response;
+        }
+        $feed = $response->getData(true)['data'];
+        if (! collect($feed['items'])->contains('id', $id)) {
+            return $this->errorResponse('Announcement not found.', 404);
+        }
+        DB::table('announcement_reads')->insertOrIgnore([
+            'user_id' => $request->user()->id, 'site' => $this->announcementSite($feed), 'announcement_id' => $id,
+        ]);
+        return $this->successResponse(null);
     }
 
     public function show(int $id): JsonResponse
