@@ -6,13 +6,18 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   ArrowRight,
+  Bell,
+  BellRing,
   Bot,
+  CheckCheck,
+  ChevronDown,
   ChevronRight,
   Flame,
   HelpCircle,
   LifeBuoy,
   LoaderCircle,
   Maximize2,
+  Megaphone,
   MessageSquare,
   Minimize2,
   Minus,
@@ -26,7 +31,7 @@ import {
 } from 'lucide-react';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import type { RobotMascotProps } from '@/components/robot-3d/RobotMascot';
+import type { RobotControl, RobotMascotProps } from '@/components/robot-3d/RobotMascot';
 
 // Dynamically import the 3D robot mascot without SSR to ensure WebGL only initializes on client
 const RobotMascot = dynamic<RobotMascotProps>(() => import('@/components/robot-3d/RobotMascot'), {
@@ -217,6 +222,50 @@ function clampChatSize(width: number, height: number) {
   };
 }
 
+// ---- DEV ONLY: dummy announcements to preview the Beebo notice ----
+// Open any page with ?beebo-demo in the URL (only in development builds).
+const DEMO_ANNOUNCEMENTS: Omit<Announcement, 'created_at'>[] = [
+  {
+    id: 9001,
+    title: 'System maintenance this Sunday, 10 PM – 12 AM',
+    message:
+      'HP-Kreethya will be offline for about 2 hours for a database upgrade.\n\nPlease finish due collections and print receipts before 10 PM. Unsaved work may be lost.',
+    is_read: false,
+  },
+  {
+    id: 9002,
+    title: 'New: Bulk SMS reminders for overdue customers',
+    message:
+      'You can now send payment reminders to every overdue customer in one click from System > SMS Gateway.\n\nTemplates support the customer name, due amount and due date.',
+    is_read: false,
+  },
+  {
+    id: 9003,
+    title: 'Interest rates updated in Payment Schemas',
+    message: 'The 12- and 24-month schemas now use the new interest rates from 1 December. Existing contracts are not affected.',
+    is_read: true,
+  },
+];
+// Arrives a few seconds after the page loads, so you can watch Beebo react.
+const DEMO_LATE_ANNOUNCEMENT: Omit<Announcement, 'created_at'> = {
+  id: 9004,
+  title: '🎉 Year-end stock count starts on 28 December',
+  message: 'Each branch must complete the stock count by 31 December. Use Items > Stock Count to scan serial numbers.',
+  is_read: false,
+};
+
+function isBeeboDemo() {
+  return (
+    process.env.NODE_ENV !== 'production' &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('beebo-demo')
+  );
+}
+
+function demoItem(item: Omit<Announcement, 'created_at'>, minutesAgo: number): Announcement {
+  return { ...item, created_at: new Date(Date.now() - minutesAgo * 60000).toISOString() };
+}
+
 export function HelpDeskRobotCompanion() {
   const { user } = useAuth();
   return <RobotCompanion key={user?.id ?? 'guest'} />;
@@ -238,10 +287,27 @@ function RobotCompanion() {
   const [expandedUpdate, setExpandedUpdate] = useState<number | null>(null);
   const [refreshUpdates, setRefreshUpdates] = useState(0);
   const confirmedReads = useRef(new Set<number>());
-  const unread = canRead ? updates?.filter(item => !item.is_read).length ?? 0 : 0;
+  const [demo] = useState(isBeeboDemo);
+  const canSeeUpdates = canRead || demo;
+  const unread = canSeeUpdates ? updates?.filter(item => !item.is_read).length ?? 0 : 0;
+
+  // DEV ONLY demo: load dummy updates, then a new one "arrives" after 8 seconds.
+  useEffect(() => {
+    if (!demo) return;
+    const first = window.setTimeout(() => {
+      setUpdates([demoItem(DEMO_ANNOUNCEMENTS[0], 5), demoItem(DEMO_ANNOUNCEMENTS[1], 90), demoItem(DEMO_ANNOUNCEMENTS[2], 60 * 24 * 3)]);
+    }, 1500);
+    const late = window.setTimeout(() => {
+      setUpdates(items => [demoItem(DEMO_LATE_ANNOUNCEMENT, 0), ...(items ?? [])]);
+    }, 9500);
+    return () => {
+      window.clearTimeout(first);
+      window.clearTimeout(late);
+    };
+  }, [demo, refreshUpdates]);
 
   useEffect(() => {
-    if (!user?.id || !canRead) return;
+    if (demo || !user?.id || !canRead) return;
     let active = true;
     let loading = false;
     async function refresh() {
@@ -267,11 +333,12 @@ function RobotCompanion() {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [user?.id, canRead, refreshUpdates]);
+  }, [demo, user?.id, canRead, refreshUpdates]);
 
   async function markUpdateRead(id: number) {
     try {
-      await api.post(`/v1/help-desk/announcements/${id}/read`, {});
+      if (demo) await new Promise(resolve => setTimeout(resolve, 300));
+      else await api.post(`/v1/help-desk/announcements/${id}/read`, {});
       confirmedReads.current.add(id);
       setUpdates(items => items?.map(item => item.id === id ? { ...item, is_read: true } : item) ?? null);
       setReadError(current => current === id ? null : current);
@@ -279,6 +346,75 @@ function RobotCompanion() {
       setReadError(id);
     }
   }
+
+  const [markingAll, setMarkingAll] = useState(false);
+  async function markAllRead() {
+    const ids = updates?.filter(item => !item.is_read).map(item => item.id) ?? [];
+    if (!ids.length) return;
+    setMarkingAll(true);
+    await Promise.all(ids.map(id => markUpdateRead(id)));
+    setMarkingAll(false);
+  }
+
+  // ---- Announcement notice: Beebo pops a speech bubble and reacts when a new update arrives ----
+  const robotControl = useRef<RobotControl | null>({});
+  const latestUnread = canSeeUpdates
+    ? updates?.filter(item => !item.is_read).reduce<Announcement | null>(
+        (latest, item) => (!latest || new Date(item.created_at) > new Date(latest.created_at) ? item : latest),
+        null
+      ) ?? null
+    : null;
+  // "Later" hides the bubble for that update until a newer one arrives (kept for this browser session).
+  const [dismissedNotice, setDismissedNotice] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const saved = Number(window.sessionStorage.getItem('beebo-dismissed-update'));
+    return Number.isFinite(saved) && saved > 0 ? saved : null;
+  });
+  const showNotice = !!latestUnread && dismissedNotice !== latestUnread.id && !isOpen;
+
+  const dismissNotice = () => {
+    if (!latestUnread) return;
+    setDismissedNotice(latestUnread.id);
+    window.sessionStorage.setItem('beebo-dismissed-update', String(latestUnread.id));
+  };
+
+  const openUpdate = (id?: number) => {
+    setIsMinimized(false);
+    setActiveTab('updates');
+    setIsOpen(true);
+    if (id != null) {
+      setExpandedUpdate(id);
+      const item = updates?.find(u => u.id === id);
+      if (item && !item.is_read) void markUpdateRead(id);
+    }
+  };
+
+  // Robot reaction: hands up + happy jump when a new update shows up.
+  const latestUnreadId = latestUnread?.id ?? null;
+  const lastAnnouncedId = useRef<number | null>(null);
+  useEffect(() => {
+    const ctl = robotControl.current;
+    if (latestUnreadId == null || !ctl || latestUnreadId === lastAnnouncedId.current) return;
+    lastAnnouncedId.current = latestUnreadId;
+    ctl.pose = 'hi';
+    ctl.jumpReq = true;
+    const timer = window.setTimeout(() => { ctl.pose = 'idle'; }, 2600);
+    return () => {
+      window.clearTimeout(timer);
+      ctl.pose = 'idle';
+    };
+  }, [latestUnreadId]);
+
+  // Gentle reminder: while updates are unread and the chat is closed, Beebo hops now and then.
+  useEffect(() => {
+    if (!unread || isOpen) return;
+    const interval = window.setInterval(() => {
+      const ctl = robotControl.current;
+      if (!ctl || document.hidden) return;
+      ctl.jumpReq = true;
+    }, 25000);
+    return () => window.clearInterval(interval);
+  }, [unread, isOpen]);
 
   // Chat window size: opens compact; the user can drag the top-left corner or use
   // the expand button to make it larger. The window is anchored bottom-right.
@@ -783,13 +919,103 @@ function RobotCompanion() {
       >
         {/* 3D Robot (stays mounted; when hidden it sinks underground and only its head peeks out) */}
         <div className="group relative" style={{ width: 120 }}>
-          {unread > 0 && <button type="button"
-            aria-label={`Open ${unread} unread Beebo updates`}
-            className="absolute right-0 top-0 z-10 rounded-full bg-indigo-700 px-2 py-1 text-xs font-bold text-white shadow"
-            onClick={() => { setIsMinimized(false); setActiveTab('updates'); setIsOpen(true); }}
-          >{unread}</button>}
+          {/* Announcement speech bubble: pops out of Beebo when there is a new update */}
+          {showNotice && latestUnread && (
+            <div
+              key={latestUnread.id}
+              role="status"
+              aria-live="polite"
+              className="beebo-pop absolute bottom-full right-0 z-20 mb-2 w-72 max-w-[calc(100vw-2.5rem)]"
+            >
+              <div className="relative overflow-hidden rounded-2xl rounded-br-sm border border-indigo-200 bg-white shadow-2xl shadow-indigo-500/20">
+                {/* Header strip with a moving shine */}
+                <div className="relative flex items-center gap-2 overflow-hidden bg-gradient-to-r from-indigo-600 via-violet-600 to-emerald-500 px-3 py-2 text-white">
+                  <span className="beebo-shine pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+                  <Megaphone className="beebo-bell h-4 w-4 shrink-0" />
+                  <span className="text-xs font-bold tracking-wide">New update from Beebo</span>
+                  {unread > 1 && (
+                    <span className="ml-auto rounded-full bg-white/25 px-1.5 py-0.5 text-[10px] font-semibold">
+                      +{unread - 1} more
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={dismissNotice}
+                    aria-label="Dismiss update"
+                    className={`${unread > 1 ? '' : 'ml-auto'} rounded-md p-0.5 text-white/80 transition hover:bg-white/20 hover:text-white`}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openUpdate(latestUnread.id)}
+                  className="block w-full px-3 pt-2.5 text-left transition hover:bg-indigo-50/60"
+                >
+                  <span className="block text-sm font-semibold leading-snug text-slate-900 line-clamp-2 break-words">
+                    {latestUnread.title}
+                  </span>
+                  <span className="mt-1 block text-xs leading-relaxed text-slate-600 line-clamp-2 break-words">
+                    {latestUnread.message}
+                  </span>
+                  <span className="mt-1 block text-[10px] text-slate-400">
+                    {new Date(latestUnread.created_at).toLocaleString()}
+                  </span>
+                </button>
+
+                <div className="flex items-center gap-2 px-3 pb-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => openUpdate(latestUnread.id)}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 active:scale-95"
+                  >
+                    Read now <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissNotice}
+                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 active:scale-95"
+                  >
+                    Later
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Soft glow behind Beebo while there are unread updates */}
+          {unread > 0 && !isMinimized && (
+            <span
+              aria-hidden
+              className="beebo-halo pointer-events-none absolute inset-x-2 bottom-2 top-6 -z-10 rounded-full bg-indigo-400/40 blur-2xl"
+            />
+          )}
+
+          {/* Bell badge with the unread count */}
+          {unread > 0 && (
+            <button
+              type="button"
+              aria-label={`Open ${unread} unread Beebo updates`}
+              title={`${unread} unread update${unread > 1 ? 's' : ''}`}
+              className="absolute right-0 top-0 z-10 flex items-center justify-center transition hover:scale-110 active:scale-95"
+              onClick={() => openUpdate()}
+            >
+              <span className="absolute inset-0 animate-ping rounded-full bg-indigo-500/50" />
+              <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg ring-2 ring-white">
+                <BellRing className="beebo-bell h-4 w-4" />
+              </span>
+              <span
+                key={unread}
+                className="beebo-count-bump absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white ring-2 ring-white"
+              >
+                {unread > 9 ? '9+' : unread}
+              </span>
+            </button>
+          )}
+
           {/* "Ask me" bubble, only while hovering */}
-          {!isMinimized && !isOpen && (
+          {!isMinimized && !isOpen && !showNotice && (
             <div className="pointer-events-none absolute bottom-full right-2 mb-1 whitespace-nowrap rounded-2xl rounded-br-sm border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-lg opacity-0 translate-y-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-y-0">
               Hi! Ask me anything 👋
             </div>
@@ -829,6 +1055,7 @@ function RobotCompanion() {
                 autoWave={true}
                 jetpack={true}
                 jetColor="#059669"
+                control={robotControl}
               />
             </div>
           </div>
@@ -954,28 +1181,141 @@ function RobotCompanion() {
               <HelpCircle className="h-3.5 w-3.5 text-amber-500" />
               <span>ERP Guides</span>
             </button>
-            {canRead && <button type="button" aria-pressed={activeTab === 'updates'}
-              className="rounded-lg px-2 py-1 aria-pressed:bg-white aria-pressed:text-slate-900 aria-pressed:shadow-sm"
-              onClick={() => setActiveTab('updates')}>Updates{unread > 0 && ` (${unread})`}</button>}
+            {canSeeUpdates && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('updates')}
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition ${
+                  activeTab === 'updates'
+                    ? 'bg-white text-slate-900 shadow-sm border border-slate-200/70 font-bold'
+                    : 'hover:text-slate-900'
+                }`}
+              >
+                <Bell className={`h-3.5 w-3.5 text-violet-500 ${unread > 0 ? 'beebo-bell' : ''}`} />
+                <span>Updates</span>
+                {unread > 0 && (
+                  <span
+                    key={unread}
+                    className="beebo-count-bump rounded-full bg-rose-500 px-1.5 py-0.2 text-[10px] font-bold text-white"
+                  >
+                    {unread}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
-          {activeTab === 'updates' && canRead && <section aria-label="System updates" className="flex-1 space-y-3 overflow-y-auto p-4 text-sm text-slate-800">
-            {updatesError && <p role="alert">{updatesError} <button className="underline" onClick={() => setRefreshUpdates(n => n + 1)}>Retry</button></p>}
-            {!updatesError && !updates && <p>Loading updates…</p>}
-            {updates?.length === 0 && <p>No system updates yet.</p>}
-            {updates?.map(item => <article key={item.id} className="rounded-xl border border-slate-200 p-3">
-              <button type="button" className="w-full text-left" aria-expanded={expandedUpdate === item.id} onClick={() => {
-                const opening = expandedUpdate !== item.id;
-                setExpandedUpdate(opening ? item.id : null);
-                if (opening && !item.is_read) void markUpdateRead(item.id);
-              }}>
-                <span className="block break-words font-semibold">{item.title}</span>
-                <span className="text-xs text-slate-600">{new Date(item.created_at).toLocaleString()}{!item.is_read && ' · Unread'}</span>
-              </button>
-              {expandedUpdate === item.id && <p className="mt-2 whitespace-pre-wrap break-words">{item.message}</p>}
-              {readError === item.id && !item.is_read && <p role="alert">Couldn’t save read status. <button className="underline" onClick={() => void markUpdateRead(item.id)}>Retry</button></p>}
-            </article>)}
-          </section>}
+          {activeTab === 'updates' && canSeeUpdates && (
+            <section aria-label="System updates" className="flex flex-1 flex-col overflow-hidden bg-slate-50/50 p-4 text-sm text-slate-800">
+              <div className="flex items-center justify-between pb-3">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900">System Updates</h4>
+                  <p className="text-[11px] text-slate-500">
+                    {unread > 0 ? `${unread} new update${unread > 1 ? 's' : ''} for you` : "You're all caught up 🎉"}
+                  </p>
+                </div>
+                {unread > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void markAllRead()}
+                    disabled={markingAll}
+                    className="flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 shadow-sm transition hover:bg-indigo-50 active:scale-95 disabled:opacity-50"
+                  >
+                    {markingAll ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <CheckCheck className="h-3.5 w-3.5" />}
+                    Mark all read
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-1 space-y-2.5 overflow-y-auto pr-0.5">
+                {updatesError && (
+                  <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">
+                    {updatesError}{' '}
+                    <button className="font-semibold underline" onClick={() => setRefreshUpdates(n => n + 1)}>Retry</button>
+                  </p>
+                )}
+                {!updatesError && !updates && (
+                  <div className="flex h-40 flex-col items-center justify-center gap-2 text-xs text-slate-500">
+                    <LoaderCircle className="h-6 w-6 animate-spin text-indigo-600" />
+                    <span>Loading updates…</span>
+                  </div>
+                )}
+                {updates?.length === 0 && (
+                  <div className="flex h-48 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white p-6 text-center text-slate-500">
+                    <Bell className="mb-2 h-8 w-8 text-slate-300" />
+                    <p className="text-xs font-semibold text-slate-800">No system updates yet</p>
+                    <p className="mt-1 text-[11px]">Beebo will pop up when there is news.</p>
+                  </div>
+                )}
+                {updates?.map((item, i) => {
+                  const expanded = expandedUpdate === item.id;
+                  return (
+                    <article
+                      key={item.id}
+                      style={{ animationDelay: `${Math.min(i, 8) * 60}ms` }}
+                      className={`beebo-item-in relative overflow-hidden rounded-2xl border bg-white shadow-xs transition hover:-translate-y-0.5 hover:shadow-md ${
+                        item.is_read ? 'border-slate-200' : 'border-indigo-200 ring-1 ring-indigo-100'
+                      }`}
+                    >
+                      {!item.is_read && <span className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-indigo-500 to-violet-500" />}
+                      <button
+                        type="button"
+                        className="flex w-full items-start gap-2.5 p-3 pl-4 text-left"
+                        aria-expanded={expanded}
+                        onClick={() => {
+                          setExpandedUpdate(expanded ? null : item.id);
+                          if (!expanded && !item.is_read) void markUpdateRead(item.id);
+                        }}
+                      >
+                        <span
+                          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                            item.is_read ? 'bg-slate-100 text-slate-400' : 'bg-indigo-100 text-indigo-600'
+                          }`}
+                        >
+                          <Megaphone className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className={`block break-words text-xs ${item.is_read ? 'font-medium text-slate-700' : 'font-bold text-slate-900'}`}>
+                              {item.title}
+                            </span>
+                            {!item.is_read && (
+                              <span className="relative flex h-2 w-2 shrink-0">
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-indigo-400 opacity-75" />
+                                <span className="relative inline-flex h-2 w-2 rounded-full bg-indigo-500" />
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 block text-[10px] text-slate-500">
+                            {new Date(item.created_at).toLocaleString()}
+                            {!item.is_read && <span className="ml-1.5 rounded-full bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">New</span>}
+                          </span>
+                          {!expanded && (
+                            <span className="mt-1 block text-[11px] text-slate-500 line-clamp-1 break-words">{item.message}</span>
+                          )}
+                        </span>
+                        <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-slate-400 transition-transform duration-300 ${expanded ? 'rotate-180' : ''}`} />
+                      </button>
+                      {/* Smooth expand: grid rows animate from 0fr to 1fr */}
+                      <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+                        <div className="overflow-hidden">
+                          <p className="mx-4 mb-3 whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
+                            {item.message}
+                          </p>
+                        </div>
+                      </div>
+                      {readError === item.id && !item.is_read && (
+                        <p role="alert" className="mx-4 mb-3 text-[11px] text-rose-700">
+                          Couldn’t save read status.{' '}
+                          <button className="font-semibold underline" onClick={() => void markUpdateRead(item.id)}>Retry</button>
+                        </p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* Tab 1: Interactive Chat */}
           {activeTab === 'chat' && (
