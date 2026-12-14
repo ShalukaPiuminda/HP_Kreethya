@@ -123,8 +123,12 @@ class HelpDeskController extends BaseController
                 ->connectTimeout(3)
                 ->timeout($timeout);
 
-            // In local development or on Windows PHP environments without CA bundle, disable SSL verification if needed
-            if (! config('services.task_manager.verify_ssl', true) || app()->environment('local')) {
+            // The API key travels in a header, so the certificate is always checked in production.
+            // PHP builds without a CA store (Windows/WAMP) should set TASK_MANAGER_CA_BUNDLE instead.
+            if (filled(config('services.task_manager.ca_bundle'))) {
+                $client = $client->withOptions(['verify' => config('services.task_manager.ca_bundle')]);
+            } elseif (! config('services.task_manager.verify_ssl', true) && ! app()->isProduction()) {
+                \Log::warning('HelpDesk: TLS certificate verification is disabled (TASK_MANAGER_VERIFY_SSL=false).');
                 $client = $client->withoutVerifying();
             }
 

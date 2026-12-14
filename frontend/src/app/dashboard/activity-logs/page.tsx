@@ -11,6 +11,7 @@ import {
   OperationNotice,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { dateInputValue } from '@/lib/purchases';
 import { useAuth } from '@/lib/auth-context';
 
 type ActivityRow = {
@@ -56,7 +57,6 @@ type Filters = {
   search: string;
 };
 
-const today = () => new Date().toLocaleDateString('en-CA');
 
 const INPUT =
   'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
@@ -64,7 +64,7 @@ const INPUT =
 export default function ActivityLogsPage() {
   const { isSuperAdmin, loading: authLoading } = useAuth();
   const router = useRouter();
-  const [filters, setFilters] = useState<Filters>({ from: today(), to: today(), user_id: '', bc: '', module: '', event: '', search: '' });
+  const [filters, setFilters] = useState<Filters>({ from: dateInputValue(), to: dateInputValue(), user_id: '', bc: '', module: '', event: '', search: '' });
   const [applied, setApplied] = useState<Filters>(filters);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<ActivityRow[]>([]);

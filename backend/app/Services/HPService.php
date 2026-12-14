@@ -25,6 +25,7 @@ use App\Models\THpDownPayment;
 use App\Models\THpInstallmentPayment;
 use App\Models\TInstalment;
 use App\Models\User;
+use App\Support\Discount;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -187,7 +188,7 @@ class HPService
         $lineDiscount = round(collect($preparedLines)->sum('discount'), 2);
         $headerDiscountType = $data['discount_type'] ?? 'amount';
         $headerDiscountValue = round((float) ($data['discount'] ?? 0), 2);
-        $headerDiscount = $this->resolveDiscountAmount(
+        $headerDiscount = Discount::resolve(
             round($grossAmount - $lineDiscount, 2),
             $headerDiscountValue,
             $headerDiscountType,
@@ -392,7 +393,7 @@ class HPService
             AccountingService::COST_OF_SALES,
             $user
         );
-        $this->recordCustomerLedger(
+        TCustomerAccountTrance::record(
             $postingNo,
             $customer->Code,
             $calc['contract_amount'],
@@ -415,7 +416,7 @@ class HPService
         }
         if ($upfrontAmount > 0) {
             // Down payment plus any document charge kept out of capital.
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $postingNo.'-DP',
                 $customer->Code,
                 0,
@@ -976,7 +977,7 @@ class HPService
                 $outstandingAmount,
                 $user
             );
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $invoiceNo,
                 $customer->Code,
                 $outstandingAmount,
@@ -1500,7 +1501,7 @@ class HPService
         $penaltyTotal = round((float) $payments->sum('penalty_amount'), 2);
 
         // Customer ledger: undo the HP_INSTALLMENT credit and the HP_PENALTY debit.
-        $this->recordCustomerLedger(
+        TCustomerAccountTrance::record(
             $receiptNo.'-CANCEL',
             $agreement->customer_code,
             $amount + $discountTotal,
@@ -1510,7 +1511,7 @@ class HPService
             $user
         );
         if ($penaltyTotal > 0) {
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $receiptNo.'-PENALTY-CANCEL',
                 $agreement->customer_code,
                 0,
@@ -1769,7 +1770,7 @@ class HPService
             2
         );
         if ($penaltyCollected > 0) {
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $collectionNo.'-PENALTY',
                 $agreement->customer_code,
                 $penaltyCollected,
@@ -1779,7 +1780,7 @@ class HPService
                 $user
             );
         }
-        $this->recordCustomerLedger(
+        TCustomerAccountTrance::record(
             $collectionNo,
             $agreement->customer_code,
             0,
@@ -1889,7 +1890,7 @@ class HPService
                 $data['payment_method'],
                 $user
             );
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $conversionNo,
                 $agreement->customer_code,
                 0,
@@ -1981,7 +1982,7 @@ class HPService
             $reference = $agreement->invoice_no.'-DP'.max(2, $previous + 1);
             $date = $data['payment_date'];
 
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $reference,
                 $agreement->customer_code,
                 0,
@@ -2393,8 +2394,8 @@ class HPService
                 ['account' => AccountingService::HP_INTEREST_INCOME, 'credit' => round($calc['interest_amount'] + $calc['rounding_adjustment'], 2)],
                 ['account' => AccountingService::DOCUMENT_CHARGE_INCOME, 'credit' => $documentCharge],
             ], $user);
-            $this->recordCustomerLedger($old->invoice_no.'-RS', $old->customer_code, 0, $balance, 'HP_RESCHEDULE', $data['invoice_date'], $user);
-            $this->recordCustomerLedger($invoiceNo, $old->customer_code, $contract, 0, 'HP_AGREEMENT', $data['invoice_date'], $user);
+            TCustomerAccountTrance::record($old->invoice_no.'-RS', $old->customer_code, 0, $balance, 'HP_RESCHEDULE', $data['invoice_date'], $user);
+            TCustomerAccountTrance::record($invoiceNo, $old->customer_code, $contract, 0, 'HP_AGREEMENT', $data['invoice_date'], $user);
 
             TInstalment::query()
                 ->where('invoice_no', $old->invoice_no)
@@ -2600,7 +2601,7 @@ class HPService
             $gross = round($unitPrice * $qty, 2);
             $discountType = $line['discount_type'] ?? 'amount';
             $discountValue = round((float) ($line['discount'] ?? 0), 2);
-            $discount = $this->resolveDiscountAmount(
+            $discount = Discount::resolve(
                 $gross,
                 $discountValue,
                 $discountType,
@@ -2773,35 +2774,6 @@ class HPService
         };
     }
 
-    private function resolveDiscountAmount(
-        float $baseAmount,
-        float $discountValue,
-        string $discountType,
-        string $field
-    ): float {
-        if ($discountValue <= 0) {
-            return 0.0;
-        }
-
-        if ($discountType === 'percent') {
-            if ($discountValue > 100) {
-                throw ValidationException::withMessages([
-                    $field => 'Percentage discount cannot exceed 100%.',
-                ]);
-            }
-
-            return round($baseAmount * $discountValue / 100, 2);
-        }
-
-        if ($discountValue > $baseAmount + 0.009) {
-            throw ValidationException::withMessages([
-                $field => 'Discount cannot exceed the applicable amount.',
-            ]);
-        }
-
-        return round($discountValue, 2);
-    }
-
     private function validatePaymentMethod(float $amount, string $method, array $data, User $user): void
     {
         if (! in_array($method, ['cash', 'card', 'cheque', 'bank_transfer'], true)) {
@@ -2893,28 +2865,6 @@ class HPService
 
         $customer->advance_balance = round((float) $customer->advance_balance - $amount, 2);
         $customer->save();
-    }
-
-    public function recordCustomerLedger(
-        string $number,
-        string $customerCode,
-        float $debit,
-        float $credit,
-        string $type,
-        string $date,
-        User $user
-    ): void {
-        TCustomerAccountTrance::create([
-            'no' => $number,
-            'customer_code' => $customerCode,
-            'dr_amount' => $debit,
-            'cr_amount' => $credit,
-            'trance_type' => $type,
-            'trance_no' => $number,
-            'dDate' => $date,
-            'BC' => $user->BC,
-            'UID' => $user->username,
-        ]);
     }
 
     public function recordHistory(

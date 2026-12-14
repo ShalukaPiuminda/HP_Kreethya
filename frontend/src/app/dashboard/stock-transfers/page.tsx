@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, getApiErrorMessage } from '@/lib/api';
 import {
   parseSerialNumbers,
   StockItem,
@@ -63,7 +63,7 @@ export default function StockTransfersPage() {
       setInventory(stock);
       setStores(storeRows);
     } catch (requestError) {
-      setError(getErrorMessage(requestError, 'Unable to load transfer data.'));
+      setError(getApiErrorMessage(requestError, 'Unable to load transfer data.'));
     } finally {
       setLoading(false);
     }
@@ -185,7 +185,7 @@ export default function StockTransfersPage() {
       setForm((current) => ({ ...current, qty: '1', serial_numbers: '' }));
       await loadData();
     } catch (requestError) {
-      setError(getErrorMessage(requestError, 'Unable to transfer stock.'));
+      setError(getApiErrorMessage(requestError, 'Unable to transfer stock.'));
     } finally {
       setSaving(false);
     }
@@ -398,11 +398,4 @@ function Message({ color, children }: { color: 'rose' | 'emerald'; children: Rea
 
 function EmptyState({ message }: { message: string }) {
   return <div className="rounded-xl border border-dashed border-slate-300 py-16 text-center text-sm text-slate-500">{message}</div>;
-}
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    return String(error.message);
-  }
-  return fallback;
 }

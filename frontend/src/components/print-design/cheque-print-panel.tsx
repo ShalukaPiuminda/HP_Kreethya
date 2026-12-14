@@ -14,9 +14,8 @@ import { chequeData } from '@/lib/print-design/data';
 import { defaultTemplate } from '@/lib/print-design/defaults';
 import type { PaymentBankAccount } from '@/lib/payment-options';
 import { usePrintSize } from '@/lib/print-settings';
-import { displayDate, numeric } from '@/lib/purchases';
+import { dateInputValue, displayDate, numeric } from '@/lib/purchases';
 
-const today = () => new Date().toISOString().slice(0, 10);
 const input = 'w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none';
 
 export function ChequePrintPanel({ bankAccounts }: { bankAccounts: PaymentBankAccount[] }) {
@@ -144,7 +143,7 @@ function ManualCheque({ bankAccounts }: { bankAccounts: PaymentBankAccount[] }) 
   const [bankId, setBankId] = useState('');
   const [payee, setPayee] = useState('');
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(() => dateInputValue());
   const [chequeNo, setChequeNo] = useState('');
   const [memo, setMemo] = useState('');
   const [accountPayee, setAccountPayee] = useState(true);

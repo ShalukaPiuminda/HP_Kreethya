@@ -17,6 +17,7 @@ use App\Models\THirePurchaseSum;
 use App\Models\TSalesReturnDetail;
 use App\Models\TSalesReturnSum;
 use App\Models\User;
+use App\Support\Discount;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -76,7 +77,7 @@ class SalesService
             $customer->advance_balance = round((float) $customer->advance_balance + $amount, 2);
             $customer->save();
 
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $paymentNo,
                 $customer->Code,
                 0,
@@ -255,7 +256,7 @@ class SalesService
             $lineGross = round($qty * $unitPrice, 2);
             $lineDiscountType = $line['discount_type'] ?? 'amount';
             $lineDiscountValue = round((float) ($line['discount'] ?? 0), 2);
-            $lineDiscount = $this->resolveDiscountAmount(
+            $lineDiscount = Discount::resolve(
                 $lineGross,
                 $lineDiscountValue,
                 $lineDiscountType,
@@ -289,7 +290,7 @@ class SalesService
         $lineDiscounts = collect($preparedLines)->sum('discount');
         $headerDiscountType = $data['discount_type'] ?? 'amount';
         $headerDiscountValue = round((float) ($data['discount'] ?? 0), 2);
-        $headerDiscount = $this->resolveDiscountAmount(
+        $headerDiscount = Discount::resolve(
             round($grossAmount - $lineDiscounts, 2),
             $headerDiscountValue,
             $headerDiscountType,
@@ -427,7 +428,7 @@ class SalesService
             );
         }
 
-        $this->recordCustomerLedger(
+        TCustomerAccountTrance::record(
             $postingNo,
             $customer->Code,
             $netAmount,
@@ -466,7 +467,7 @@ class SalesService
                 $advanceApplied,
                 $user
             );
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $postingNo.'-ADV',
                 $customer->Code,
                 0,
@@ -478,7 +479,7 @@ class SalesService
         }
 
         if ($methodTotal > 0) {
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $postingNo.'-PAID',
                 $customer->Code,
                 0,
@@ -818,7 +819,7 @@ class SalesService
                 $invoice->save();
             }
 
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $paymentNo,
                 $customer->Code,
                 0,
@@ -1137,7 +1138,7 @@ class SalesService
                 : 'partially_returned';
             $invoice->save();
 
-            $this->recordCustomerLedger(
+            TCustomerAccountTrance::record(
                 $returnNo,
                 $invoice->customer_code,
                 0,
@@ -1184,7 +1185,7 @@ class SalesService
                     $refundType = 'SALE_RETURN_STORE_CREDIT';
                 }
 
-                $this->recordCustomerLedger(
+                TCustomerAccountTrance::record(
                     $returnNo.'-REFUND',
                     $invoice->customer_code,
                     $refundAmount,
@@ -1302,35 +1303,6 @@ class SalesService
         );
     }
 
-    private function resolveDiscountAmount(
-        float $baseAmount,
-        float $discountValue,
-        string $discountType,
-        string $field
-    ): float {
-        if ($discountValue <= 0) {
-            return 0.0;
-        }
-
-        if ($discountType === 'percent') {
-            if ($discountValue > 100) {
-                throw ValidationException::withMessages([
-                    $field => 'Percentage discount cannot exceed 100%.',
-                ]);
-            }
-
-            return round($baseAmount * $discountValue / 100, 2);
-        }
-
-        if ($discountValue > $baseAmount + 0.009) {
-            throw ValidationException::withMessages([
-                $field => 'Discount cannot exceed the applicable amount.',
-            ]);
-        }
-
-        return round($discountValue, 2);
-    }
-
     private function resolveBankDetailId(array $data, User $user): ?int
     {
         $nonChequeBankTotal = round(
@@ -1367,28 +1339,6 @@ class SalesService
                 2
             )
         );
-    }
-
-    private function recordCustomerLedger(
-        string $number,
-        string $customerCode,
-        float $debit,
-        float $credit,
-        string $type,
-        string $date,
-        User $user
-    ): void {
-        TCustomerAccountTrance::create([
-            'no' => $number,
-            'customer_code' => $customerCode,
-            'dr_amount' => $debit,
-            'cr_amount' => $credit,
-            'trance_type' => $type,
-            'trance_no' => $number,
-            'dDate' => $date,
-            'BC' => $user->BC,
-            'UID' => $user->username,
-        ]);
     }
 
     private function createCustomerCheque(

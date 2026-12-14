@@ -163,6 +163,8 @@ Schedule::command('snapshot:monthly')->monthlyOn(1, '00:05')->withoutOverlapping
 // Needs the OS scheduler to run `php artisan schedule:run` every minute (cron / Windows Task Scheduler).
 Schedule::command('sms:installment-reminders')->dailyAt(config('services.notifylk.reminder_time', '09:00'))->withoutOverlapping();
 Schedule::command('activity-logs:prune')->dailyAt('02:30')->withoutOverlapping();
+// Delete API tokens that expired more than a day ago (see sanctum.expiration).
+Schedule::command('sanctum:prune-expired --hours=24')->dailyAt('02:45')->withoutOverlapping();
 
 // notify:daily-summary is no longer scheduled — it now fires from
 // ReportingController::closeDay when a branch actually closes its business

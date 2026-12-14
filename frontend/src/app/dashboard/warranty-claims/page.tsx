@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { CancelWarrantyDialog, restoreWarranty } from '@/components/cancel-warranty-dialog';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { dateInputValue } from '@/lib/purchases';
 import { useAuth } from '@/lib/auth-context';
 import {
   daysLeftLabel,
@@ -61,12 +62,6 @@ function claimUnitLabel(claim: WarrantyClaim): string {
   return claim.item_serial_no
     ? `Serial ${claim.item_serial_no}`
     : `Invoice ${claim.sale_no ?? '-'} · Qty ${claim.qty}`;
-}
-
-function today(): string {
-  const now = new Date();
-  const offset = now.getTimezoneOffset() * 60000;
-  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
 }
 
 export default function WarrantyClaimsPage() {
@@ -425,7 +420,7 @@ function NewClaimModal({
   const [looking, setLooking] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [form, setForm] = useState({
-    claim_date: today(),
+    claim_date: dateInputValue(),
     qty: '1',
     customer_name: '',
     customer_phone: '',
@@ -764,7 +759,7 @@ function ClaimDetailModal({
   const [error, setError] = useState<string | null>(null);
   const [action, setAction] = useState<WarrantyClaimStatus | null>(null);
   const [actionForm, setActionForm] = useState({
-    action_date: today(),
+    action_date: dateInputValue(),
     supplier_ref_no: '',
     store_id: '',
     replacement_serial_no: '',
@@ -797,7 +792,7 @@ function ClaimDetailModal({
     setAction(next);
     setError(null);
     setActionForm({
-      action_date: today(),
+      action_date: dateInputValue(),
       supplier_ref_no: claim?.supplier_ref_no ?? '',
       store_id: '',
       replacement_serial_no: '',

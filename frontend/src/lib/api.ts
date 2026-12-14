@@ -119,6 +119,8 @@ class ApiClient {
     }
 
     this.clearToken();
+    // A full reload on purpose: this runs outside React and must drop all in-memory state.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = '/login';
   }
 

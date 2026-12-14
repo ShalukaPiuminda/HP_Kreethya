@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { api } from '@/lib/api';
+import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
   formatCurrency,
@@ -91,7 +91,7 @@ export function StockWorkspace({ openingMode = false }: { openingMode?: boolean 
       setInventory(stockResponse.data ?? []);
       setStores(storeResponse.data ?? []);
     } catch (requestError) {
-      setError(getErrorMessage(requestError, 'Unable to load stock data.'));
+      setError(getApiErrorMessage(requestError, 'Unable to load stock data.'));
     } finally {
       setLoading(false);
     }
@@ -217,7 +217,7 @@ export function StockWorkspace({ openingMode = false }: { openingMode?: boolean 
       setReceipt(emptyReceipt);
       await loadData();
     } catch (requestError) {
-      setError(getErrorMessage(requestError, 'Unable to receive opening stock.'));
+      setError(getApiErrorMessage(requestError, 'Unable to receive opening stock.'));
     } finally {
       setSaving(false);
     }
@@ -236,7 +236,7 @@ export function StockWorkspace({ openingMode = false }: { openingMode?: boolean 
       setStoreForm({ name: '', location: '' });
       await loadData();
     } catch (requestError) {
-      setError(getErrorMessage(requestError, 'Unable to create store.'));
+      setError(getApiErrorMessage(requestError, 'Unable to create store.'));
     } finally {
       setSaving(false);
     }
@@ -268,7 +268,7 @@ export function StockWorkspace({ openingMode = false }: { openingMode?: boolean 
         void toggleDetails(serialEdit.itemCode);
       }, 0);
     } catch (requestError) {
-      setError(getErrorMessage(requestError, 'Unable to update opening stock serials.'));
+      setError(getApiErrorMessage(requestError, 'Unable to update opening stock serials.'));
     } finally {
       setSaving(false);
     }
@@ -288,7 +288,7 @@ export function StockWorkspace({ openingMode = false }: { openingMode?: boolean 
       const response = await api.get<StockMovement[]>(`/v1/stock/${itemCode}/movements`);
       setMovements((current) => ({ ...current, [itemCode]: response.data ?? [] }));
     } catch (requestError) {
-      setError(getErrorMessage(requestError, 'Unable to load movement history.'));
+      setError(getApiErrorMessage(requestError, 'Unable to load movement history.'));
     } finally {
       setMovementLoading(null);
     }
@@ -896,11 +896,4 @@ function ModalActions({ saving, onCancel, label }: { saving: boolean; onCancel: 
       </button>
     </div>
   );
-}
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    return String(error.message);
-  }
-  return fallback;
 }

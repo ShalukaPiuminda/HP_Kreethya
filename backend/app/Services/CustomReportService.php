@@ -86,6 +86,9 @@ class CustomReportService
 
     private const BLOCKED_TABLES = [
         'users', 'personal_access_tokens', 'password_reset_tokens', 'sessions', 'cache', 'cache_locks', 'jobs', 'failed_jobs',
+        'job_batches',
+        // Audit trail (IP addresses, change payloads), push tokens, feature/SMS settings and per-user notifications.
+        'activity_logs', 'device_tokens', 'system_features', 'app_notifications',
     ];
 
     private const BLOCKED_SCHEMAS = ['information_schema', 'mysql', 'performance_schema', 'sys'];

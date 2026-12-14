@@ -15,4 +15,27 @@ class TCustomerAccountTrance extends Model
         'cr_amount' => 'decimal:2',
         'dDate' => 'date:Y-m-d',
     ];
+
+    /** Post one debit/credit line to a customer's account, stamped with the user's branch. */
+    public static function record(
+        string $number,
+        string $customerCode,
+        float $debit,
+        float $credit,
+        string $type,
+        string $date,
+        User $user
+    ): self {
+        return self::create([
+            'no' => $number,
+            'customer_code' => $customerCode,
+            'dr_amount' => $debit,
+            'cr_amount' => $credit,
+            'trance_type' => $type,
+            'trance_no' => $number,
+            'dDate' => $date,
+            'BC' => $user->BC,
+            'UID' => $user->username,
+        ]);
+    }
 }

@@ -299,6 +299,9 @@ export function numeric(value: string | number | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/** Round a money amount to 2 decimal places. */
+export const round2 = (value: number) => Math.round(value * 100) / 100;
+
 export function dateInputValue(date = new Date()): string {
   const offset = date.getTimezoneOffset();
   return new Date(date.getTime() - offset * 60_000).toISOString().slice(0, 10);

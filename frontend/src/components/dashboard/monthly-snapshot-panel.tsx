@@ -13,6 +13,7 @@ import { OperationHeader, OperationNotice } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { financeMoney } from '@/lib/finance';
+import { round2 } from '@/lib/purchases';
 import {
   currentPeriod,
   periodLabel,
@@ -24,7 +25,6 @@ import {
 
 const card = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm';
 const sectionTitle = 'text-sm font-semibold uppercase tracking-wide text-slate-500';
-const round2 = (value: number) => Math.round(value * 100) / 100;
 
 /**
  * Monthly opening snapshot. Used as its own page and as a Dashboard tab

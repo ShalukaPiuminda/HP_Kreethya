@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, getApiErrorMessage } from '@/lib/api';
 import { StockItem } from '@/lib/inventory';
 
 interface ReorderAlert extends StockItem {
@@ -23,7 +23,7 @@ export default function ReorderAlertsPage() {
       const response = await api.getAll<ReorderAlert>('/v1/stock/reorder-alerts');
       setAlerts(response.data ?? []);
     } catch (requestError) {
-      setError(getErrorMessage(requestError, 'Unable to load reorder alerts.'));
+      setError(getApiErrorMessage(requestError, 'Unable to load reorder alerts.'));
     } finally {
       setLoading(false);
     }
@@ -167,11 +167,4 @@ function SummaryCard({ label, value, danger = false }: { label: string; value: n
       <div className={`mt-2 text-3xl font-bold ${danger ? 'text-rose-700' : 'text-amber-700'}`}>{value}</div>
     </div>
   );
-}
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    return String(error.message);
-  }
-  return fallback;
 }

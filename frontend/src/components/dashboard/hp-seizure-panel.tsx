@@ -18,6 +18,7 @@ import { CurrentItemPrices, SeizureFinancialsGrid } from '@/components/hp/seized
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { money, shortDate, today } from '@/lib/hp';
+import { round2 } from '@/lib/purchases';
 import { STATUS_LABELS } from '@/lib/reminder-letters';
 import {
   HP_SEIZURE_MODULE,
@@ -39,7 +40,6 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 
 const inputClass = 'w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm';
-const round2 = (value: number) => Math.round(value * 100) / 100;
 
 /** What the issue-order dialog needs to know about the agreement. */
 export type SeizureTarget = { id: number; agreement_no: string; customer_name: string; outstanding: number };

@@ -11,6 +11,7 @@ use App\Models\MGuarantor;
 use App\Models\Store;
 use App\Models\THirePurchaseDetail;
 use App\Models\THirePurchaseSum;
+use App\Models\TCustomerAccountTrance;
 use App\Models\TInstalment;
 use App\Models\TItemSerialMovement;
 use App\Models\User;
@@ -286,7 +287,7 @@ class HpSeizureService
                 ], $user);
             }
             if ($outstanding > 0) {
-                $this->hpService->recordCustomerLedger(
+                TCustomerAccountTrance::record(
                     $seizure->seizure_no,
                     $agreement->customer_code,
                     0,

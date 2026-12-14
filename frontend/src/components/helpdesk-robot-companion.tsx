@@ -60,16 +60,32 @@ interface HelpDeskMeta {
   priorities: string[];
 }
 
-interface ChatMessage {
+type HelpDeskFaq = (typeof FAQ_KNOWLEDGE_BASE)[number];
+
+/** Each rich message type carries its own data shape. */
+type ChatPayload =
+  | { type?: 'text' | 'ticket_detail'; data?: undefined }
+  | { type: 'ticket_success'; data: HelpDeskRequest | undefined }
+  | { type: 'tickets_list'; data: HelpDeskRequest[] }
+  | { type: 'faqs'; data: HelpDeskFaq };
+
+type ChatMessage = {
   id: string;
   sender: 'bot' | 'user';
   text: string;
   time: string;
-  type?: 'text' | 'tickets_list' | 'ticket_success' | 'faqs' | 'ticket_detail';
-  data?: any;
   /** Quick-reply chips shown under the latest bot message */
   options?: string[];
-}
+} & ChatPayload;
+
+/** addBotMessage(text, type?, data?, options?) with data matching the type. */
+type BotMessageArgs =
+  | [type?: 'text' | 'ticket_detail', data?: undefined, options?: string[]]
+  | [type: 'ticket_success', data: HelpDeskRequest | undefined, options?: string[]]
+  | [type: 'tickets_list', data: HelpDeskRequest[], options?: string[]]
+  | [type: 'faqs', data: HelpDeskFaq, options?: string[]];
+
+const chatTime = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Steps of the conversational ticket flow (null = normal chat) */
 type TicketStep = 'title' | 'description' | 'type' | 'priority' | 'phone' | 'files' | 'confirm';
@@ -299,21 +315,21 @@ export function HelpDeskRobotCompanion() {
     }
   }, [canRead, isOpen, loadHelpdeskData]);
 
-  // Initial welcome greeting
-  useEffect(() => {
-    if (messages.length === 0) {
-      const name = user?.username ? user.username.toUpperCase() : 'USER';
-      const greeting: ChatMessage = {
-        id: 'msg-welcome',
-        sender: 'bot',
-        text: `Hi ${name}! 👋 I'm Beebo. What can I help you with today?`,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        type: 'text',
-        options: ['Report an issue', 'Check my tickets'],
-      };
-      setMessages([greeting]);
-    }
-  }, [user, messages.length]);
+  // Welcome greeting is always the first message; derived from the user instead of stored,
+  // so it picks up the name once the user has loaded.
+  const welcomeName = user?.username ? user.username.toUpperCase() : 'USER';
+  const [welcomeTime] = useState(chatTime);
+  const chatMessages: ChatMessage[] = [
+    {
+      id: 'msg-welcome',
+      sender: 'bot',
+      text: `Hi ${welcomeName}! 👋 I'm Beebo. What can I help you with today?`,
+      time: welcomeTime,
+      type: 'text',
+      options: ['Report an issue', 'Check my tickets'],
+    },
+    ...messages,
+  ];
 
   // Toggle chatbot
   const toggleChat = () => {
@@ -321,12 +337,7 @@ export function HelpDeskRobotCompanion() {
   };
 
   // Bot response helper
-  const addBotMessage = (
-    text: string,
-    type: ChatMessage['type'] = 'text',
-    data?: any,
-    options?: string[]
-  ) => {
+  const addBotMessage = (text: string, ...[type = 'text', data, options]: BotMessageArgs) => {
     setIsBotTyping(true);
     setTimeout(() => {
       setIsBotTyping(false);
@@ -336,10 +347,10 @@ export function HelpDeskRobotCompanion() {
           id: `bot-${Date.now()}-${Math.random()}`,
           sender: 'bot',
           text,
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          type,
-          data,
+          time: chatTime(),
           options,
+          // BotMessageArgs already ties `data` to `type` at every call site.
+          ...({ type, data } as ChatPayload),
         },
       ]);
     }, 600);
@@ -885,7 +896,7 @@ export function HelpDeskRobotCompanion() {
             <div className="flex flex-1 flex-col overflow-hidden bg-slate-50/50">
               {/* Message Feed */}
               <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                {messages.map((msg, idx) => (
+                {chatMessages.map((msg, idx) => (
                   <div
                     key={msg.id}
                     className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
@@ -998,7 +1009,7 @@ export function HelpDeskRobotCompanion() {
                     {msg.sender === 'bot' &&
                       msg.options &&
                       msg.options.length > 0 &&
-                      idx === messages.length - 1 &&
+                      idx === chatMessages.length - 1 &&
                       !isBotTyping && (
                         <div className="mt-1.5 flex flex-wrap gap-1.5 pl-8">
                           {msg.options.map((opt) => (

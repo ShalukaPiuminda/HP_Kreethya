@@ -38,6 +38,7 @@ import {
   SupplierOutstanding,
   SupplierPayment,
   SupplierPaymentCorrectionCheck,
+  round2,
 } from '@/lib/purchases';
 import { ChequeEntryFields } from '@/components/cheque-entry-fields';
 import type { ChequeBank, PaymentBankAccount, PaymentOptions } from '@/lib/payment-options';
@@ -104,7 +105,6 @@ function blankPaymentForm(): PaymentForm {
   };
 }
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
 
 function sumAllocations(allocations: Record<string, string>): number {
   return round2(Object.values(allocations).reduce((sum, amount) => sum + numeric(amount), 0));

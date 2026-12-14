@@ -19,6 +19,7 @@ use App\Models\TSupplierPayment;
 use App\Models\TSupplierPaymentRevision;
 use App\Models\User;
 use App\Support\DayEnd;
+use App\Support\Discount;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -198,7 +199,7 @@ class PurchaseService
                 $lineGross = round($qty * $unitPrice, 2);
                 $discountType = $line['discount_type'] ?? 'amount';
                 $discountValue = round((float) ($line['discount'] ?? 0), 2);
-                $discount = $this->resolveDiscountAmount(
+                $discount = Discount::resolve(
                     $lineGross,
                     $discountValue,
                     $discountType,
@@ -330,7 +331,7 @@ class PurchaseService
             $lineDiscounts = collect($preparedLines)->sum('discount');
             $headerDiscountType = $data['discount_type'] ?? 'amount';
             $headerDiscountValue = round((float) ($data['discount'] ?? 0), 2);
-            $headerDiscount = $this->resolveDiscountAmount(
+            $headerDiscount = Discount::resolve(
                 round($grossAmount - $lineDiscounts, 2),
                 $headerDiscountValue,
                 $headerDiscountType,
@@ -1418,35 +1419,6 @@ class PurchaseService
                 2
             )
         );
-    }
-
-    private function resolveDiscountAmount(
-        float $baseAmount,
-        float $discountValue,
-        string $discountType,
-        string $field
-    ): float {
-        if ($discountValue <= 0) {
-            return 0.0;
-        }
-
-        if ($discountType === 'percent') {
-            if ($discountValue > 100) {
-                throw ValidationException::withMessages([
-                    $field => 'Percentage discount cannot exceed 100%.',
-                ]);
-            }
-
-            return round($baseAmount * $discountValue / 100, 2);
-        }
-
-        if ($discountValue > $baseAmount + 0.009) {
-            throw ValidationException::withMessages([
-                $field => 'Discount cannot exceed the applicable amount.',
-            ]);
-        }
-
-        return round($discountValue, 2);
     }
 
     private function refreshOrderStatus(TPurchaseOrderSum $order): void
