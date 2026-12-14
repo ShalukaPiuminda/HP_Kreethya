@@ -90,24 +90,55 @@ function toUserFriendlyErrorMessage(
   return normalizedMessage;
 }
 
+interface RequestOptions {
+  /** Send the user to /login on 401 (default). Off for the "am I signed in?" check. */
+  redirectOn401?: boolean;
+}
+
+/**
+ * Authentication is an httpOnly session cookie set by Laravel, which JavaScript cannot
+ * read, so an XSS bug cannot steal the login. Every request sends the cookie, plus the
+ * CSRF token Laravel puts in the readable XSRF-TOKEN cookie.
+ */
 class ApiClient {
-  private tokenKey = 'auth_token';
+  /** Older versions kept a bearer token here; it is removed on sight. */
+  private legacyTokenKey = 'auth_token';
+  private csrfRequest: Promise<void> | null = null;
 
   constructor(private baseUrl: string) {}
 
-  private getToken(): string | null {
-    if (typeof window === 'undefined') return null;
-    return localStorage.getItem(this.tokenKey);
+  private xsrfToken(): string | null {
+    if (typeof document === 'undefined') return null;
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
+    return match ? decodeURIComponent(match[1]) : null;
   }
 
-  setToken(token: string) {
-    this.clearCache();
-    localStorage.setItem(this.tokenKey, token);
+  /** Get a fresh CSRF cookie: before signing in, or after the old one expired. */
+  private refreshCsrf(): Promise<void> {
+    this.csrfRequest ??= fetch(`${this.baseUrl}/sanctum/csrf-cookie`, {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+    })
+      .then(() => undefined)
+      .finally(() => {
+        this.csrfRequest = null;
+      });
+    return this.csrfRequest;
   }
 
-  clearToken() {
+  private authHeaders(method: string): Record<string, string> {
+    const token = this.xsrfToken();
+    return token && method !== 'GET' ? { 'X-XSRF-TOKEN': token } : {};
+  }
+
+  /** Forget everything cached for the signed-in user. */
+  clearSession() {
     this.clearCache();
-    localStorage.removeItem(this.tokenKey);
+    try {
+      localStorage.removeItem(this.legacyTokenKey);
+    } catch {
+      // Storage blocked: nothing to remove.
+    }
   }
 
   private handleUnauthorized() {
@@ -118,7 +149,7 @@ class ApiClient {
       sessionStorage.setItem('redirect_after_login', currentPath);
     }
 
-    this.clearToken();
+    this.clearSession();
     // A full reload on purpose: this runs outside React and must drop all in-memory state.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = '/login';
@@ -127,30 +158,40 @@ class ApiClient {
   private async request<T>(
     method: string,
     path: string,
-    body?: Record<string, unknown> | FormData
+    body?: Record<string, unknown> | FormData,
+    options: RequestOptions = {},
+    isRetry = false
   ): Promise<ApiResponse<T>> {
     const isForm = body instanceof FormData;
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
-    // FormData sets its own multipart Content-Type (with the boundary).
-    if (!isForm) headers['Content-Type'] = 'application/json';
-
-    const token = this.getToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
 
     let response: Response;
 
     try {
+      if (method !== 'GET' && !this.xsrfToken()) await this.refreshCsrf();
+
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        ...this.authHeaders(method),
+      };
+      // FormData sets its own multipart Content-Type (with the boundary).
+      if (!isForm) headers['Content-Type'] = 'application/json';
+
       response = await fetch(`${this.baseUrl}${path}`, {
         method,
         headers,
+        credentials: 'include',
         body: isForm ? body : body ? JSON.stringify(body) : undefined,
       });
     } catch {
       throw new ApiError(
         `Cannot connect to the ERP API at ${this.baseUrl}. Check that the Laravel API is running and the frontend API URL matches its port.`
       );
+    }
+
+    // 419 = CSRF token expired (e.g. the tab sat open overnight): refresh it and retry once.
+    if (response.status === 419 && !isRetry) {
+      await this.refreshCsrf();
+      return this.request<T>(method, path, body, options, true);
     }
 
     const rawBody = await response.text();
@@ -173,6 +214,7 @@ class ApiClient {
     }
 
     if (response.status === 401) {
+      if (options.redirectOn401 === false) throw new ApiError('Not signed in.', 401);
       this.handleUnauthorized();
       throw new ApiError('Session expired. Redirecting to login.', 401);
     }
@@ -195,29 +237,30 @@ class ApiClient {
 
   /** `login` is a username or an email address. */
   async login(login: string, password: string) {
-    const response = await this.request<{
-      user: AuthUser;
-      token: string;
-      token_type: string;
-    }>('POST', '/v1/login', { login, password, device_name: 'web' });
-
-    if (response.success && response.data) {
-      this.setToken(response.data.token);
-    }
+    // Laravel starts the session and sets the httpOnly cookie; no token comes back.
+    await this.refreshCsrf();
+    const response = await this.request<{ user: AuthUser }>(
+      'POST',
+      '/v1/login',
+      { login, password },
+      { redirectOn401: false }
+    );
+    this.clearSession();
 
     return response;
   }
 
   async logout() {
     try {
-      await this.request('POST', '/v1/logout');
+      await this.request('POST', '/v1/logout', undefined, { redirectOn401: false });
     } finally {
-      this.clearToken();
+      this.clearSession();
     }
   }
 
+  /** The signed-in user. Rejects with status 401 when nobody is signed in (no redirect). */
   async getUser() {
-    return this.request<AuthUser>('GET', '/v1/user');
+    return this.request<AuthUser>('GET', '/v1/user', undefined, { redirectOn401: false });
   }
 
   /**
@@ -345,20 +388,21 @@ class ApiClient {
     body: Record<string, unknown> | undefined,
     fallbackFilename?: string
   ) {
-    const headers: Record<string, string> = {
-      Accept: 'application/octet-stream',
-    };
-    if (body) headers['Content-Type'] = 'application/json';
-
-    const token = this.getToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
-
     let response: Response;
 
     try {
+      if (method !== 'GET' && !this.xsrfToken()) await this.refreshCsrf();
+
+      const headers: Record<string, string> = {
+        Accept: 'application/octet-stream',
+        ...this.authHeaders(method),
+      };
+      if (body) headers['Content-Type'] = 'application/json';
+
       response = await fetch(`${this.baseUrl}${path}`, {
         method,
         headers,
+        credentials: 'include',
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch {

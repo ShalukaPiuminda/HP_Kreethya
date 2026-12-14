@@ -40,24 +40,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const checkAuth = useCallback(async () => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-    if (!token) {
-      setLoading(false);
-      return;
-    }
+    // The login lives in an httpOnly cookie that JavaScript cannot see, so ask the API.
+    // getUser() does not redirect on 401, so this is safe on the login page too.
     try {
-      // Fetch the user and feature flags in parallel instead of one after the other.
-      const featuresPromise = api.get<FeatureMap>('/v1/features').catch(() => null);
       const res = await api.getUser();
       if (res.success && res.data) {
-        const featuresRes = await featuresPromise;
+        const featuresRes = await api.get<FeatureMap>('/v1/features').catch(() => null);
         setUser(res.data);
         setFeatures(featuresRes?.data ?? {});
       } else {
-        api.clearToken();
+        api.clearSession();
       }
     } catch {
-      api.clearToken();
+      api.clearSession();
     } finally {
       setLoading(false);
     }

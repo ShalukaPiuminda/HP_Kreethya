@@ -15,7 +15,7 @@ return [
     |
     */
 
-    'paths' => ['api/*', 'sanctum/csrf-cookie'],
+    'paths' => ['api/*'],
 
     'allowed_methods' => ['*'],
 
@@ -32,6 +32,7 @@ return [
 
     'max_age' => 0,
 
-    'supports_credentials' => false,
+    // The web app sends its session cookie; needed when it runs on another port in development.
+    'supports_credentials' => true,
 
 ];

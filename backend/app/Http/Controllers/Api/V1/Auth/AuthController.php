@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\V1\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\PersonalAccessToken;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -41,6 +43,20 @@ class AuthController extends Controller
             ], 403);
         }
 
+        // Web app: a session only exists for requests from the browser frontend (see
+        // config/sanctum.php). Sign in with an httpOnly cookie and hand out no token.
+        if ($request->hasSession()) {
+            Auth::guard('web')->login($user);
+            $request->session()->regenerate();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Login successful.',
+                'data' => ['user' => $user],
+            ]);
+        }
+
+        // Mobile app and other API clients: a bearer token.
         $token = $user->createToken(
             $credentials['device_name'] ?? 'erp-web'
         )->plainTextToken;
@@ -58,7 +74,17 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
-        $request->user()->currentAccessToken()?->delete();
+        $token = $request->user()->currentAccessToken();
+
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
+        }
+
+        if ($request->hasSession()) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
 
         return response()->json([
             'success' => true,
