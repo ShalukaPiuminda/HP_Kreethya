@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Recovery;
 
 use App\Http\Controllers\Api\V1\BaseController;
-use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorRoute;
+use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorAssignments;
 use App\Models\RecoveryPaymentSubmission;
 use App\Models\RecoveryVisit;
 use App\Models\THirePurchaseSum;
@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 class RecoveryPaymentController extends BaseController
 {
-    use ResolvesCollectorRoute;
+    use ResolvesCollectorAssignments;
 
     public function __construct(private readonly RecoveryPaymentService $payments)
     {
@@ -63,7 +63,7 @@ class RecoveryPaymentController extends BaseController
         }
 
         try {
-            $submission = $this->payments->submit($agreement, $visit, $validated, $user);
+            $submission = $this->payments->submit($agreement, $visit, $validated, $user, $this->resolveAssignmentId($customer, $user));
         } catch (QueryException $e) {
             if (str_contains($e->getMessage(), 'idempotency_key')) {
                 return $this->successResponse(

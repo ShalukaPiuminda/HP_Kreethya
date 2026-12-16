@@ -3,6 +3,7 @@
 namespace App\Services\Notifications;
 
 use App\Models\AppNotification;
+use App\Models\CollectorAssignment;
 use App\Models\DeviceToken;
 use App\Models\MRoute;
 use App\Models\RecoveryPaymentSubmission;
@@ -47,6 +48,69 @@ class RecoveryNotifier
             $this->record($id, 'Customers assigned', 'Review the updated customers on your assigned route.',
                 ['type' => 'customers_assigned'], 'Your customer assignments have changed.', ['type' => 'customers_assigned']);
         }
+    }
+
+    public function assignmentCreated(CollectorAssignment $assignment): void
+    {
+        $user = $this->userFor($assignment->collector_id, $assignment->BC);
+        if (! $user) {
+            return;
+        }
+
+        $where = $assignment->scope === 'area' ? $assignment->area?->name : $assignment->route?->name;
+
+        $this->record($user->id, 'New Collection Assignment', "You have been assigned to {$where}.",
+            ['type' => 'assignment_created', 'assignmentId' => $assignment->id],
+            "You have been assigned to {$where} from {$assignment->start_date->toDateString()}.",
+            ['type' => 'assignment_created', 'assignmentId' => $assignment->id]);
+    }
+
+    /** Notifies the replacement collector, and the original collector if they're still active elsewhere. */
+    public function assignmentReplaced(CollectorAssignment $replacement): void
+    {
+        $where = $replacement->scope === 'area' ? $replacement->area?->name : $replacement->route?->name;
+        $period = $replacement->end_date && ! $replacement->end_date->equalTo($replacement->start_date)
+            ? "{$replacement->start_date->toDateString()} to {$replacement->end_date->toDateString()}"
+            : $replacement->start_date->toDateString();
+
+        $replacementUser = $this->userFor($replacement->collector_id, $replacement->BC);
+        if ($replacementUser) {
+            $this->record($replacementUser->id, 'Temporary Route Assignment',
+                "You have been assigned to cover {$where} on {$period}.",
+                ['type' => 'assignment_replacement', 'assignmentId' => $replacement->id],
+                "You have been assigned to cover {$where} on {$period}.",
+                ['type' => 'assignment_replacement', 'assignmentId' => $replacement->id]);
+        }
+
+        $original = $replacement->replaces;
+        $originalUser = $original ? $this->userFor($original->collector_id, $original->BC) : null;
+        if ($originalUser) {
+            $this->record($originalUser->id, 'Assignment Updated',
+                "{$where} is covered by a temporary replacement on {$period}.",
+                ['type' => 'assignment_updated', 'assignmentId' => $original->id],
+                'Your collection assignment has been updated. Please check your assigned areas.',
+                ['type' => 'assignment_updated', 'assignmentId' => $original->id]);
+        }
+    }
+
+    public function assignmentCancelled(CollectorAssignment $assignment): void
+    {
+        $user = $this->userFor($assignment->collector_id, $assignment->BC);
+        if (! $user) {
+            return;
+        }
+
+        $where = $assignment->scope === 'area' ? $assignment->area?->name : $assignment->route?->name;
+
+        $this->record($user->id, 'Assignment Cancelled', "Your assignment for {$where} has been cancelled.",
+            ['type' => 'assignment_cancelled', 'assignmentId' => $assignment->id],
+            "Your assignment for {$where} has been cancelled.",
+            ['type' => 'assignment_cancelled', 'assignmentId' => $assignment->id]);
+    }
+
+    private function userFor(int $collectorId, string $bc): ?User
+    {
+        return User::where('collector_id', $collectorId)->where('BC', $bc)->first();
     }
 
     public function instruction(User $user, string $title, string $body): void

@@ -211,6 +211,12 @@ const NAV_GROUPS: NavGroup[] = [
         module: 'collectors',
       },
       {
+        label: 'Assigned Areas & Routes',
+        href: '/dashboard/collector-assignments',
+        icon: CalendarClock,
+        module: 'collector-assignments',
+      },
+      {
         label: 'Return Reasons',
         href: '/dashboard/sales-return-reasons',
         icon: MessageSquareWarning,

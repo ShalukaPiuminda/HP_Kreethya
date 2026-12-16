@@ -13,6 +13,7 @@ import { SearchSelect } from '@/components/search-select';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { money, today } from '@/lib/hp';
+import { MONTH_LABELS, targetYears } from '@/lib/targets';
 import type { Collector } from '@/lib/collectors';
 
 interface VisitDetail {
@@ -121,7 +122,11 @@ export default function RecoverySummaryPage() {
     type: 'success' | 'error';
     message: string;
   } | null>(null);
-  const [selected, setSelected] = useState<SummaryRow | null>(null);
+  const [modalCollector, setModalCollector] = useState<{ id: number; name: string } | null>(null);
+  const [modalYear, setModalYear] = useState(new Date().getFullYear());
+  const [modalMonth, setModalMonth] = useState(new Date().getMonth() + 1);
+  const [modalData, setModalData] = useState<SummaryRow | null>(null);
+  const [modalLoading, setModalLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -166,6 +171,30 @@ export default function RecoverySummaryPage() {
       })),
     [collectors],
   );
+
+  const loadModalDetail = useCallback(async (collectorId: number, year: number, month: number) => {
+    setModalLoading(true);
+    try {
+      const monthFrom = `${year}-${String(month).padStart(2, '0')}-01`;
+      const lastDay = new Date(year, month, 0).getDate();
+      const monthTo = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+      const query = new URLSearchParams({ from: monthFrom, to: monthTo, collector_id: String(collectorId) });
+      const response = await api.get<SummaryResponse>(`/v1/recovery/admin/summary?${query}`);
+      setModalData(response.data?.rows?.[0] ?? null);
+    } catch (error) {
+      setNotice({ type: 'error', message: getApiErrorMessage(error) });
+    } finally {
+      setModalLoading(false);
+    }
+  }, []);
+
+  const openDetail = (row: SummaryRow) => {
+    setModalCollector({ id: row.collector_id, name: row.name });
+    const [year, month] = from.split('-').map(Number);
+    setModalYear(year);
+    setModalMonth(month);
+    loadModalDetail(row.collector_id, year, month);
+  };
 
   const totals = useMemo(
     () =>
@@ -290,7 +319,7 @@ export default function RecoverySummaryPage() {
                 rows.map((row) => (
                   <tr
                     key={row.collector_id}
-                    onClick={() => setSelected(row)}
+                    onClick={() => openDetail(row)}
                     className="cursor-pointer hover:bg-slate-50/70"
                   >
                     <td className="px-5 py-4 font-semibold text-indigo-600">
@@ -327,27 +356,65 @@ export default function RecoverySummaryPage() {
         </div>
       </section>
 
-      {selected && (
+      {modalCollector && (
         <OperationModal
-          title={selected.name}
-          description={`${from} – ${to}`}
-          onClose={() => setSelected(null)}
+          title={modalCollector.name}
+          description={`${MONTH_LABELS[modalMonth - 1]} ${modalYear}`}
+          onClose={() => setModalCollector(null)}
           width="max-w-2xl"
           icon={ChartNoAxesCombined}
         >
           <div className="space-y-6 p-6">
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+              <select
+                value={modalMonth}
+                onChange={(event) => {
+                  const nextMonth = Number(event.target.value);
+                  setModalMonth(nextMonth);
+                  loadModalDetail(modalCollector.id, modalYear, nextMonth);
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+              >
+                {MONTH_LABELS.map((label, index) => (
+                  <option key={label} value={index + 1}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={modalYear}
+                onChange={(event) => {
+                  const nextYear = Number(event.target.value);
+                  setModalYear(nextYear);
+                  loadModalDetail(modalCollector.id, nextYear, modalMonth);
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+              >
+                {targetYears().map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+              </select>
+              {modalLoading && <span className="text-xs text-slate-400">Loading...</span>}
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <OperationMetric
                 label="Visits"
-                value={String(selected.visits.total)}
+                value={String(modalData?.visits.total ?? 0)}
                 tone="indigo"
-                help={`${selected.visits.with_collection} collected · ${selected.visits.without_collection} visit only`}
+                help={
+                  modalData
+                    ? `${modalData.visits.with_collection} collected · ${modalData.visits.without_collection} visit only`
+                    : undefined
+                }
               />
               <OperationMetric
                 label="Approved collections"
-                value={money(selected.collections.approved_amount)}
+                value={money(modalData?.collections.approved_amount ?? 0)}
                 tone="emerald"
-                help={`${selected.collections.count} submitted`}
+                help={modalData ? `${modalData.collections.count} submitted` : undefined}
               />
             </div>
 
@@ -357,13 +424,13 @@ export default function RecoverySummaryPage() {
                   Target achievement
                 </p>
                 <p className="text-sm font-semibold text-slate-900">
-                  {selected.target_amount > 0
-                    ? money(selected.target_amount)
+                  {modalData && modalData.target_amount > 0
+                    ? money(modalData.target_amount)
                     : 'No target set'}
                 </p>
               </div>
               <div className="mt-4">
-                <AchievedBar percent={selected.achieved_percent} size="lg" />
+                <AchievedBar percent={modalData?.achieved_percent ?? null} size="lg" />
               </div>
             </section>
 
@@ -381,17 +448,17 @@ export default function RecoverySummaryPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {selected.visits_detail.length === 0 ? (
+                    {!modalData || modalData.visits_detail.length === 0 ? (
                       <tr>
                         <td
                           colSpan={3}
                           className="px-4 py-6 text-center text-slate-400"
                         >
-                          No visits in this range.
+                          {modalLoading ? 'Loading...' : 'No visits in this month.'}
                         </td>
                       </tr>
                     ) : (
-                      selected.visits_detail.map((visit) => (
+                      modalData.visits_detail.map((visit) => (
                         <tr key={visit.visit_id}>
                           <td className="px-4 py-2.5 font-medium text-slate-800">
                             {visit.customer_name ?? '—'}

@@ -30,7 +30,7 @@ class RecoveryPaymentService
     ) {
     }
 
-    public function submit(THirePurchaseSum $agreement, RecoveryVisit $visit, array $data, User $user): RecoveryPaymentSubmission
+    public function submit(THirePurchaseSum $agreement, RecoveryVisit $visit, array $data, User $user, ?int $assignmentId = null): RecoveryPaymentSubmission
     {
         if ($agreement->status !== 'active') {
             throw ValidationException::withMessages([
@@ -74,6 +74,7 @@ class RecoveryPaymentService
         $submission = RecoveryPaymentSubmission::create([
             'reference_number' => $this->nextReference($user->BC),
             'user_id' => $user->id,
+            'assignment_id' => $assignmentId,
             'customer_id' => $data['customer_id'],
             'hp_agreement_id' => $agreement->id,
             'instalment_id' => $instalment->id,

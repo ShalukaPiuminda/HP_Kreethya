@@ -270,6 +270,12 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Create, edit, and delete collectors'],
       },
       {
+        module: 'collector-assignments',
+        label: 'Assigned Areas & Routes',
+        description: 'Schedule which collector covers which area or route, and when, including temporary replacements.',
+        coverage: ['View assignments (read)', 'Create and replace assignments (create)', 'Edit and cancel assignments (update)'],
+      },
+      {
         module: 'sales-return-reasons',
         label: 'Return Reasons',
         description: 'Controlled reasons for sales returns.',

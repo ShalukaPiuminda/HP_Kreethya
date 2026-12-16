@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Recovery;
 
 use App\Http\Controllers\Api\V1\BaseController;
-use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorRoute;
+use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorAssignments;
 use App\Models\Customer;
 use App\Models\RecoveryVisit;
 use App\Models\RecoveryPaymentSubmission;
@@ -17,7 +17,7 @@ use Illuminate\Validation\Rule;
 
 class RecoveryCustomerController extends BaseController
 {
-    use ResolvesCollectorRoute;
+    use ResolvesCollectorAssignments;
 
     private const UNPAID_STATUSES = ['pending', 'partial'];
 
@@ -35,11 +35,11 @@ class RecoveryCustomerController extends BaseController
         ]);
 
         $user = $request->user();
-        $route = $this->resolveRoute($user);
+        $routeIds = $this->resolveRouteIds($user);
 
         $query = Customer::query()
             ->where('BC', $user->BC)
-            ->where('route_id', $route->id)
+            ->whereIn('route_id', $routeIds)
             ->when($request->boolean('plan'), fn ($q) => $q->whereHas('hpAgreements',
                 fn ($hp) => $hp->where('BC', $user->BC)))
             ->when($validated['search'] ?? null, function ($q, $search) {
@@ -49,9 +49,12 @@ class RecoveryCustomerController extends BaseController
                         ->orWhere('phone', 'like', "%{$search}%");
                 });
             })
-            ->with(['hpAgreements' => fn ($q) => $q->where('BC', $user->BC)->where('status', 'active')->with([
-                'instalments' => fn ($i) => $i->where('BC', $user->BC)->whereIn('status', self::UNPAID_STATUSES)->orderBy('instalment_no'),
-            ])]);
+            ->with([
+                'route.area:id,name',
+                'hpAgreements' => fn ($q) => $q->where('BC', $user->BC)->where('status', 'active')->with([
+                    'instalments' => fn ($i) => $i->where('BC', $user->BC)->whereIn('status', self::UNPAID_STATUSES)->orderBy('instalment_no'),
+                ]),
+            ]);
 
         $customers = $query->orderBy('name')->orderBy('id')->paginate((int) ($validated['per_page'] ?? 50));
 
@@ -68,14 +71,13 @@ class RecoveryCustomerController extends BaseController
             ->where('BC', $user->BC)->whereDate('submitted_at', $today)
             ->where('status', 'approved')->whereIn('customer_id', $customers->pluck('id'))
             ->pluck('customer_id')->flip();
-        $area = $route->area?->name;
-        $rows = collect($customers->items())->map(function (Customer $customer) use ($today, $visitedToday, $collections, $area) {
+        $rows = collect($customers->items())->map(function (Customer $customer) use ($today, $visitedToday, $collections) {
             $visited = $visitedToday->has($customer->id);
             $summary = $this->summarise($customer, $today, $visited);
             $arrears = $summary['arrears_amount'];
             $dueToday = $summary['dueToday'];
             return $summary + [
-                'area' => $area, 'landmark' => $customer->location_note,
+                'area' => $customer->route?->area?->name, 'landmark' => $customer->location_note,
                 'lat' => $customer->latitude, 'lng' => $customer->longitude,
                 'status' => $arrears > 0 ? 'overdue' : ($dueToday > 0 ? 'due_today' : 'upcoming'),
                 'hasDueToday' => $dueToday > 0,

@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1\Recovery;
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Models\Collector;
 use App\Models\CollectorTarget;
+use App\Models\RecoveryPaymentSubmission;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -16,6 +18,24 @@ use Illuminate\Support\Facades\DB;
 class RecoveryCollectorTargetController extends BaseController
 {
     private const AMOUNT_RULE = ['required', 'numeric', 'min:0', 'max:9999999999999'];
+
+    /** One row per (collector, year) target set — for the admin list table. */
+    public function list(Request $request)
+    {
+        $bc = $request->user()->BC;
+
+        $rows = CollectorTarget::query()
+            ->where('BC', $bc)
+            ->select('collector_id', 'target_year')
+            ->selectRaw('SUM(collection_target) as total, MAX(updated_at) as updated_at')
+            ->groupBy('collector_id', 'target_year')
+            ->with('collector:id,name')
+            ->orderByDesc('target_year')
+            ->orderBy('collector_id')
+            ->get();
+
+        return $this->successResponse($rows);
+    }
 
     public function index(Request $request)
     {
@@ -67,6 +87,23 @@ class RecoveryCollectorTargetController extends BaseController
         );
     }
 
+    public function destroy(Request $request)
+    {
+        $validated = $request->validate([
+            'collector_id' => ['required', 'integer'],
+            'year' => ['required', 'integer', 'between:2000,2100'],
+        ]);
+
+        $bc = $request->user()->BC;
+
+        CollectorTarget::where('BC', $bc)
+            ->where('collector_id', $validated['collector_id'])
+            ->where('target_year', $validated['year'])
+            ->delete();
+
+        return $this->successResponse(null, 'Target deleted successfully.');
+    }
+
     private function payload(string $bc, Collector $collector, int $year): array
     {
         $rows = CollectorTarget::query()
@@ -76,6 +113,18 @@ class RecoveryCollectorTargetController extends BaseController
             ->get()
             ->keyBy('target_month');
 
+        $userId = User::where('BC', $bc)->where('collector_id', $collector->id)->value('id');
+
+        // Approved collections grouped by calendar month, for the achieved-vs-target
+        // progress bar in the detail view — not computed when editing/saving.
+        $achieved = $userId ? RecoveryPaymentSubmission::where('BC', $bc)
+            ->where('user_id', $userId)
+            ->where('status', 'approved')
+            ->whereYear('submitted_at', $year)
+            ->selectRaw('MONTH(submitted_at) as m, SUM(amount) as total')
+            ->groupBy('m')
+            ->pluck('total', 'm') : collect();
+
         return [
             'collector_id' => $collector->id,
             'collector_name' => $collector->name,
@@ -84,6 +133,7 @@ class RecoveryCollectorTargetController extends BaseController
                 ->map(fn (int $month) => [
                     'month' => $month,
                     'collection' => round((float) ($rows->get($month)?->collection_target ?? 0), 2),
+                    'achieved' => round((float) ($achieved->get($month) ?? 0), 2),
                 ])
                 ->values(),
             'updated_at' => $rows->max('updated_at'),

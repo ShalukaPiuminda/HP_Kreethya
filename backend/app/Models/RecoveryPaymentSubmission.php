@@ -9,7 +9,7 @@ class RecoveryPaymentSubmission extends Model
     protected $table = 'recovery_payment_submissions';
 
     protected $fillable = [
-        'reference_number', 'user_id', 'customer_id', 'hp_agreement_id', 'instalment_id', 'visit_id',
+        'reference_number', 'user_id', 'assignment_id', 'customer_id', 'hp_agreement_id', 'instalment_id', 'visit_id',
         'amount', 'payment_method', 'submitted_at', 'status',
         'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
         'hp_payment_reference', 'idempotency_key', 'BC', 'UID',
@@ -25,6 +25,11 @@ class RecoveryPaymentSubmission extends Model
     public function user()
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function assignment()
+    {
+        return $this->belongsTo(CollectorAssignment::class, 'assignment_id');
     }
 
     public function customer()

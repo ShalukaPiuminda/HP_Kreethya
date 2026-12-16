@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Recovery;
 
 use App\Http\Controllers\Api\V1\BaseController;
-use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorRoute;
+use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorAssignments;
 use App\Models\Customer;
 use App\Models\RecoveryPaymentSubmission;
 use App\Models\RecoveryVisit;
@@ -14,17 +14,17 @@ use Illuminate\Http\Request;
 
 class RecoveryDashboardController extends BaseController
 {
-    use ResolvesCollectorRoute;
+    use ResolvesCollectorAssignments;
 
     private const UNPAID_STATUSES = ['pending', 'partial'];
 
     public function index(Request $request)
     {
         $user = $request->user();
-        $route = $this->resolveRoute($user);
+        $routeIds = $this->resolveRouteIdsOrEmpty($user);
         $today = today();
 
-        $customers = Customer::where('BC', $user->BC)->where('route_id', $route->id)->get(['id', 'Code']);
+        $customers = Customer::where('BC', $user->BC)->whereIn('route_id', $routeIds)->get(['id', 'Code']);
         $customerCodes = $customers->pluck('Code');
 
         $personalTarget = $user->collector_id ? (float) CollectorTarget::where('BC', $user->BC)
@@ -86,6 +86,7 @@ class RecoveryDashboardController extends BaseController
 
         return $this->successResponse([
             'cards' => [
+                'has_assignment' => $routeIds->isNotEmpty(),
                 'todays_collection' => $todaysCollection,
                 'todays_submitted' => $todaysSubmitted,
                 'todays_pending' => $todaysPending,
@@ -100,7 +101,7 @@ class RecoveryDashboardController extends BaseController
                 'customers_visited' => $customersVisited,
                 'customers_in_route' => $customerCodes->count(),
             ],
-            'route' => ['id' => $route->id, 'name' => $route->name, 'area_id' => $route->area_id],
+            'route_ids' => $routeIds->values(),
             'recent_collections' => $recentCollections,
             'recent_visits' => $recentVisits,
         ]);

@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Recovery;
 
 use App\Http\Controllers\Api\V1\BaseController;
-use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorRoute;
+use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorAssignments;
 use App\Models\RecoveryVisit;
 use App\Services\Recovery\RecoveryVisitService;
 use Illuminate\Database\QueryException;
@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 
 class RecoveryVisitController extends BaseController
 {
-    use ResolvesCollectorRoute;
+    use ResolvesCollectorAssignments;
 
     public function __construct(private readonly RecoveryVisitService $visits)
     {
@@ -40,7 +40,7 @@ class RecoveryVisitController extends BaseController
         }
 
         try {
-            $visit = $this->visits->recordArrival($customer, $validated, $user);
+            $visit = $this->visits->recordArrival($customer, $validated, $user, $this->resolveAssignmentId($customer, $user));
         } catch (QueryException $e) {
             if (str_contains($e->getMessage(), 'idempotency_key')) {
                 return $this->successResponse(

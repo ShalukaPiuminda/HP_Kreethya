@@ -7,16 +7,18 @@ use App\Models\MRoute;
 use App\Models\BranchDel;
 use App\Models\RecoveryPaymentSubmission;
 use App\Models\RecoveryVisit;
+use App\Services\Recovery\CollectorAssignmentResolver;
 use Illuminate\Http\Request;
 
 class RecoveryProfileController extends BaseController
 {
-    public function show(Request $request)
+    public function show(Request $request, CollectorAssignmentResolver $resolver)
     {
         $user = $request->user()->load(['role', 'collector']);
 
-        $routes = $user->collector_id
-            ? MRoute::with('area')->where('collector_id', $user->collector_id)->where('BC', $user->BC)->get()
+        $routeIds = $user->collector_id ? $resolver->effectiveRouteIds($user) : collect();
+        $routes = $routeIds->isNotEmpty()
+            ? MRoute::with('area')->whereIn('id', $routeIds)->where('BC', $user->BC)->get()
             : collect();
         $branch = BranchDel::where('bccode', $user->BC)->first(['name', 'latitude as lat', 'longitude as lng']);
         $now = now();
@@ -34,7 +36,10 @@ class RecoveryProfileController extends BaseController
             'branch' => $branch?->name ?? $user->BC,
             'branch_location' => $branch,
             'collector' => $user->collector,
+            // 'route' is a back-compat alias for the first assignment, kept for one
+            // release while the mobile app migrates to reading 'assignments'.
             'route' => $routes->first(),
+            'assignments' => $routes->values(),
             'areas' => $routes->pluck('area.name')->filter()->unique()->values(),
             'stats' => [
                 'monthApproved' => round((float) RecoveryPaymentSubmission::where('user_id', $user->id)

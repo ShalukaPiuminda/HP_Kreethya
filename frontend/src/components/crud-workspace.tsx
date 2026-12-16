@@ -58,9 +58,14 @@ export interface CrudField<TRecord extends CrudRecord = CrudRecord> {
     | SelectOption[]
     | ((
         editingRecord: TRecord | null,
-        records: TRecord[]
+        records: TRecord[],
+        values: Record<string, string>
       ) => SelectOption[]);
   span?: 1 | 2;
+  /** Runs after this field's own value updates — e.g. clear a dependent field when a parent select changes. */
+  onValueChange?: (value: string, setValues: React.Dispatch<React.SetStateAction<Record<string, string>>>) => void;
+  /** Computes this field's initial value when opening an existing record for edit, for fields with no matching column (e.g. a UI-only filter derived from another field). */
+  deriveValue?: (record: TRecord) => string;
 }
 
 export interface CrudColumn<TRecord extends CrudRecord> {
@@ -256,6 +261,10 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
     const nextValues = { ...initialValues };
 
     fields.forEach((field) => {
+      if (field.deriveValue) {
+        nextValues[field.name] = field.deriveValue(record);
+        return;
+      }
       const value = record[field.name];
       if (field.type === 'toggle') {
         nextValues[field.name] = isToggleOn(value) ? '1' : '0';
@@ -580,7 +589,7 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
 
                 const options =
                   typeof field.options === 'function'
-                    ? field.options(editingRecord, records)
+                    ? field.options(editingRecord, records, values)
                     : field.options || [];
                 const fieldClass = field.span === 2 ? 'sm:col-span-2' : '';
                 const disabled = field.disabled?.(editingRecord, values) ?? false;
@@ -663,12 +672,13 @@ export function CrudWorkspace<TRecord extends CrudRecord>({
                     ) : field.type === 'select' ? (
                       <SearchSelect
                         value={values[field.name] ?? ''}
-                        onChange={(value) =>
+                        onChange={(value) => {
                           setValues((current) => ({
                             ...current,
                             [field.name]: value,
-                          }))
-                        }
+                          }));
+                          field.onValueChange?.(value, setValues);
+                        }}
                         options={options}
                         placeholder={field.placeholder || `Select ${field.label.toLowerCase()}`}
                         emptyOption={field.required ? undefined : field.placeholder || `Select ${field.label.toLowerCase()}`}

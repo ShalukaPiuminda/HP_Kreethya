@@ -7,10 +7,19 @@ use Illuminate\Database\Eloquent\Model;
 class Collector extends Model
 {
     protected $table = 'collectors';
-    protected $fillable = ['name', 'phone', 'BC', 'UID'];
+    protected $fillable = ['name', 'phone', 'is_active', 'BC', 'UID'];
+
+    protected $casts = [
+        'is_active' => 'boolean',
+    ];
 
     public function user()
     {
         return $this->hasOne(User::class, 'collector_id');
+    }
+
+    public function assignments()
+    {
+        return $this->hasMany(CollectorAssignment::class, 'collector_id');
     }
 }

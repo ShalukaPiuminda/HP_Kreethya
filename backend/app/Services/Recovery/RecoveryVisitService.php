@@ -13,7 +13,7 @@ class RecoveryVisitService
      * the same day (whatever idempotency key it carries) returns the visit
      * already on file instead of creating another one.
      */
-    public function recordArrival(Customer $customer, array $data, User $user): RecoveryVisit
+    public function recordArrival(Customer $customer, array $data, User $user, ?int $assignmentId = null): RecoveryVisit
     {
         $existing = $this->findTodaysVisit($customer, $user);
         if ($existing) {
@@ -34,6 +34,7 @@ class RecoveryVisitService
 
         return RecoveryVisit::create([
             'user_id' => $user->id,
+            'assignment_id' => $assignmentId,
             'customer_id' => $customer->id,
             'hp_agreement_id' => $data['hp_agreement_id'] ?? null,
             'reference_number' => $this->nextReference($user->BC),

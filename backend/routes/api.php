@@ -505,11 +505,29 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/submissions/{id}/reject', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'reject'])
             ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
 
+        Route::get('/collector-targets/list', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'list']);
         Route::get('/collector-targets', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'index']);
         Route::put('/collector-targets', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'update'])
             ->middleware('role.permission:hp-recovery,can_update');
+        Route::delete('/collector-targets', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'destroy'])
+            ->middleware('role.permission:hp-recovery,can_delete');
 
         Route::get('/summary', [App\Http\Controllers\Api\V1\Recovery\RecoverySummaryController::class, 'index']);
+    });
+
+    // ─── HP Recovering App: date-based collector assignments ──
+    Route::prefix('v1/recovery/admin/assignments')->middleware('role.permission:collector-assignments')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'index']);
+        Route::post('/', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'store'])
+            ->middleware('role.permission:collector-assignments,can_create');
+        Route::post('/check-conflict', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'checkConflict']);
+        Route::get('/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'show'])->whereNumber('id');
+        Route::put('/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'update'])
+            ->whereNumber('id')->middleware('role.permission:collector-assignments,can_update');
+        Route::post('/{id}/replace', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'replace'])
+            ->whereNumber('id')->middleware('role.permission:collector-assignments,can_create');
+        Route::post('/{id}/cancel', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'cancel'])
+            ->whereNumber('id')->middleware('role.permission:collector-assignments,can_update');
     });
 
     // ─── Reminder Letters (arrears) ───────────────────────────

@@ -23,7 +23,8 @@ interface CustomerRecord extends CrudRecord {
   nic_locked?: boolean;
 }
 
-type RouteOption = { id: number; name: string; area?: { id: number; name: string } };
+type RouteOption = { id: number; name: string; area_id: number; area?: { id: number; name: string } };
+type AreaOption = { id: number; name: string };
 
 /** True when this edit changes the NIC of a locked customer. */
 function changingLockedNic(editing: CustomerRecord | null, nic: unknown) {
@@ -35,9 +36,11 @@ export default function CustomersPage() {
   const canEditLockedNic = hasPermission('customer-nic', 'can_update');
   const nicHooks = nicFormHooks<CustomerRecord>({ updatesLinkedRecords: true, optional: true });
   const [routes, setRoutes] = useState<RouteOption[]>([]);
+  const [areas, setAreas] = useState<AreaOption[]>([]);
 
   useEffect(() => {
     api.getAll<RouteOption>('/v1/routes').then((res) => setRoutes(res.data || [])).catch(() => {});
+    api.getAll<AreaOption>('/v1/areas').then((res) => setAreas(res.data || [])).catch(() => {});
   }, []);
 
   return (
@@ -49,7 +52,7 @@ export default function CustomersPage() {
       singular="Customer"
       plural="Customers"
       icon={UsersRound}
-      initialValues={{ name: '', NIC: '', nic_change_reason: '', phone: '', address: '', route_id: '', latitude: '', longitude: '', location_note: '' }}
+      initialValues={{ name: '', NIC: '', nic_change_reason: '', phone: '', address: '', area_id: '', route_id: '', latitude: '', longitude: '', location_note: '' }}
       renderFormExtra={(values, onChange) => <CustomerLocationInput values={values} onChange={onChange} />}
       searchKeys={['Code', 'name', 'NIC', 'phone']}
       preparePayload={nicHooks.preparePayload}
@@ -147,15 +150,32 @@ export default function CustomersPage() {
           help: 'Used for payment and arrears SMS.',
         },
         {
+          name: 'area_id',
+          label: 'Area',
+          type: 'select',
+          nullable: true,
+          valueType: 'number',
+          help: 'Pick an area first to narrow the Route list below.',
+          options: areas.map((area) => ({ value: String(area.id), label: area.name })),
+          onValueChange: (_value, setValues) => setValues((current) => ({ ...current, route_id: '' })),
+          deriveValue: (record) => {
+            const route = routes.find((r) => r.id === record.route_id);
+            return route ? String(route.area_id) : '';
+          },
+        },
+        {
           name: 'route_id',
           label: 'Route',
           type: 'select',
           nullable: true,
           valueType: 'number',
-          options: routes.map((route) => ({
-            value: String(route.id),
-            label: route.area?.name ? `${route.name} — ${route.area.name}` : route.name,
-          })),
+          options: (_editing, _records, values) => {
+            const filtered = values.area_id ? routes.filter((route) => String(route.area_id) === values.area_id) : routes;
+            return filtered.map((route) => ({
+              value: String(route.id),
+              label: route.area?.name ? `${route.name} — ${route.area.name}` : route.name,
+            }));
+          },
         },
         {
           name: 'address',

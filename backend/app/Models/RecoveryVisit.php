@@ -9,7 +9,7 @@ class RecoveryVisit extends Model
     protected $table = 'recovery_visits';
 
     protected $fillable = [
-        'user_id', 'customer_id', 'hp_agreement_id', 'reference_number', 'idempotency_key',
+        'user_id', 'assignment_id', 'customer_id', 'hp_agreement_id', 'reference_number', 'idempotency_key',
         'customer_latitude', 'customer_longitude',
         'actual_latitude', 'actual_longitude',
         'gps_accuracy', 'distance_from_customer',
@@ -30,6 +30,11 @@ class RecoveryVisit extends Model
     public function user()
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function assignment()
+    {
+        return $this->belongsTo(CollectorAssignment::class, 'assignment_id');
     }
 
     public function customer()
