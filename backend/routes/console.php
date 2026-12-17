@@ -8,6 +8,7 @@ use Database\Seeders\DeveloperUserSeeder;
 use App\Models\CustomReport;
 use App\Models\Customer;
 use App\Services\CustomerSnapshotService;
+use App\Services\OpeningImportDraftStore;
 use App\Services\ReportDemoDataService;
 use App\Services\WarrantyService;
 use App\Services\Reports\CustomReportFileStore;
@@ -157,11 +158,16 @@ Artisan::command('snapshot:monthly {--bc= : Only this branch code} {--period= : 
     $this->info('Monthly opening snapshot saved for '.count($branches).' branch(es).');
 })->purpose('Freeze the opening cash, bank, stock, collections and expense position for the month.');
 
+Artisan::command('opening-imports:prune {--days=7}', function (OpeningImportDraftStore $drafts) {
+    $this->info('Deleted '.$drafts->prune(max(1, (int) $this->option('days'))).' abandoned import draft(s).');
+})->purpose('Delete bulk import drafts that were never published (they hold NIC and phone numbers).');
+
 // Opening position is frozen just after midnight on the 1st of every month.
 Schedule::command('snapshot:monthly')->monthlyOn(1, '00:05')->withoutOverlapping();
 
 // Needs the OS scheduler to run `php artisan schedule:run` every minute (cron / Windows Task Scheduler).
 Schedule::command('sms:installment-reminders')->dailyAt(config('services.notifylk.reminder_time', '09:00'))->withoutOverlapping();
+Schedule::command('opening-imports:prune')->dailyAt('02:15')->withoutOverlapping();
 Schedule::command('activity-logs:prune')->dailyAt('02:30')->withoutOverlapping();
 // Delete API tokens that expired more than a day ago (see sanctum.expiration).
 Schedule::command('sanctum:prune-expired --hours=24')->dailyAt('02:45')->withoutOverlapping();

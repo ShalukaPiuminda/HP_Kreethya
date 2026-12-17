@@ -27,6 +27,7 @@ class Features
     public const INSTALLMENT_RECEIPTS = 'installment_receipts';
     public const INSTALLMENT_CORRECTIONS = 'installment_corrections';
     public const HP_MONTHLY_INTEREST = 'hp_monthly_interest';
+    public const HP_INTEREST_ON_DOCUMENT_CHARGE = 'hp_interest_on_document_charge';
     public const SELL_ABOVE_MAX_PRICE = 'sell_above_max_price';
     public const PURCHASE_RETURN = 'purchase_return';
     public const SALES_INVOICE_EDIT = 'sales_invoice_edit';
@@ -48,6 +49,7 @@ class Features
         self::INSTALLMENT_RECEIPTS => 'Printable Installment Receipts',
         self::INSTALLMENT_CORRECTIONS => 'Receipt Corrections',
         self::HP_MONTHLY_INTEREST => 'Monthly HP Interest Rate',
+        self::HP_INTEREST_ON_DOCUMENT_CHARGE => 'Interest on Document Charge',
         self::SELL_ABOVE_MAX_PRICE => 'Sell Above Maximum Price',
         self::PURCHASE_RETURN => 'Purchase Returns',
         self::SALES_INVOICE_EDIT => 'Sales Invoice Editing',
@@ -68,6 +70,7 @@ class Features
         self::INSTALLMENT_RECEIPTS => 'Printable installment receipts on payment collection and reprint from the agreement statement.',
         self::INSTALLMENT_CORRECTIONS => 'Correct or cancel recorded installment receipts with reason and audit log (granted per role).',
         self::HP_MONTHLY_INTEREST => 'ON: scheme rate is monthly (interest = principal x rate x installments). OFF: rate is a flat total (interest = principal x rate).',
+        self::HP_INTEREST_ON_DOCUMENT_CHARGE => 'Show a toggle on schemes and Custom agreements that adds the document charge to the balance after down payment before interest is calculated.',
         self::SELL_ABOVE_MAX_PRICE => 'Allow sales invoices and hire purchase agreements to sell items at unit prices above their configured maximum price.',
         self::PURCHASE_RETURN => 'Return received GRN items to the supplier, reducing stock and the supplier payable.',
         self::SALES_INVOICE_EDIT => 'Edit posted sales invoices: stock and books are reversed and re-posted under the same number (granted per role; closed days need Super Admin).',

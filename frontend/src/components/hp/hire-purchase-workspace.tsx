@@ -63,6 +63,7 @@ import {
   type HpAgreement,
   type HpCalculation,
   type HpOptions,
+  type HpSchema,
   type HpSchemeTerms,
   type HpSummary,
   generateOpeningSchedule,
@@ -268,6 +269,22 @@ const emptyLine = (): LineForm => ({
 });
 
 type AgreementEdit = { agreement: HpAgreement; check: RecordEditCheck };
+
+/** Whether interest is charged on the document charge: set by the scheme; only the Custom scheme can change it per agreement. */
+function useInterestOnDocumentCharge(schema: HpSchema | undefined, saved?: boolean) {
+  const enabled = useAuth().featureEnabled('hp_interest_on_document_charge');
+  const [chosen, setChosen] = useState<boolean | null>(saved ?? null);
+  const on = enabled && ((schema?.is_custom ? chosen : null) ?? schemeFlag(schema?.InterestOnDocumentCharge, false));
+  return {
+    enabled: enabled && Boolean(schema),
+    on,
+    /** Sent with the calculation and the agreement; null lets the server decide. */
+    payload: enabled ? on : null,
+    set: setChosen,
+    /** Follow the (new) scheme's default again. */
+    reset: () => setChosen(null),
+  };
+}
 
 /** The agreement as the form shows it, for editing. */
 function formFromAgreement(agreement: HpAgreement): AgreementForm {
@@ -673,7 +690,7 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
                 <tr key={agreement.id} className="hover:bg-slate-50/70">
                   <td className="px-5 py-4">
                     <div className="font-semibold text-slate-900">{agreement.agreement_no}</div>
-                    <div className="text-xs text-slate-500">{shortDate(agreement.invoice_date)} Â· {agreement.schema_type}</div>
+                    <div className="text-xs text-slate-500">{shortDate(agreement.invoice_date)} · {agreement.schema_type}</div>
                     {agreement.is_opening && (
                       <div
                         className="mt-1 mr-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-200"
@@ -689,7 +706,7 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
                         title={agreement.last_edited_by ? `Last edited by ${agreement.last_edited_by}` : undefined}
                       >
                         <PencilLine className="h-3 w-3" />
-                        Edited{(agreement.edit_count ?? 0) > 1 ? ` Ã${agreement.edit_count}` : ''}
+                        Edited{(agreement.edit_count ?? 0) > 1 ? ` ×${agreement.edit_count}` : ''}
                       </div>
                     )}
                   </td>
@@ -825,7 +842,7 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
   );
 }
 
-/** Opening HP item row on wide screens: # Â· item Â· qty Â· unit price Â· value Â· serials Â· remove. */
+/** Opening HP item row on wide screens: # · item · qty · unit price · value · serials · remove. */
 const openingLineGrid = 'xl:grid-cols-[2.25rem_minmax(0,2.6fr)_5.5rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_2.75rem] xl:gap-3';
 const scheduleInputClass = 'h-9 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
 
@@ -850,6 +867,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
   const [error, setError] = useState<string | null>(null);
 
   const selectedSchema = options.schemas.find((schema) => schema.SchemaType === form.schema_type);
+  const interestOnDoc = useInterestOnDocumentCharge(selectedSchema);
   // Custom scheme: every term is entered for this agreement (starts from the scheme defaults).
   const [schemeTerms, setSchemeTerms] = useState<HpSchemeTerms | null>(null);
   const customTerms = selectedSchema?.is_custom ? schemeTerms : null;
@@ -897,6 +915,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
           net_amount: itemTotal,
           down_payment: downPayment,
           scheme: schemePayloadKey ? JSON.parse(schemePayloadKey) : null,
+          interest_on_document_charge: interestOnDoc.payload,
         });
         setCalculation(response.data || null);
         setCalculationError(null);
@@ -906,7 +925,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [form.schema_type, itemTotal, downPayment, schemePayloadKey, customTermsError]);
+  }, [form.schema_type, itemTotal, downPayment, schemePayloadKey, customTermsError, interestOnDoc.payload]);
 
   const generated = useMemo(() => (
     calculation && !inputError
@@ -925,6 +944,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
     const schema = options.schemas.find((candidate) => candidate.SchemaType === value);
     const recommended = schema ? Math.round(itemTotal * Number(schema.DownpaymentPrecentage || 0)) / 100 : 0;
     setSchemeTerms(schema?.is_custom ? schemeTermsFrom(schema) : null);
+    interestOnDoc.reset();
     setForm({
       ...form,
       schema_type: value,
@@ -972,6 +992,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
           ? Number(customTerms.PanaltyCharage || 0)
           : form.penalty_rate === '' ? null : Number(form.penalty_rate),
         scheme: schemePayloadKey ? JSON.parse(schemePayloadKey) : null,
+        interest_on_document_charge: interestOnDoc.payload,
         previous_penalty: Number(form.previous_penalty || 0),
         reference_no: form.reference_no || null,
         opening_reference_no: form.opening_reference_no || null,
@@ -1175,7 +1196,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
                   )}
                 </Field>
               </div>
-              {customTerms && <CustomSchemeTerms className="mt-4" terms={customTerms} onChange={setSchemeTerms} error={customTermsError} />}
+              {customTerms && <CustomSchemeTerms className="mt-4" terms={customTerms} onChange={setSchemeTerms} error={customTermsError} interestOnDocumentCharge={interestOnDoc} />}
               {calculationError && <div className="mt-4"><OperationNotice type="error">{calculationError}</OperationNotice></div>}
             </FormSection>
 
@@ -1292,15 +1313,21 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
             </Field>
           </div>
 
-          <SummaryCard icon={Calculator} title="Opening Summary" meta={calculation ? `${calculation.no_of_installments} Ã ${money(calculation.installment_monthly)}` : undefined}>
+          <SummaryCard icon={Calculator} title="Opening Summary" meta={calculation ? `${calculation.no_of_installments} × ${money(calculation.installment_monthly)}` : undefined}>
             <div className="space-y-2.5 px-5 py-4">
               <SummaryRow label="HP amount (items)" value={money(itemTotal)} />
-              <SummaryRow label="Down payment" value={calculation?.down_payment_required === false ? 'Not required' : `â ${money(calculation?.down_payment ?? downPayment)}`} />
+              <SummaryRow label="Down payment" value={calculation?.down_payment_required === false ? 'Not required' : `− ${money(calculation?.down_payment ?? downPayment)}`} />
               {calculation ? (
                 <>
                   <SummaryRow label="Principal" value={money(calculation.principal)} />
+                  {calculation.interest_on_document_charge && (
+                    <>
+                      <SummaryRow label="Document charge" value={money(calculation.document_charge)} />
+                      <SummaryRow label="Balance + document charge" value={money(calculation.interest_base)} />
+                    </>
+                  )}
                   <SummaryRow label="Interest" value={money(calculation.interest_amount + calculation.rounding_adjustment)} />
-                  <SummaryRow label={calculation.document_charge_in_capital ? 'Document charge' : 'Document charge (upfront)'} value={money(calculation.document_charge)} />
+                  {!calculation.interest_on_document_charge && <SummaryRow label={calculation.document_charge_in_capital ? 'Document charge' : 'Document charge (upfront)'} value={money(calculation.document_charge)} />}
                   <div className="pt-1"><SummaryHighlight label="Contract total" value={money(contractTotal)} /></div>
                 </>
               ) : (
@@ -1316,7 +1343,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
                 <span className="text-xl font-bold tabular-nums">{money(balanceTotal)}</span>
               </div>
               {statusCounts.upcoming > 0 && installments.length > 0 && (
-                <p className="text-xs text-slate-500">Next due {shortDate(installments.find((row) => rowStatus(row) === 'upcoming')?.instalment_date)} Â· {statusCounts.upcoming} still to come</p>
+                <p className="text-xs text-slate-500">Next due {shortDate(installments.find((row) => rowStatus(row) === 'upcoming')?.instalment_date)} · {statusCounts.upcoming} still to come</p>
               )}
             </div>
           </SummaryCard>
@@ -1324,7 +1351,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
 
         <StickyFormFooter
           blockReason={blockReason}
-          readyText={`Ready to create Â· ${money(balanceTotal)} outstanding${previousPenalty > 0 ? ` + ${money(previousPenalty)} penalty` : ''}`}
+          readyText={`Ready to create · ${money(balanceTotal)} outstanding${previousPenalty > 0 ? ` + ${money(previousPenalty)} penalty` : ''}`}
           saving={saving}
           savingLabel="Creating..."
           submitLabel="Create Opening HP"
@@ -1401,6 +1428,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
   const selectedStore = Number(form.store_id);
   const selectedCustomer = customers.find((customer) => customer.Code === form.customer_code);
   const selectedSchema = options.schemas.find((schema) => schema.SchemaType === form.schema_type);
+  const interestOnDoc = useInterestOnDocumentCharge(selectedSchema, editing ? Boolean(editing.agreement.interest_on_document_charge) : undefined);
   // The live calculation carries the scheme's current settings from the server;
   // the scheme list is the fallback before a calculation is available.
   const customTerms = selectedSchema?.is_custom ? schemeTerms : null;
@@ -1475,6 +1503,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
           down_payment: downPayment,
           transport: Number(form.transport || 0),
           scheme: schemePayloadKey ? JSON.parse(schemePayloadKey) : null,
+          interest_on_document_charge: interestOnDoc.payload,
         });
         setCalculation(response.data || null);
         setCalculationError(null);
@@ -1485,7 +1514,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
       }
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [downPayment, form.schema_type, form.transport, itemNetAmount, schemePayloadKey, customTermsError]);
+  }, [downPayment, form.schema_type, form.transport, itemNetAmount, schemePayloadKey, customTermsError, interestOnDoc.payload]);
 
   function updateLine(index: number, patch: Partial<LineForm>) {
     setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line));
@@ -1563,6 +1592,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
         guarantor_2_code: form.guarantor_2_code || null,
         schema_type: form.schema_type,
         scheme: schemePayload,
+        interest_on_document_charge: interestOnDoc.payload,
         store_id: Number(form.store_id),
         down_payment: downPayment,
         down_payment_received: downPaymentReceived,
@@ -1739,6 +1769,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                   const nextDpRequired = schemeFlag(next?.DownpaymentRequired, true);
                   // Custom scheme: start from its saved defaults, editable below.
                   setSchemeTerms(next?.is_custom ? schemeTermsFrom(next) : null);
+                  interestOnDoc.reset();
                   setCalculation(null);
                   setFirstInstallmentTouched(false);
                   // Load the new scheme's recommended down payment.
@@ -1781,7 +1812,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                   : selectedSchema.DocumentChargeType === 'range'
                   ? 'Tiered range'
                   : `${Number(selectedSchema.DocumentCharagePrecentage)}%`}
-                {docInCapital ? '' : ' Â· upfront'}
+                {docInCapital ? '' : ' · upfront'}
               </Badge>
               {collectFirst && <Badge icon={CalendarClock} tone="indigo">1st installment at sale</Badge>}
               <Badge icon={AlertTriangle}>Grace period {selectedSchema.GracePeriodDays} days</Badge>
@@ -1870,13 +1901,13 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                     </span>
                     <LineField label="Item" required className="col-span-2 md:col-span-4 xl:col-span-1">
                       <IconSlot icon={Package}>
-                        <SearchSelect value={line.item_code} onChange={(value) => updateLine(index, { item_code: value, batch_no: '', price_type: 'retail', unit_price: '', serial_numbers: '', seizure_detail_id: '' })} options={options.items.filter((candidate) => candidate.stores.some((stock) => stock.store_id === selectedStore && stock.qty_in_hand > 0)).map((candidate) => ({ value: candidate.item_code, label: `${candidate.item_code} Â· ${candidate.item_description}`, description: `${candidate.stores.find((stock) => stock.store_id === selectedStore)?.qty_in_hand ?? 0} in stock`, keywords: candidate.barcode, ...(hasSeizedStock(candidate, selectedStore) ? { highlight: true, tag: 'Seized stock' } : {}) }))} placeholder={form.store_id ? 'Select item' : 'Select a store first'} searchPlaceholder="Search by code, description or barcode..." className={iconInputClass} required />
+                        <SearchSelect value={line.item_code} onChange={(value) => updateLine(index, { item_code: value, batch_no: '', price_type: 'retail', unit_price: '', serial_numbers: '', seizure_detail_id: '' })} options={options.items.filter((candidate) => candidate.stores.some((stock) => stock.store_id === selectedStore && stock.qty_in_hand > 0)).map((candidate) => ({ value: candidate.item_code, label: `${candidate.item_code} · ${candidate.item_description}`, description: `${candidate.stores.find((stock) => stock.store_id === selectedStore)?.qty_in_hand ?? 0} in stock`, keywords: candidate.barcode, ...(hasSeizedStock(candidate, selectedStore) ? { highlight: true, tag: 'Seized stock' } : {}) }))} placeholder={form.store_id ? 'Select item' : 'Select a store first'} searchPlaceholder="Search by code, description or barcode..." className={iconInputClass} required />
                       </IconSlot>
                     </LineField>
                     <LineField label="Batch" required={Boolean(item?.is_batch)} className="col-span-2 xl:col-span-1">
                       {item?.is_batch ? (
                         <IconSlot icon={Layers}>
-                          <SearchSelect value={line.batch_no} onChange={(value) => updateLine(index, { batch_no: value, serial_numbers: '' })} options={batches.map((candidate) => ({ value: candidate.batch_no, label: candidate.batch_no, description: `${money(candidate.sales_price)} Â· ${candidate.qty_in_hand} left`, ...seizedOption(candidate.seizure_no) }))} placeholder="Select batch" searchPlaceholder="Search batches..." className={iconInputClass} required />
+                          <SearchSelect value={line.batch_no} onChange={(value) => updateLine(index, { batch_no: value, serial_numbers: '' })} options={batches.map((candidate) => ({ value: candidate.batch_no, label: candidate.batch_no, description: `${money(candidate.sales_price)} · ${candidate.qty_in_hand} left`, ...seizedOption(candidate.seizure_no) }))} placeholder="Select batch" searchPlaceholder="Search batches..." className={iconInputClass} required />
                         </IconSlot>
                       ) : (
                         <div className="flex h-11 items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-400">
@@ -1888,13 +1919,13 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                     <LineField label="Qty" required className="md:col-span-2 xl:col-span-1">
                       <StockQtyInput value={line.qty} onChange={(value) => updateLine(index, { qty: value })} available={stockKnown ? available : null} className={`${fieldClass} text-center tabular-nums`} required />
                       <span className={`mt-1 block text-center text-[11px] font-medium ${stockKnown && available === 0 ? 'text-rose-600' : 'text-slate-400'}`}>
-                        {stockKnown ? `Max ${available}` : 'Â '}
+                        {stockKnown ? `Max ${available}` : ' '}
                       </span>
                     </LineField>
                     <LineField label="Unit Price" className="md:col-span-2 xl:col-span-1">
                       {item?.is_batch ? (
                         <div className="flex h-11 items-center justify-end rounded-xl border border-slate-200 bg-slate-100 px-3.5 text-sm tabular-nums text-slate-600" title="Batch price from the selected store">
-                          {line.batch_no ? money(price) : 'â'}
+                          {line.batch_no ? money(price) : '—'}
                         </div>
                       ) : (
                         <input type="number" min="0" step="0.01" value={line.unit_price} placeholder={item ? defaultLinePrice(item, line, selectedStore).toFixed(2) : '0.00'} onChange={(event) => updateLine(index, { unit_price: event.target.value })} className={`${fieldClass} text-right tabular-nums`} />
@@ -1973,7 +2004,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                           options={plainSeizedUnits.map((unit) => ({
                             value: String(unit.seizure_detail_id),
                             label: seizedUnitLabel(unit),
-                            description: `${money(unit.resale_price)} Â· ${unit.qty_available} left`,
+                            description: `${money(unit.resale_price)} · ${unit.qty_available} left`,
                             ...seizedOption(unit.seizure_no),
                           }))}
                           placeholder="Normal stock"
@@ -2041,6 +2072,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
               className="shadow-sm"
               terms={customTerms}
               error={customTermsError}
+              interestOnDocumentCharge={interestOnDoc}
               onChange={(next) => {
                 setSchemeTerms(next);
                 setFirstInstallmentTouched(false);
@@ -2237,19 +2269,19 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
           <SummaryCard
             icon={Calculator}
             title="Agreement Summary"
-            meta={`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} Â· ${totalUnits} ${totalUnits === 1 ? 'unit' : 'units'}`}
+            meta={`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} · ${totalUnits} ${totalUnits === 1 ? 'unit' : 'units'}`}
           >
             <div className="space-y-2.5 px-5 py-4">
               {lineDiscountTotal > 0 && (
                 <>
                   <SummaryRow label="Items total" value={money(grossItemsAmount)} />
-                  <SummaryRow label="Line discounts" value={`â ${money(lineDiscountTotal)}`} tone="rose" />
+                  <SummaryRow label="Line discounts" value={`− ${money(lineDiscountTotal)}`} tone="rose" />
                 </>
               )}
               <SummaryRow label="Items after line discounts" value={money(netAmount)} />
-              <SummaryRow label="Header discount" value={headerDiscountAmount > 0 ? `â ${money(headerDiscountAmount)}` : money(0)} tone={headerDiscountAmount > 0 ? 'rose' : undefined} />
+              <SummaryRow label="Header discount" value={headerDiscountAmount > 0 ? `− ${money(headerDiscountAmount)}` : money(0)} tone={headerDiscountAmount > 0 ? 'rose' : undefined} />
               <SummaryHighlight label="Net Items" value={money(itemNetAmount)} />
-              <SummaryRow label="Down payment" value={dpRequired ? `â ${money(downPayment)}` : 'Not required'} tone={dpRequired && downPayment > 0 ? 'rose' : undefined} />
+              <SummaryRow label="Down payment" value={dpRequired ? `− ${money(downPayment)}` : 'Not required'} tone={dpRequired && downPayment > 0 ? 'rose' : undefined} />
               {dpRequired && downPayment > 0 && (
                 <SummaryRow label="Balance after down payment" value={money(Math.max(0, Math.round((itemNetAmount - downPayment) * 100) / 100))} />
               )}
@@ -2266,18 +2298,24 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                 <SummaryRow label="1st installment (now)" value={money(firstInstallment)} />
               )}
               {advanceAmount > 0 && (
-                <SummaryRow label="Advance used" value={`â ${money(advanceAmount)}`} tone="emerald" />
+                <SummaryRow label="Advance used" value={`− ${money(advanceAmount)}`} tone="emerald" />
               )}
             </div>
             {calculation ? (
               <>
                 <div className="space-y-2.5 border-t border-slate-200 px-5 py-4">
+                  {calculation.interest_on_document_charge && (
+                    <>
+                      <SummaryRow label="Document charge" value={money(calculation.document_charge)} />
+                      <SummaryRow label="Balance + document charge" value={money(calculation.interest_base)} />
+                    </>
+                  )}
                   <SummaryRow label="Interest" value={money(calculation.interest_amount)} />
                   <SummaryRow
-                    label="Balance after down payment + interest"
-                    value={money(Math.round((Number(calculation.principal || 0) + Number(calculation.interest_amount || 0)) * 100) / 100)}
+                    label={calculation.interest_on_document_charge ? 'Balance + document charge + interest' : 'Balance after down payment + interest'}
+                    value={money(Math.round((Number(calculation.interest_base || 0) + Number(calculation.interest_amount || 0)) * 100) / 100)}
                   />
-                  <SummaryRow label={docInCapital ? 'Document charge' : 'Document charge (paid now)'} value={docInCapital ? money(calculation.document_charge) : money(0)} />
+                  {!calculation.interest_on_document_charge && <SummaryRow label={docInCapital ? 'Document charge' : 'Document charge (paid now)'} value={docInCapital ? money(calculation.document_charge) : money(0)} />}
                   <SummaryRow label="Transport" value={money(calculation.transport)} />
                   {Number(calculation.rounding_adjustment || 0) > 0 && (
                     <SummaryRow label="Installment round-up" value={`+ ${money(calculation.rounding_adjustment)}`} tone="rose" />
@@ -2287,7 +2325,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
                 <div className="flex items-center justify-between border-t border-indigo-200 bg-indigo-50 px-5 py-4">
                   <span className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-800">
                     <CalendarClock className="h-4 w-4" />
-                    Monthly Ã {calculation.no_of_installments}
+                    Monthly × {calculation.no_of_installments}
                   </span>
                   <span className="text-lg font-bold tabular-nums text-indigo-950">{money(calculation.installment_monthly)}</span>
                 </div>
@@ -2314,7 +2352,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
 
         <StickyFormFooter
           blockReason={blockReason}
-          readyText={`${editing ? 'Ready to save' : 'Ready to post'}${calculation ? ` Â· ${calculation.no_of_installments} Ã ${money(calculation.installment_monthly)}` : ''}`}
+          readyText={`${editing ? 'Ready to save' : 'Ready to post'}${calculation ? ` · ${calculation.no_of_installments} × ${money(calculation.installment_monthly)}` : ''}`}
           saving={saving}
           savingLabel={editing ? 'Saving...' : 'Posting...'}
           submitLabel={editing ? 'Save Changes' : 'Post Agreement'}
@@ -2378,7 +2416,7 @@ function AgreementDetail({ agreement, canUpdate, canEdit, canReschedule, canSeiz
   const openSeizure = agreement.seizures?.find((seizure) => seizure.status === 'ordered');
   const isActive = agreement.status === 'active';
   return (
-    <OperationModal title={agreement.agreement_no} description={`${agreement.customer_name} Â· ${agreement.customer_nic}`} onClose={onClose} width="max-w-6xl">
+    <OperationModal title={agreement.agreement_no} description={`${agreement.customer_name} · ${agreement.customer_nic}`} onClose={onClose} width="max-w-6xl">
       <div className="space-y-6 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3"><StatusPill status={agreement.status} />{agreement.is_opening && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">Opening HP</span>}<div className="flex flex-wrap gap-2"><Link href={`/dashboard/hire-purchase/${agreement.id}/print/agreement`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Agreement</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/downpayment`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Down payment</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/invoice`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Invoice</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/delivery-order`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Truck className="h-4 w-4" /> Delivery Order</Link>{canEdit && agreement.status === 'active' && !agreement.is_opening && <button onClick={onEdit} disabled={editLoading} className="inline-flex items-center gap-2 rounded-xl border border-amber-200 px-4 py-2 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"><PencilLine className={`h-4 w-4 ${editLoading ? 'animate-pulse' : ''}`} /> Edit agreement</button>}{canUpdate && agreement.status === 'active' && <><button onClick={() => onAction('convert')} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><ArrowRightLeft className="h-4 w-4" /> Pay at once</button><button onClick={() => onAction('return')} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700"><RotateCcw className="h-4 w-4" /> Return agreement</button></>}</div></div>
         {isActive && !openSeizure && (canReschedule || canSeize) && (
@@ -2422,9 +2460,9 @@ function AgreementDetail({ agreement, canUpdate, canEdit, canReschedule, canSeiz
             )}
           </section>
         )}
-        <section><h3 className="mb-3 font-bold text-slate-900">Items</h3><div className="overflow-hidden rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Value</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.details.map((detail) => <tr key={detail.id}><td className="px-4 py-3"><div className="font-medium">{detail.item_code}</div><div className="text-xs text-slate-500">{detail.item_description}</div>{(() => { const text = warrantySummary(lineWarranties(agreement.warranties, detail.item_code, detail.serial_numbers, detail.batch_no)); return text ? <div className={`mt-0.5 text-xs font-semibold ${text === 'Warranty cancelled' ? 'text-rose-600' : 'text-emerald-700'}`}>{text}</div> : null; })()}</td><td className="px-4 py-3">{detail.batch_no || 'â'}</td><td className="px-4 py-3">{detail.qty}</td><td className="px-4 py-3">{money(detail.net_value)}</td></tr>)}</tbody></table></div></section>
+        <section><h3 className="mb-3 font-bold text-slate-900">Items</h3><div className="overflow-hidden rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Value</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.details.map((detail) => <tr key={detail.id}><td className="px-4 py-3"><div className="font-medium">{detail.item_code}</div><div className="text-xs text-slate-500">{detail.item_description}</div>{(() => { const text = warrantySummary(lineWarranties(agreement.warranties, detail.item_code, detail.serial_numbers, detail.batch_no)); return text ? <div className={`mt-0.5 text-xs font-semibold ${text === 'Warranty cancelled' ? 'text-rose-600' : 'text-emerald-700'}`}>{text}</div> : null; })()}</td><td className="px-4 py-3">{detail.batch_no || '—'}</td><td className="px-4 py-3">{detail.qty}</td><td className="px-4 py-3">{money(detail.net_value)}</td></tr>)}</tbody></table></div></section>
         <section><h3 className="mb-3 font-bold text-slate-900">Repayment schedule</h3><div className="content-scrollbar max-h-80 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">No.</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Balance</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.instalments.map((installment) => <tr key={installment.id}><td className="px-4 py-3">#{installment.instalment_no}</td><td className="px-4 py-3">{shortDate(installment.instalment_date)}</td><td className="px-4 py-3">{money(installment.base_amount)}</td><td className="px-4 py-3 font-semibold">{money(installment.balance_amount)}</td><td className="px-4 py-3"><StatusPill status={installment.status} /></td></tr>)}</tbody></table></div></section>
-        <section><h3 className="mb-3 font-bold text-slate-900">Agreement timeline</h3><div className="space-y-3">{agreement.histories.map((history) => <div key={history.id} className="flex gap-3 rounded-xl border border-slate-200 p-4"><span className="mt-1 h-2.5 w-2.5 rounded-full bg-indigo-500" /><div><div className="text-sm font-semibold capitalize text-slate-900">{history.event.replaceAll('_', ' ')}</div><div className="text-xs text-slate-500">{shortDate(history.event_date)} Â· {history.UID}</div>{history.description && <p className="mt-1 text-sm text-slate-600">{history.description}</p>}</div></div>)}</div></section>
+        <section><h3 className="mb-3 font-bold text-slate-900">Agreement timeline</h3><div className="space-y-3">{agreement.histories.map((history) => <div key={history.id} className="flex gap-3 rounded-xl border border-slate-200 p-4"><span className="mt-1 h-2.5 w-2.5 rounded-full bg-indigo-500" /><div><div className="text-sm font-semibold capitalize text-slate-900">{history.event.replaceAll('_', ' ')}</div><div className="text-xs text-slate-500">{shortDate(history.event_date)} · {history.UID}</div>{history.description && <p className="mt-1 text-sm text-slate-600">{history.description}</p>}</div></div>)}</div></section>
       </div>
     </OperationModal>
   );
@@ -2595,6 +2633,8 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
   const [reason, setReason] = useState('');
   const selectedSchema = options.schemas.find((schema) => schema.SchemaType === schemaType);
   const isCustom = Boolean(selectedSchema?.is_custom);
+  // Starts from the agreement being rescheduled; another scheme brings its own default.
+  const interestOnDoc = useInterestOnDocumentCharge(selectedSchema, agreement.interest_on_document_charge);
   const [terms, setTerms] = useState<HpSchemeTerms | null>(() => {
     if (!selectedSchema?.is_custom) return null;
     return termsFromAgreement(agreement, schemeTermsFrom(selectedSchema));
@@ -2624,6 +2664,7 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
         const response = await api.post<ReschedulePreview>(`/v1/hp/${agreement.id}/reschedule/preview`, {
           schema_type: schemaType,
           scheme: JSON.parse(schemeKey),
+          interest_on_document_charge: interestOnDoc.payload,
         });
         setPreview(response.data || null);
         setPreviewError(null);
@@ -2633,13 +2674,14 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
       }
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [agreement.id, schemaType, schemeKey, termsError]);
+  }, [agreement.id, schemaType, schemeKey, termsError, interestOnDoc.payload]);
 
   function chooseScheme(value: string) {
     setSchemaType(value);
     setPreview(null);
     const schema = options.schemas.find((item) => item.SchemaType === value);
     setTerms(schema?.is_custom ? schemeTermsFrom(schema) : null);
+    interestOnDoc.reset();
   }
 
   const blockReason = !date
@@ -2664,6 +2706,7 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
         invoice_date: date,
         schema_type: schemaType,
         scheme: schemePayload,
+        interest_on_document_charge: interestOnDoc.payload,
         instalment_due_date: Number(dueDay),
         guarantor_1_code: guarantor1 || null,
         guarantor_2_code: guarantor1 && guarantor2 ? guarantor2 : null,
@@ -2702,12 +2745,12 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
             </Field>
             <Field label="Customer" className="md:col-span-2 xl:col-span-4">
               <IconSlot icon={UserRound}>
-                <input value={`${agreement.customer_name} Â· ${agreement.customer_code}`} disabled className={`${iconInputClass} bg-slate-100`} />
+                <input value={`${agreement.customer_name} · ${agreement.customer_code}`} disabled className={`${iconInputClass} bg-slate-100`} />
               </IconSlot>
             </Field>
             <Field label="Store" className="md:col-span-2 xl:col-span-3">
               <IconSlot icon={Warehouse}>
-                <input value={options.stores.find((store) => store.id === agreement.store_id)?.name ?? 'â'} disabled className={`${iconInputClass} bg-slate-100`} />
+                <input value={options.stores.find((store) => store.id === agreement.store_id)?.name ?? '—'} disabled className={`${iconInputClass} bg-slate-100`} />
               </IconSlot>
             </Field>
           </div>
@@ -2780,7 +2823,7 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
                 {details.map((detail, index) => (
                   <tr key={detail.id}>
                     <td className="px-5 py-3"><div className="font-medium text-slate-900">{detail.item_code}</div><div className="text-xs text-slate-500">{detail.item_description}</div></td>
-                    <td className="px-5 py-3 text-slate-600">{[detail.batch_no, ...(detail.serial_numbers || [])].filter(Boolean).join(', ') || 'â'}</td>
+                    <td className="px-5 py-3 text-slate-600">{[detail.batch_no, ...(detail.serial_numbers || [])].filter(Boolean).join(', ') || '—'}</td>
                     <td className="px-5 py-3 text-right tabular-nums">{detail.qty - detail.returned_qty}</td>
                     <td className="px-5 py-3 text-right tabular-nums text-slate-500">{money(detail.net_value)}</td>
                     <td className="px-5 py-3 text-right font-semibold tabular-nums text-slate-900">{money(lineValues[index])}</td>
@@ -2793,7 +2836,7 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
 
         <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
           <div className="min-w-0 space-y-6">
-            {isCustom && terms && <CustomSchemeTerms className="shadow-sm" terms={terms} onChange={setTerms} error={termsError} />}
+            {isCustom && terms && <CustomSchemeTerms className="shadow-sm" terms={terms} onChange={setTerms} error={termsError} interestOnDocumentCharge={interestOnDoc} />}
             <FormSection icon={Wallet} title="Current Agreement" subtitle="What the customer has paid and still owes.">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <OperationMetric label="Contract" value={money(agreement.contract_amount)} />
@@ -2824,19 +2867,25 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
             {calc ? (
               <>
                 <div className="space-y-2.5 border-t border-slate-200 px-5 py-4">
+                  {calc.interest_on_document_charge && (
+                    <>
+                      <SummaryRow label="Document charge" value={money(calc.document_charge)} />
+                      <SummaryRow label="Balance + document charge" value={money(calc.interest_base)} />
+                    </>
+                  )}
                   <SummaryRow label="Interest" value={money(calc.interest_amount)} />
-                  <SummaryRow label="Document charge" value={money(calc.document_charge_in_capital ? calc.document_charge : 0)} />
+                  {!calc.interest_on_document_charge && <SummaryRow label="Document charge" value={money(calc.document_charge_in_capital ? calc.document_charge : 0)} />}
                   {Number(calc.rounding_adjustment || 0) > 0 && <SummaryRow label="Installment round-up" value={`+ ${money(calc.rounding_adjustment)}`} tone="rose" />}
                   <SummaryRow label="New HP value" value={money(calc.gross_hp_amount)} />
                 </div>
                 <div className="flex items-center justify-between border-t border-indigo-200 bg-indigo-50 px-5 py-4">
-                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-800"><CalendarClock className="h-4 w-4" />Monthly Ã {calc.no_of_installments}</span>
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-800"><CalendarClock className="h-4 w-4" />Monthly × {calc.no_of_installments}</span>
                   <span className="text-lg font-bold tabular-nums text-indigo-950">{money(calc.installment_monthly)}</span>
                 </div>
                 {currentInstallment > 0 && (
                   <div className="border-t border-slate-200 px-5 py-3 text-xs text-slate-500">
                     Was {money(currentInstallment)} a month
-                    {calc.installment_monthly < currentInstallment && <span className="font-semibold text-emerald-700"> Â· {money(currentInstallment - calc.installment_monthly)} less</span>}
+                    {calc.installment_monthly < currentInstallment && <span className="font-semibold text-emerald-700"> · {money(currentInstallment - calc.installment_monthly)} less</span>}
                   </div>
                 )}
               </>
@@ -2856,7 +2905,7 @@ function RescheduleModal({ agreement, options, onClose, onSaved }: { agreement: 
 
         <StickyFormFooter
           blockReason={blockReason}
-          readyText={`Ready to reschedule${calc ? ` Â· ${calc.no_of_installments} Ã ${money(calc.installment_monthly)}` : ''}`}
+          readyText={`Ready to reschedule${calc ? ` · ${calc.no_of_installments} × ${money(calc.installment_monthly)}` : ''}`}
           saving={saving}
           savingLabel="Rescheduling..."
           submitLabel="Reschedule Agreement"
@@ -2912,7 +2961,7 @@ function DownPaymentModal({ agreement, options, onClose, onSaved }: { agreement:
   }
 
   return (
-    <OperationModal title="Collect down payment balance" description={`${agreement.agreement_no} Â· ${agreement.customer_name}`} onClose={onClose} width="max-w-xl">
+    <OperationModal title="Collect down payment balance" description={`${agreement.agreement_no} · ${agreement.customer_name}`} onClose={onClose} width="max-w-xl">
       <form onSubmit={submit} className="space-y-4 p-6">
         {error && <OperationNotice type="error">{error}</OperationNotice>}
         <div className="grid grid-cols-3 gap-3 rounded-xl border border-rose-100 bg-rose-50/60 px-4 py-3 text-sm">

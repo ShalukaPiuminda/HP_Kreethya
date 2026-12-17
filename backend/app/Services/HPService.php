@@ -72,10 +72,14 @@ class HPService
 
         $principal = round($netAmount - $downPayment, 2);
         $installmentCount = max(1, (int) $schema->NoOfInstallment);
-        // Monthly-rate installations: one month's interest times the number of installments.
-        // Otherwise (feature off) InstallmentRate is a flat rate on the principal for the whole agreement.
-        $interestMonths = Features::enabled(Features::HP_MONTHLY_INTEREST) ? $installmentCount : 1;
-        $interestAmount = round($principal * (float) $schema->InstallmentRate * $interestMonths / 100, 2);
+        // Set on the scheme; only a Custom agreement may choose for itself. The charge then joins
+        // the balance, so it is always financed, even on schemes that collect it upfront.
+        $ownChoice = $schema->is_custom ? ($data['interest_on_document_charge'] ?? null) : null;
+        $interestOnDocumentCharge = Features::enabled(Features::HP_INTEREST_ON_DOCUMENT_CHARGE)
+            && (bool) ($ownChoice ?? $schema->InterestOnDocumentCharge ?? false);
+        if ($interestOnDocumentCharge) {
+            $documentChargeInCapital = true;
+        }
 
         $docChargeType = $schema->DocumentChargeType ?? 'percentage';
         $appliedRate = 0.0;
@@ -108,6 +112,11 @@ class HPService
             $appliedRate = (float) $schema->DocumentCharagePrecentage;
             $documentCharge = round($principal * ($appliedRate / 100), 2);
         }
+        $interestBase = round($principal + ($interestOnDocumentCharge ? $documentCharge : 0), 2);
+        // Monthly-rate installations: one month's interest times the number of installments.
+        // Otherwise (feature off) InstallmentRate is a flat rate for the whole agreement.
+        $interestMonths = Features::enabled(Features::HP_MONTHLY_INTEREST) ? $installmentCount : 1;
+        $interestAmount = round($interestBase * (float) $schema->InstallmentRate * $interestMonths / 100, 2);
         // When the scheme keeps the document charge out of capital it is collected upfront.
         $financedDocumentCharge = $documentChargeInCapital ? $documentCharge : 0.0;
         $upfrontDocumentCharge = $documentChargeInCapital ? 0.0 : $documentCharge;
@@ -127,7 +136,9 @@ class HPService
         return [
             'principal' => $principal,
             'down_payment' => $downPayment,
+            'interest_base' => $interestBase,
             'interest_amount' => $interestAmount,
+            'interest_on_document_charge' => $interestOnDocumentCharge,
             'document_charge' => $documentCharge,
             'document_charge_type' => $docChargeType,
             'document_charge_rate' => $appliedRate,
@@ -207,6 +218,8 @@ class HPService
             'down_payment' => $data['down_payment'] ?? 0,
             'transport' => $data['transport'] ?? 0,
             'scheme' => $data['scheme'] ?? null,
+            // An edit that does not send the choice keeps the agreement's saved one (Custom scheme only).
+            'interest_on_document_charge' => $data['interest_on_document_charge'] ?? $existing?->interest_on_document_charge,
         ], $user->BC);
         $downPayment = (float) $calc['down_payment'];
         if ($calc['down_payment_required'] && $downPayment <= 0) {
@@ -311,6 +324,7 @@ class HPService
             'returned_amount' => 0,
             'is_cash_converted' => false,
             'document_charge_in_capital' => $calc['document_charge_in_capital'],
+            'interest_on_document_charge' => $calc['interest_on_document_charge'],
             'first_installment_collected' => $firstInstallment,
             // Kept on the agreement so later scheme edits do not change its penalties.
             'penalty_rate' => $calc['penalty_rate'],
@@ -749,6 +763,7 @@ class HPService
             'schema_type' => $agreement->schema_type,
             'net_amount' => (float) $agreement->net_amount,
             'down_payment' => (float) $agreement->down_payment,
+            'interest_on_document_charge' => (bool) $agreement->interest_on_document_charge,
             'contract_amount' => (float) $agreement->contract_amount,
             'instalment' => (float) $agreement->instalment,
             'no_of_instalment' => (int) $agreement->no_of_instalment,
@@ -850,6 +865,7 @@ class HPService
                     'down_payment' => $data['down_payment'],
                     // Custom scheme: the agreement's own terms from the form.
                     'scheme' => $data['scheme'] ?? null,
+                    'interest_on_document_charge' => $data['interest_on_document_charge'] ?? null,
                 ], $user->BC)
                 : null;
             // With custom terms the rates come from the overridden scheme.
@@ -891,6 +907,7 @@ class HPService
                 'document_charge_rate' => $calc['document_charge_rate'] ?? 0,
                 'document_charge' => $calc['document_charge'] ?? 0,
                 'document_charge_in_capital' => $calc['document_charge_in_capital'] ?? true,
+                'interest_on_document_charge' => $calc['interest_on_document_charge'] ?? false,
                 'down_payment_rate' => $calc ? $terms->DownpaymentPrecentage : 0,
                 'down_payment' => $downPayment,
                 'advance_applied' => 0,
@@ -2342,6 +2359,7 @@ class HPService
                 'is_cash_converted' => false,
                 'is_opening' => false,
                 'document_charge_in_capital' => true,
+                'interest_on_document_charge' => $calc['interest_on_document_charge'],
                 'first_installment_collected' => 0,
                 'penalty_rate' => $calc['penalty_rate'],
                 'grace_period_days' => $calc['grace_period_days'],
@@ -2466,6 +2484,7 @@ class HPService
             'down_payment' => 0,
             'transport' => 0,
             'scheme' => $data['scheme'] ?? null,
+            'interest_on_document_charge' => $data['interest_on_document_charge'] ?? null,
         ], $user->BC);
     }
 

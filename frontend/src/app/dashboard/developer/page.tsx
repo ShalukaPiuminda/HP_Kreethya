@@ -30,6 +30,7 @@ const moduleByFeature: Record<FeatureKey, string> = {
   hp_agreement_edit: 'Hire Purchase',
   split_down_payment: 'Hire Purchase',
   hp_monthly_interest: 'Hire Purchase',
+  hp_interest_on_document_charge: 'Hire Purchase',
   optional_guarantors: 'Hire Purchase',
   paid_interest_on_pay_at_once: 'Hire Purchase',
   hp_extras: 'Hire Purchase',

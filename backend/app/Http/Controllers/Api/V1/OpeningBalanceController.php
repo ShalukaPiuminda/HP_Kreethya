@@ -11,11 +11,16 @@ use App\Models\TCusCheque;
 use App\Models\TInvoiceSum;
 use App\Models\TPurchasesSum;
 use App\Services\OpeningBalanceService;
+use App\Services\OpeningImportDraftStore;
 use App\Services\OpeningImportService;
 use App\Support\DayEnd;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Go-live opening balances (Opening Balances menu). Each entry posts against
@@ -122,13 +127,14 @@ class OpeningBalanceController extends BaseController
         return $this->successResponse(null, 'Supplier opening balance voided.');
     }
 
-    /** Column layout of each import type, for the Bulk Import page. */
-    public function importTypes()
+    /** Column layout of each import type and the user's unpublished draft, for the Bulk Import page. */
+    public function importTypes(Request $request, OpeningImportDraftStore $drafts)
     {
         return $this->successResponse(collect(OpeningImportService::TYPES)->map(fn (array $type, string $key) => [
             'type' => $key,
             'label' => $type['label'],
             'columns' => $type['columns'],
+            'draft' => $drafts->summary($request->user(), $key),
         ])->values());
     }
 
@@ -143,29 +149,134 @@ class OpeningBalanceController extends BaseController
         ]);
     }
 
-    public function import(Request $request, string $type)
+    /** Reads an uploaded file into a draft for review. Nothing is saved to the database. */
+    public function uploadImportDraft(Request $request, string $type)
     {
-        abort_unless(array_key_exists($type, OpeningImportService::TYPES), 404);
+        $this->authorizeImport($request, $type);
         $request->validate([
             'file' => ['required', 'file', 'max:10240', 'mimes:xlsx,csv,txt'],
         ]);
+
+        return $this->lockImport($request, $type, function () use ($request, $type) {
+            $file = $request->file('file');
+            $draft = app(OpeningImportDraftStore::class)->put($request->user(), $type, [
+                'id' => (string) Str::uuid(),
+                'file_name' => $file->getClientOriginalName(),
+                'rows' => app(OpeningImportService::class)->parse($type, $file),
+            ]);
+
+            return $this->checkedDraft($request, $type, $draft, 201);
+        });
+    }
+
+    public function showImportDraft(Request $request, string $type)
+    {
+        $this->authorizeImport($request, $type);
+
+        return $this->lockImport($request, $type, fn () => $this->checkedDraft($request, $type, $this->importDraft($request, $type)));
+    }
+
+    /** Saves the rows as edited on the review screen and checks them again. */
+    public function updateImportDraft(Request $request, string $type)
+    {
+        $this->authorizeImport($request, $type);
+
+        return $this->lockImport($request, $type, fn () => $this->checkedDraft($request, $type, $this->saveImportRows($request, $type)));
+    }
+
+    /** Posts the reviewed rows, all or none, and deletes the draft once they are saved. */
+    public function publishImportDraft(Request $request, string $type)
+    {
+        $this->authorizeImport($request, $type);
+
+        return $this->lockImport($request, $type, function () use ($request, $type) {
+            $draft = $this->saveImportRows($request, $type);
+            $count = count($draft['rows']);
+            $errors = app(OpeningImportService::class)->run($type, $draft['rows'], $request->user(), true);
+            if ($errors !== []) {
+                return response()->json([
+                    'success' => false,
+                    'message' => count($errors)." of {$count} row(s) have problems. Nothing was published; fix or remove them and publish again.",
+                    'data' => [...$draft, 'row_errors' => $errors],
+                ], 422);
+            }
+
+            $message = "{$count} row(s) published.";
+            if (! app(OpeningImportDraftStore::class)->delete($request->user(), $type)) {
+                Log::error('Published opening import draft could not be deleted.', ['user_id' => $request->user()->id, 'type' => $type]);
+                $message .= ' The draft file could not be deleted: discard it, and do not publish it again.';
+            }
+
+            return $this->successResponse(['type' => $type, 'imported' => $count], $message, 201);
+        });
+    }
+
+    public function discardImportDraft(Request $request, string $type)
+    {
+        $this->authorizeImport($request, $type);
+
+        return $this->lockImport($request, $type, fn () => app(OpeningImportDraftStore::class)->delete($request->user(), $type)
+            ? $this->successResponse(null, 'Draft discarded. Nothing was imported.')
+            : $this->errorResponse('The draft file could not be deleted.', 500));
+    }
+
+    private function authorizeImport(Request $request, string $type): void
+    {
+        abort_unless(array_key_exists($type, OpeningImportService::TYPES), 404);
         // Master data imports also need the right to create those records.
         $module = ['customers' => 'customers', 'guarantors' => 'guarantors', 'suppliers' => 'suppliers', 'stock' => 'items'][$type] ?? null;
-        if ($module && ! $request->user()->canAccessModule($module, 'can_create')) {
-            return $this->errorResponse("You do not have permission to create {$module}.", 403);
+        abort_if($module && ! $request->user()->canAccessModule($module, 'can_create'), 403, "You do not have permission to create {$module}.");
+    }
+
+    /** One request at a time per draft, so a double click cannot publish twice. */
+    private function lockImport(Request $request, string $type, \Closure $callback)
+    {
+        $lock = Cache::lock("opening-import:{$request->user()->id}:{$type}", 600);
+        abort_unless($lock->get(), 409, 'This import is still being processed. Wait a moment and try again.');
+        try {
+            return $callback();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function importDraft(Request $request, string $type): array
+    {
+        $draft = app(OpeningImportDraftStore::class)->get($request->user(), $type);
+        abort_if($draft === null, 404, 'This draft no longer exists: it was published or discarded.');
+
+        return $draft;
+    }
+
+    private function saveImportRows(Request $request, string $type): array
+    {
+        $draft = $this->importDraft($request, $type);
+        $validated = $request->validate([
+            'draft_id' => ['required', 'string'],
+            'rows' => ['required', 'array', 'max:'.OpeningImportService::MAX_ROWS],
+        ]);
+        // A screen left open on an older upload must not overwrite the newer one or be published.
+        abort_if($validated['draft_id'] !== $draft['id'], 409, 'Another file was uploaded after this one was opened. Reopen the draft to continue.');
+
+        $rows = app(OpeningImportService::class)->draftRows($type, $validated['rows']);
+        if ($rows === []) {
+            throw ValidationException::withMessages(['rows' => 'Add at least one row.']);
         }
 
-        $result = app(OpeningImportService::class)->import($type, $request->file('file'), $request->user());
-        if ($result['errors'] !== []) {
-            // Row details go in row_errors: the client reads `errors` as field => messages.
-            return response()->json([
-                'success' => false,
-                'message' => count($result['errors']).' of '.$result['rows'].' row(s) have errors. Nothing was imported; fix them and upload the file again.',
-                'row_errors' => $result['errors'],
-            ], 422);
-        }
+        return app(OpeningImportDraftStore::class)->put($request->user(), $type, [...$draft, 'rows' => $rows]);
+    }
 
-        return $this->successResponse($result, "{$result['imported']} row(s) imported.", 201);
+    private function checkedDraft(Request $request, string $type, array $draft, int $status = 200)
+    {
+        $errors = app(OpeningImportService::class)->run($type, $draft['rows'], $request->user(), false);
+
+        return $this->successResponse(
+            [...$draft, 'row_errors' => $errors],
+            $errors === []
+                ? count($draft['rows']).' row(s) checked and ready to publish.'
+                : count($errors).' of '.count($draft['rows']).' row(s) have problems.',
+            $status
+        );
     }
 
     public function seized(Request $request)

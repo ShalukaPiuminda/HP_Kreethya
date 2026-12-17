@@ -57,6 +57,11 @@ export const FEATURE_INFO: Record<FeatureKey, { label: string; description: stri
     description:
       'ON: a scheme rate is monthly (interest = principal × rate × installments). OFF: the rate is a flat total (interest = principal × rate).',
   },
+  hp_interest_on_document_charge: {
+    label: 'Interest on Document Charge',
+    description:
+      'Show a toggle on schemes and Custom agreements that adds the document charge to the balance after down payment before interest is calculated.',
+  },
   sell_above_max_price: {
     label: 'Sell Above Maximum Price',
     description:

@@ -30,6 +30,7 @@ export type FeatureKey =
   | 'installment_receipts'
   | 'installment_corrections'
   | 'hp_monthly_interest'
+  | 'hp_interest_on_document_charge'
   | 'sell_above_max_price'
   | 'purchase_return'
   | 'sales_invoice_edit'

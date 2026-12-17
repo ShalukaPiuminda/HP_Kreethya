@@ -24,6 +24,7 @@ class MSchema extends Model
         'IncludeDocumentCharge',
         'DownpaymentRequired',
         'CollectFirstInstallment',
+        'InterestOnDocumentCharge',
         'BC',
         'UID',
     ];
@@ -37,6 +38,7 @@ class MSchema extends Model
         'IncludeDocumentCharge' => true,
         'DownpaymentRequired' => true,
         'CollectFirstInstallment' => false,
+        'InterestOnDocumentCharge' => false,
     ];
 
     protected $casts = [
@@ -44,6 +46,7 @@ class MSchema extends Model
         'IncludeDocumentCharge' => 'boolean',
         'DownpaymentRequired' => 'boolean',
         'CollectFirstInstallment' => 'boolean',
+        'InterestOnDocumentCharge' => 'boolean',
         'is_custom' => 'boolean',
     ];
 
@@ -103,6 +106,8 @@ class MSchema extends Model
             'IncludeDocumentCharge' => true,
             'DownpaymentRequired' => false,
             'CollectFirstInstallment' => false,
+            // Only takes effect while the developer feature is on.
+            'InterestOnDocumentCharge' => true,
             'BC' => $branchCode,
             'UID' => $uid ?? 'system',
         ]);

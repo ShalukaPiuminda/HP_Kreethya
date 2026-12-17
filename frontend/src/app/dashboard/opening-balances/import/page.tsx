@@ -1,14 +1,21 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Download, FileUp, LoaderCircle, Upload } from 'lucide-react';
-import { ApiError, api, getApiErrorMessage } from '@/lib/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ClipboardList, Download, FileUp, LoaderCircle, Upload } from 'lucide-react';
+import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useConfirm } from '@/components/confirm-dialog';
+import { OpeningImportReview, type ImportDraft } from '@/components/opening-import-review';
 import { OperationHeader, OperationNotice } from '@/components/operation-ui';
 
-type ImportType = { type: string; label: string; columns: string[] };
-type RowError = { row: number; messages: string[] };
-type Result = { type: string; ok: boolean; message: string; rowErrors: RowError[] };
+type ImportType = {
+  type: string;
+  label: string;
+  columns: string[];
+  /** The user's uploaded rows that are not published yet. */
+  draft: { rows: number; file_name: string; updated_at: string } | null;
+};
+type Result = { ok: boolean; message: string };
 
 /** Order to import in: master data first, then the balances that refer to it. */
 const ORDER = ['customers', 'guarantors', 'suppliers', 'stock', 'customer_balances', 'supplier_balances', 'cheques', 'advances'];
@@ -26,16 +33,17 @@ const NOTES: Record<string, string> = {
 
 export default function OpeningImportPage() {
   const { user, hasPermission } = useAuth();
+  const confirm = useConfirm();
   const canRead = hasPermission('opening-balances', 'can_read');
   const canCreate = hasPermission('opening-balances', 'can_create');
   const [types, setTypes] = useState<ImportType[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, Result>>({});
+  const [review, setReview] = useState<{ type: ImportType; draft: ImportDraft } | null>(null);
   const inputs = useRef<Record<string, HTMLInputElement | null>>({});
 
-  useEffect(() => {
-    if (!user || !canRead) return;
+  const loadTypes = useCallback(() => {
     api
       .get<ImportType[]>('/v1/opening-balances/import-types')
       .then((response) => {
@@ -43,25 +51,52 @@ export default function OpeningImportPage() {
         setTypes([...list].sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type)));
       })
       .catch((loadError) => setError(getApiErrorMessage(loadError)));
-  }, [canRead, user]);
+  }, []);
 
-  async function upload(type: ImportType, file: File) {
+  useEffect(() => {
+    if (user && canRead) loadTypes();
+  }, [canRead, loadTypes, user]);
+
+  /** Opens the review screen with a new upload, or with the saved draft when no file is given. */
+  async function openReview(type: ImportType, file?: File) {
+    const path = `/v1/opening-balances/import/${type.type}/draft`;
     setBusy(type.type);
-    const form = new FormData();
-    form.append('file', file);
     try {
-      const response = await api.postForm<{ imported: number }>(`/v1/opening-balances/import/${type.type}`, form);
-      setResults((current) => ({ ...current, [type.type]: { type: type.type, ok: true, message: response.message, rowErrors: [] } }));
-    } catch (uploadError) {
-      const rowErrors = uploadError instanceof ApiError
-        ? ((uploadError.data as { row_errors?: RowError[] } | undefined)?.row_errors ?? [])
-        : [];
-      setResults((current) => ({ ...current, [type.type]: { type: type.type, ok: false, message: getApiErrorMessage(uploadError), rowErrors } }));
+      let response;
+      if (file) {
+        const form = new FormData();
+        form.append('file', file);
+        response = await api.postForm<ImportDraft>(path, form);
+      } else {
+        response = await api.get<ImportDraft>(path);
+      }
+      setResults({});
+      if (response.data) setReview({ type, draft: response.data });
+    } catch (openError) {
+      setResults((current) => ({ ...current, [type.type]: { ok: false, message: getApiErrorMessage(openError) } }));
+      loadTypes();
     } finally {
       setBusy(null);
-      const input = inputs.current[type.type];
-      if (input) input.value = '';
     }
+  }
+
+  async function upload(type: ImportType, file: File) {
+    if (type.draft) {
+      const accepted = await confirm({
+        title: 'Replace the unpublished rows?',
+        message: `${type.draft.rows} row(s) from ${type.draft.file_name} are waiting for review. Uploading ${file.name} removes them.`,
+        confirmLabel: 'Replace',
+        tone: 'warning',
+      });
+      if (!accepted) return;
+    }
+    await openReview(type, file);
+  }
+
+  function closeReview(result?: Record<string, Result>) {
+    setReview(null);
+    setResults(result ?? {});
+    loadTypes();
   }
 
   async function template(type: ImportType) {
@@ -76,13 +111,27 @@ export default function OpeningImportPage() {
     return <OperationNotice type="warning">You do not have permission to view opening balances.</OperationNotice>;
   }
 
+  if (review) {
+    const { type, draft } = review;
+    return (
+      <OpeningImportReview
+        type={type.type}
+        label={type.label}
+        columns={type.columns}
+        draft={draft}
+        onClose={() => closeReview()}
+        onPublished={(message) => closeReview({ [type.type]: { ok: true, message } })}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6">
       <OperationHeader
         eyebrow="Opening Balances"
         title="Bulk Import (Excel / CSV)"
         icon={FileUp}
-        description="Upload go-live data from a spreadsheet instead of typing it in. Each row is checked exactly like the entry screen. If any row has a problem, nothing from that file is saved and every problem row is listed by its line number, so fix the file and upload it again."
+        description="Upload go-live data from a spreadsheet instead of typing it in. After uploading you review the rows: correct, remove or add records, then publish. Each row is checked exactly like the entry screen, and nothing is saved to the database until you publish."
       />
 
       {error && <OperationNotice type="error">{error}</OperationNotice>}
@@ -105,7 +154,7 @@ export default function OpeningImportPage() {
                 </button>
               </div>
               <p className="mt-3 break-words font-mono text-[11px] leading-5 text-slate-500">{type.columns.join(', ')}</p>
-              <div className="mt-4">
+              <div className="mt-4 flex flex-wrap gap-2">
                 <input
                   ref={(element) => { inputs.current[type.type] = element; }}
                   type="file"
@@ -113,6 +162,7 @@ export default function OpeningImportPage() {
                   className="hidden"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
+                    event.target.value = ''; // Lets the same file be chosen again.
                     if (file) void upload(type, file);
                   }}
                 />
@@ -123,29 +173,23 @@ export default function OpeningImportPage() {
                   className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
                 >
                   {busy === type.type ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                  {busy === type.type ? 'Importing…' : 'Upload file'}
+                  {busy === type.type ? 'Reading…' : 'Upload file'}
                 </button>
+                {type.draft && (
+                  <button
+                    type="button"
+                    disabled={!canCreate || busy !== null}
+                    onClick={() => void openReview(type)}
+                    title={type.draft.file_name}
+                    className="inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-700 hover:bg-amber-100 disabled:opacity-60"
+                  >
+                    <ClipboardList className="h-4 w-4" /> Continue review ({type.draft.rows.toLocaleString()} rows)
+                  </button>
+                )}
               </div>
               {result && (
                 <div className="mt-4">
                   <OperationNotice type={result.ok ? 'success' : 'error'}>{result.message}</OperationNotice>
-                  {result.rowErrors.length > 0 && (
-                    <div className="mt-2 max-h-64 overflow-y-auto rounded-xl border border-rose-100">
-                      <table className="min-w-full text-xs">
-                        <thead className="sticky top-0 bg-rose-50 text-left font-semibold text-rose-700">
-                          <tr><th className="px-3 py-2">Line</th><th className="px-3 py-2">Problem</th></tr>
-                        </thead>
-                        <tbody className="divide-y divide-rose-50">
-                          {result.rowErrors.map((rowError) => (
-                            <tr key={rowError.row}>
-                              <td className="px-3 py-1.5 font-mono text-slate-600">{rowError.row}</td>
-                              <td className="px-3 py-1.5 text-slate-700">{rowError.messages.join(' ')}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
                 </div>
               )}
             </div>

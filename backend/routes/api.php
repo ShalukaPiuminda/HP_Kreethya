@@ -318,7 +318,6 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::delete('/suppliers/{id}', 'destroySupplier')->whereNumber('id');
             Route::get('/import-types', 'importTypes');
             Route::get('/import/{type}/template', 'importTemplate');
-            Route::post('/import/{type}', 'import');
             Route::get('/seized', 'seized');
             Route::post('/seized', 'storeSeized');
             Route::delete('/seized/{id}', 'destroySeized')->whereNumber('id');
@@ -330,6 +329,18 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/advances', 'advances');
             Route::post('/advances', 'storeAdvance');
             Route::delete('/advances/{id}', 'destroyAdvance')->whereNumber('id');
+        });
+
+    // Bulk import review: the draft is a temporary file, so editing or discarding it only needs the right to import.
+    Route::prefix('/v1/opening-balances/import/{type}/draft')
+        ->middleware('role.permission:opening-balances,can_create')
+        ->controller(App\Http\Controllers\Api\V1\OpeningBalanceController::class)
+        ->group(function () {
+            Route::post('/', 'uploadImportDraft');
+            Route::get('/', 'showImportDraft');
+            Route::put('/', 'updateImportDraft');
+            Route::delete('/', 'discardImportDraft');
+            Route::post('/publish', 'publishImportDraft');
         });
 
     Route::get('/v1/customer-payments/outstanding', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'outstanding'])

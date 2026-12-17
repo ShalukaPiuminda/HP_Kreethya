@@ -136,7 +136,9 @@ export interface ReschedulePreview {
   unpaid_penalty: number;
   calculation: {
     principal: number;
+    interest_base: number;
     interest_amount: number;
+    interest_on_document_charge: boolean;
     document_charge: number;
     document_charge_in_capital: boolean;
     rounding_adjustment: number;

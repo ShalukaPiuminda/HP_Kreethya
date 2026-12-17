@@ -47,6 +47,8 @@ export interface HpSchema {
   DownpaymentRequired?: boolean | number;
   /** ON: the 1st installment is collected when the HP sale is posted. */
   CollectFirstInstallment?: boolean | number;
+  /** ON: the document charge joins the balance before interest is calculated (only a Custom agreement can change it). */
+  InterestOnDocumentCharge?: boolean | number;
   /** The built-in Custom scheme: its values are defaults the HP form can change per agreement. */
   is_custom?: boolean | number;
 }
@@ -372,6 +374,7 @@ export interface HpAgreement {
   document_charge_type?: 'percentage' | 'fixed' | 'range' | null;
   document_charge_rate?: string | number | null;
   document_charge_in_capital?: boolean;
+  interest_on_document_charge?: boolean;
   down_payment_rate?: string | number | null;
   instalment_rate?: string | number | null;
   instalment_due_date?: number | null;
@@ -457,7 +460,10 @@ export interface HpSummary {
 export interface HpCalculation {
   principal: number;
   down_payment: number;
+  /** Amount interest is charged on: the principal, plus the document charge when that option is on. */
+  interest_base: number;
   interest_amount: number;
+  interest_on_document_charge: boolean;
   document_charge: number;
   upfront_document_charge: number;
   document_charge_in_capital: boolean;

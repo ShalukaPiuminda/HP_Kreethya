@@ -14,6 +14,7 @@ use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\User;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -24,10 +25,11 @@ use OpenSpout\Reader\CSV\Reader as CsvReader;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 
 /**
- * Excel / CSV upload for go-live data. Every row goes through the same validation and posting
- * as the matching screen (the controller action is called with the row as its request), all
- * rows inside one transaction: if any row fails, nothing is saved and every failing row is
- * reported with its line number.
+ * Excel / CSV upload for go-live data. The file is read into draft rows that the user reviews
+ * (OpeningImportDraftStore) and posted only when they publish. Every row goes through the same
+ * validation and posting as the matching screen (the controller action is called with the row
+ * as its request), all rows inside one transaction: if any row fails, nothing is saved and
+ * every failing row is reported.
  */
 class OpeningImportService
 {
@@ -81,13 +83,18 @@ class OpeningImportService
         ],
     ];
 
+    /** Column names of a type, without the required marker. @return array<int, string> */
+    public static function columns(string $type): array
+    {
+        return array_map(fn (string $column) => rtrim($column, '*'), self::TYPES[$type]['columns']);
+    }
+
     /**
-     * Imports every row or none. On failure `errors` lists each failing row (file line number
-     * and messages) and nothing is saved.
+     * Reads the file into draft rows; nothing is saved.
      *
-     * @return array{type: string, rows: int, imported: int, errors: array<int, array{row: int, messages: array<int, string>}>}
+     * @return array<int, array{id: int, line: int|null, values: array<string, string|null>}>
      */
-    public function import(string $type, UploadedFile $file, User $user): array
+    public function parse(string $type, UploadedFile $file): array
     {
         $rows = $this->readRows($file);
         if ($rows === []) {
@@ -98,21 +105,77 @@ class OpeningImportService
         }
         $this->assertColumns($type, array_keys($rows[array_key_first($rows)]));
 
+        $draft = $this->draftRows($type, array_map(
+            fn (int $line, array $values) => ['line' => $line, 'values' => $values],
+            array_keys($rows),
+            $rows,
+        ));
+        if ($draft === []) {
+            throw ValidationException::withMessages(['file' => 'The file has no data under the template columns.']);
+        }
+
+        return $draft;
+    }
+
+    /**
+     * Cleans rows from a file or the review screen: known columns only, every value as text (so
+     * phone and account numbers stay as typed), blank rows dropped, ids renumbered from 1.
+     *
+     * @return array<int, array{id: int, line: int|null, values: array<string, string|null>}>
+     */
+    public function draftRows(string $type, array $rows): array
+    {
+        $columns = self::columns($type);
+        $clean = [];
+        foreach ($rows as $row) {
+            $given = is_array($row) && is_array($row['values'] ?? null) ? $row['values'] : [];
+            $values = [];
+            foreach ($columns as $column) {
+                $values[$column] = $this->text($given[$column] ?? null);
+            }
+            if (array_filter($values, fn (?string $value) => $value !== null) === []) {
+                continue;
+            }
+            $line = $row['line'] ?? null;
+            $clean[] = ['id' => count($clean) + 1, 'line' => is_int($line) ? $line : null, 'values' => $values];
+        }
+
+        return $clean;
+    }
+
+    /**
+     * Posts every row or none. With $commit false the rows are only checked: they go through the
+     * real posting, so duplicates inside the file are found too, and are then rolled back.
+     *
+     * @param  array<int, array{id: int, line: int|null, values: array<string, string|null>}>  $rows
+     * @return array<int, array{id: int, messages: array<int, string>}> Problem rows; empty when all are good.
+     */
+    public function run(string $type, array $rows, User $user, bool $commit): array
+    {
+        $process = fn () => $this->process($type, $rows, $user, $commit);
+
+        return $commit ? $process() : app(ActivityLogger::class)->withoutLogging($process);
+    }
+
+    private function process(string $type, array $rows, User $user, bool $commit): array
+    {
         $errors = [];
         $originalRequest = app('request');
         DB::beginTransaction();
         try {
-            foreach ($rows as $line => $row) {
+            foreach ($rows as $row) {
                 try {
-                    DB::transaction(fn () => $this->importRow($type, $row, $user));
+                    DB::transaction(fn () => $this->importRow($type, $row['values'], $user));
                 } catch (ValidationException $exception) {
                     $errors[] = [
-                        'row' => $line,
+                        'id' => $row['id'],
                         'messages' => collect($exception->errors())->flatten()->unique()->values()->all(),
                     ];
+                } catch (ModelNotFoundException) {
+                    $errors[] = ['id' => $row['id'], 'messages' => ['A record this row refers to was not found in your branch.']];
                 }
             }
-            $errors === [] ? DB::commit() : DB::rollBack();
+            $commit && $errors === [] ? DB::commit() : DB::rollBack();
         } catch (\Throwable $exception) {
             DB::rollBack();
             throw $exception;
@@ -120,12 +183,7 @@ class OpeningImportService
             app()->instance('request', $originalRequest);
         }
 
-        return [
-            'type' => $type,
-            'rows' => count($rows),
-            'imported' => $errors === [] ? count($rows) : 0,
-            'errors' => $errors,
-        ];
+        return $errors;
     }
 
     /** CSV template: header row and one example row. */
@@ -354,6 +412,16 @@ class OpeningImportService
         }
 
         return $rows;
+    }
+
+    private function text(mixed $value): ?string
+    {
+        if (is_float($value) && floor($value) === $value && abs($value) < 1e15) {
+            $value = number_format($value, 0, '', '');
+        }
+        $value = is_scalar($value) ? trim((string) $value) : '';
+
+        return $value === '' ? null : $value;
     }
 
     private function cell(mixed $value): mixed

@@ -28,6 +28,7 @@ class HPController extends BaseController
             'net_amount' => ['required', 'numeric', 'min:0.01'],
             'down_payment' => ['nullable', 'numeric', 'min:0'],
             'transport' => ['nullable', 'numeric', 'min:0'],
+            'interest_on_document_charge' => ['nullable', 'boolean'],
             ...$this->schemeOverrideRules(),
         ]);
 
@@ -641,6 +642,7 @@ class HPController extends BaseController
     {
         $validated = $request->validate([
             'schema_type' => ['required', 'string'],
+            'interest_on_document_charge' => ['nullable', 'boolean'],
             ...$this->schemeOverrideRules(),
         ]);
 
@@ -658,6 +660,7 @@ class HPController extends BaseController
             'guarantor_1_code' => ['sometimes', 'nullable', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
             'guarantor_2_code' => ['sometimes', 'nullable', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
             'reason' => ['required', 'string', 'min:3', 'max:1000'],
+            'interest_on_document_charge' => ['nullable', 'boolean'],
             ...$this->schemeOverrideRules(),
         ]);
 
@@ -728,6 +731,7 @@ class HPController extends BaseController
             'cheque.cheque_no' => ['nullable', 'string', 'max:50'],
             'cheque.account_no' => ['nullable', 'string', 'max:50'],
             'cheque.due_date' => ['nullable', 'date'],
+            'interest_on_document_charge' => ['nullable', 'boolean'],
             ...$this->schemeOverrideRules(),
         ]);
     }
@@ -764,6 +768,7 @@ class HPController extends BaseController
             'down_payment' => ['nullable', 'numeric', 'min:0'],
             'penalty_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'previous_penalty' => ['nullable', 'numeric', 'min:0'],
+            'interest_on_document_charge' => ['nullable', 'boolean'],
             ...$this->schemeOverrideRules(),
             'reference_no' => ['nullable', 'string', 'max:50'],
             'opening_reference_no' => ['nullable', 'string', 'max:100'],

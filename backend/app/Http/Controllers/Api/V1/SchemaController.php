@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\MSchema;
+use App\Support\Features;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,7 +31,7 @@ class SchemaController extends BranchScopedCrudController
     {
         parent::normaliseRequest($request);
 
-        foreach (['IncludeDocumentCharge', 'DownpaymentRequired', 'CollectFirstInstallment'] as $field) {
+        foreach (['IncludeDocumentCharge', 'DownpaymentRequired', 'CollectFirstInstallment', 'InterestOnDocumentCharge'] as $field) {
             if ($request->has($field)) {
                 $val = $request->input($field);
                 if (is_string($val)) {
@@ -160,7 +161,19 @@ class SchemaController extends BranchScopedCrudController
             'IncludeDocumentCharge' => ['sometimes', 'boolean'],
             'DownpaymentRequired' => ['sometimes', 'boolean'],
             'CollectFirstInstallment' => ['sometimes', 'boolean'],
+            'InterestOnDocumentCharge' => ['sometimes', 'boolean'],
         ];
+    }
+
+    protected function prepareValidatedData(array $validated, ?Model $model = null): array
+    {
+        $validated = parent::prepareValidatedData($validated, $model);
+        // While the feature is off the saved setting is kept, so switching it back on restores it.
+        if (! Features::enabled(Features::HP_INTEREST_ON_DOCUMENT_CHARGE)) {
+            unset($validated['InterestOnDocumentCharge']);
+        }
+
+        return $validated;
     }
 
     public function store(Request $request): JsonResponse

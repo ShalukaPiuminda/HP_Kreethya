@@ -13,14 +13,18 @@ export function CustomSchemeTerms({
   terms,
   onChange,
   error,
+  interestOnDocumentCharge,
   className = '',
 }: {
   terms: HpSchemeTerms;
   onChange: (terms: HpSchemeTerms) => void;
   error?: string | null;
+  /** While on, the document charge is always in the installments. */
+  interestOnDocumentCharge: InterestOnDocumentChargeChoice;
   className?: string;
 }) {
   const monthly = useAuth().featureEnabled('hp_monthly_interest');
+  const documentChargeLocked = interestOnDocumentCharge.on;
   const set = <K extends keyof HpSchemeTerms>(key: K, value: HpSchemeTerms[K]) => onChange({ ...terms, [key]: value });
   const numberInput = (key: keyof HpSchemeTerms, props: { min?: string; max?: string; step?: string } = {}) => (
     <input
@@ -97,10 +101,11 @@ export function CustomSchemeTerms({
         </Field>
       </div>
 
-      <div className="mt-4 grid gap-2 sm:grid-cols-3">
-        <Switch label="Down payment required" checked={terms.DownpaymentRequired} onChange={(value) => set('DownpaymentRequired', value)} />
-        <Switch label="Document charge in installments" hint="Off: collected upfront" checked={terms.IncludeDocumentCharge} onChange={(value) => set('IncludeDocumentCharge', value)} />
-        <Switch label="Collect 1st installment at sale" checked={terms.CollectFirstInstallment} onChange={(value) => set('CollectFirstInstallment', value)} />
+      <div className={`mt-4 grid gap-2 ${interestOnDocumentCharge.enabled ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+        <TermSwitch label="Down payment required" checked={terms.DownpaymentRequired} onChange={(value) => set('DownpaymentRequired', value)} />
+        <TermSwitch label="Document charge in installments" hint={documentChargeLocked ? 'Always on with interest on document charge' : 'Off: collected upfront'} disabled={documentChargeLocked} checked={documentChargeLocked || terms.IncludeDocumentCharge} onChange={(value) => set('IncludeDocumentCharge', value)} />
+        <InterestOnDocumentChargeSwitch choice={interestOnDocumentCharge} />
+        <TermSwitch label="Collect 1st installment at sale" checked={terms.CollectFirstInstallment} onChange={(value) => set('CollectFirstInstallment', value)} />
       </div>
 
       {error && <p className="mt-3 text-xs font-semibold text-rose-600">{error}</p>}
@@ -108,14 +113,30 @@ export function CustomSchemeTerms({
   );
 }
 
-function Switch({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (value: boolean) => void }) {
+export type InterestOnDocumentChargeChoice = { enabled: boolean; on: boolean; set: (on: boolean) => void };
+
+/** Hidden while the developer feature is off. */
+function InterestOnDocumentChargeSwitch({ choice }: { choice: InterestOnDocumentChargeChoice }) {
+  if (!choice.enabled) return null;
+  return (
+    <TermSwitch
+      label="Interest on document charge"
+      hint={choice.on ? 'Interest on balance after down payment + document charge' : 'Interest on balance after down payment only'}
+      checked={choice.on}
+      onChange={choice.set}
+    />
+  );
+}
+
+function TermSwitch({ label, hint, checked, disabled = false, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left"
+      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60"
     >
       <span className="min-w-0">
         <span className="block text-xs font-semibold text-slate-800">{label}</span>

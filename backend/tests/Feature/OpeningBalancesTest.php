@@ -7,6 +7,7 @@ use App\Models\BankDetail;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Role;
+use App\Models\RolePermission;
 use App\Models\Store;
 use App\Models\TItemMovement;
 use App\Models\Supplier;
@@ -15,6 +16,9 @@ use App\Models\User;
 use App\Services\AccountingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -355,18 +359,54 @@ class OpeningBalancesTest extends TestCase
         $this->assertSame(0.0, $this->balance(AccountingService::INVENTORY));
     }
 
-    public function test_bulk_import_creates_customers_then_balances_by_nic(): void
+    private function uploadDraft(string $type, string $csv): TestResponse
     {
-        $customers = "name,nic,phone,address\nKamal Fernando,851234567V,0771112223,Galle\nNimali Jayasinghe,199012345678,0712223334,Matara\n";
-        $this->post('/api/v1/opening-balances/import/customers', [
-            'file' => UploadedFile::fake()->createWithContent('customers.csv', $customers),
-        ], ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('data.imported', 2);
+        return $this->post("/api/v1/opening-balances/import/{$type}/draft", [
+            'file' => UploadedFile::fake()->createWithContent("{$type}.csv", $csv),
+        ], ['Accept' => 'application/json']);
+    }
 
-        $balances = "customer_nic,reference_no,invoice_date,amount\n851234567V,OLD-1,2026-12-01,12000\n199012345678,OLD-2,2026-12-01,8000\n";
-        $this->post('/api/v1/opening-balances/import/customer_balances', [
-            'file' => UploadedFile::fake()->createWithContent('balances.csv', $balances),
-        ], ['Accept' => 'application/json'])->assertCreated();
+    private function publishDraft(string $type, array $draft): TestResponse
+    {
+        return $this->postJson("/api/v1/opening-balances/import/{$type}/draft/publish", [
+            'draft_id' => $draft['id'],
+            'rows' => $draft['rows'],
+        ]);
+    }
 
+    private function draftPath(string $type, ?User $user = null): string
+    {
+        return 'opening-imports/'.($user ?? $this->user)->id."/{$type}.json";
+    }
+
+    public function test_bulk_import_is_reviewed_then_published_and_the_draft_file_is_deleted(): void
+    {
+        Storage::fake('local');
+        $draft = $this->uploadDraft('customers', "name,nic,phone,address\nKamal Fernando,851234567V,0771112223,Galle\nNimali Jayasinghe,199012345678,0712223334,Matara\n")
+            ->assertCreated()
+            ->assertJsonPath('data.row_errors', [])
+            ->json('data');
+
+        // Uploading only writes the draft.
+        $this->assertDatabaseCount('customers', 1);
+        $this->assertStringNotContainsString('Kamal', DB::table('activity_logs')->get()->toJson());
+        Storage::disk('local')->assertExists($this->draftPath('customers'));
+        $types = collect($this->getJson('/api/v1/opening-balances/import-types')->json('data'));
+        $this->assertSame(2, $types->firstWhere('type', 'customers')['draft']['rows']);
+
+        $this->publishDraft('customers', $draft)->assertCreated()->assertJsonPath('data.imported', 2);
+        $this->assertDatabaseCount('customers', 3);
+        $this->assertStringContainsString('Kamal', DB::table('activity_logs')->get()->toJson());
+        Storage::disk('local')->assertMissing($this->draftPath('customers'));
+
+        // Publishing the same screen again adds nothing.
+        $this->publishDraft('customers', $draft)->assertNotFound();
+        $this->assertDatabaseCount('customers', 3);
+
+        $balances = $this->uploadDraft('customer_balances', "customer_nic,reference_no,invoice_date,amount\n851234567V,OLD-1,2026-12-01,12000\n199012345678,OLD-2,2026-12-01,8000\n")
+            ->assertCreated()->json('data');
+        $this->assertSame(0.0, $this->balance(AccountingService::ACCOUNTS_RECEIVABLE));
+        $this->publishDraft('customer_balances', $balances)->assertCreated();
         $this->assertSame(20000.0, $this->balance(AccountingService::ACCOUNTS_RECEIVABLE));
         $this->getJson('/api/v1/opening-balances/summary')->assertJsonPath('data.customers.count', 2);
 
@@ -375,17 +415,86 @@ class OpeningBalancesTest extends TestCase
             ->assertSee('customer_code,customer_nic,reference_no,invoice_date,due_date,amount,note', false);
     }
 
-    public function test_bulk_import_saves_nothing_when_any_row_fails(): void
+    public function test_bulk_import_rows_can_be_removed_and_added_before_publishing(): void
     {
-        $file = "customer_nic,invoice_date,amount\n901234567V,2026-12-01,5000\n000000000V,2026-12-01,7000\n901234567V,2026-12-01,-3\n";
+        Storage::fake('local');
+        $draft = $this->uploadDraft('customer_balances', "customer_nic,invoice_date,amount\n901234567V,2026-12-01,5000\n000000000V,2026-12-01,7000\n901234567V,2026-12-01,-3\n")
+            ->assertCreated()->json('data');
+        $this->assertSame([2, 3], array_column($draft['row_errors'], 'id'));
+        $this->assertSame([2, 3, 4], array_column($draft['rows'], 'line'));
 
-        $response = $this->post('/api/v1/opening-balances/import/customer_balances', [
-            'file' => UploadedFile::fake()->createWithContent('balances.csv', $file),
-        ], ['Accept' => 'application/json'])->assertStatus(422);
-
-        $this->assertSame([3, 4], array_column($response->json('row_errors'), 'row'));
+        // A row with a problem: nothing is saved and the draft stays.
+        $this->publishDraft('customer_balances', $draft)
+            ->assertStatus(422)
+            ->assertJsonPath('data.row_errors.0.id', 2);
         $this->assertSame(0.0, $this->balance(AccountingService::ACCOUNTS_RECEIVABLE));
         $this->assertDatabaseCount('t_invoice_sums', 0);
+        Storage::disk('local')->assertExists($this->draftPath('customer_balances'));
+
+        $this->putJson('/api/v1/opening-balances/import/customer_balances/draft', ['draft_id' => $draft['id'], 'rows' => [
+            $draft['rows'][0],
+            ['line' => null, 'values' => ['customer_code' => 'CUST0001', 'invoice_date' => '2026-12-02', 'amount' => '1500']],
+            ['line' => null, 'values' => ['customer_code' => '', 'amount' => ' ']], // Blank: dropped.
+        ]])
+            ->assertOk()
+            ->assertJsonCount(2, 'data.rows')
+            ->assertJsonPath('data.row_errors', []);
+        $this->assertDatabaseCount('t_invoice_sums', 0);
+
+        $saved = $this->getJson('/api/v1/opening-balances/import/customer_balances/draft')->assertOk()->json('data');
+        $this->publishDraft('customer_balances', $saved)->assertCreated()->assertJsonPath('data.imported', 2);
+        $this->assertSame(6500.0, $this->balance(AccountingService::ACCOUNTS_RECEIVABLE));
+        Storage::disk('local')->assertMissing($this->draftPath('customer_balances'));
+    }
+
+    public function test_bulk_import_draft_from_an_older_upload_cannot_be_published(): void
+    {
+        Storage::fake('local');
+        $old = $this->uploadDraft('suppliers', "name\nFirst Supplier\n")->assertCreated()->json('data');
+        $this->uploadDraft('suppliers', "name\nSecond Supplier\n")->assertCreated();
+
+        $this->publishDraft('suppliers', $old)->assertStatus(409);
+        $this->assertDatabaseCount('suppliers', 1);
+    }
+
+    public function test_bulk_import_draft_is_private_and_needs_only_create_permission(): void
+    {
+        Storage::fake('local');
+        $this->uploadDraft('customer_balances', "customer_nic,invoice_date,amount\n901234567V,2026-12-01,5000\n")->assertCreated();
+
+        $role = Role::create(['name' => 'Data Entry', 'description' => 'Imports only']);
+        RolePermission::create([
+            'role_id' => $role->id, 'module' => 'opening-balances',
+            'can_create' => true, 'can_read' => true, 'can_update' => false, 'can_delete' => false,
+            'BC' => 'HQ', 'UID' => 'system',
+        ]);
+        $clerk = User::create(['username' => 'clerk', 'email' => 'clerk@example.com', 'password' => 'password', 'role_id' => $role->id, 'BC' => 'HQ']);
+        Sanctum::actingAs($clerk);
+        $url = '/api/v1/opening-balances/import/customer_balances/draft';
+
+        $this->getJson($url)->assertNotFound();
+        $this->uploadDraft('customers', "name\nSomeone\n")->assertForbidden();
+
+        $draft = $this->uploadDraft('customer_balances', "customer_nic,invoice_date,amount\n901234567V,2026-12-01,900\n")->assertCreated()->json('data');
+        $this->putJson($url, ['draft_id' => $draft['id'], 'rows' => $draft['rows']])->assertOk();
+        $this->deleteJson($url)->assertOk();
+
+        Storage::disk('local')->assertMissing($this->draftPath('customer_balances', $clerk));
+        Storage::disk('local')->assertExists($this->draftPath('customer_balances'));
+        $this->assertDatabaseCount('t_invoice_sums', 0);
+    }
+
+    public function test_abandoned_bulk_import_drafts_are_pruned(): void
+    {
+        Storage::fake('local');
+        $this->uploadDraft('suppliers', "name\nOld Draft\n")->assertCreated();
+        $this->uploadDraft('customers', "name\nNew Draft\n")->assertCreated();
+        touch(Storage::disk('local')->path($this->draftPath('suppliers')), now()->subDays(8)->getTimestamp());
+
+        $this->artisan('opening-imports:prune')->assertSuccessful();
+
+        Storage::disk('local')->assertMissing($this->draftPath('suppliers'));
+        Storage::disk('local')->assertExists($this->draftPath('customers'));
     }
 
     public function test_opening_balance_rejects_unknown_customer_and_future_date(): void
