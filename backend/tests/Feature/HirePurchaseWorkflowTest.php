@@ -543,6 +543,34 @@ class HirePurchaseWorkflowTest extends TestCase
         $this->assertCount(2, $this->getJson('/api/v1/hp')->assertOk()->json('data'));
     }
 
+    public function test_agreement_list_can_be_searched_by_customer_mobile_number(): void
+    {
+        $this->customer->update(['phone' => '0771234567']);
+        $this->postJson('/api/v1/hp', [
+            'invoice_date' => '2026-06-14',
+            'customer_code' => $this->customer->Code,
+            'guarantor_1_code' => $this->guarantor->Code,
+            'schema_type' => 'HP-4',
+            'store_id' => $this->store->id,
+            'down_payment' => 20000,
+            'down_payment_method' => 'cash',
+            'instalment_due_date' => 15,
+            'items' => [['item_code' => $this->item->item_code, 'qty' => 1]],
+        ])->assertCreated();
+        $count = fn (string $search) => count($this->getJson('/api/v1/hp?search='.urlencode($search))->assertOk()->json('data'));
+
+        foreach (['0771234567', '1234567', '077 123 4567', '+94 77 123 4567'] as $search) {
+            $this->assertSame(1, $count($search), $search);
+        }
+        $this->assertSame(0, $count('0779999999'));
+
+        // The number on the agreement and the customer's new numbers are all found.
+        $this->customer->update(['phone' => '0715555555', 'phone2' => '0112223334']);
+        foreach (['0771234567', '0715555555', '0112223334'] as $search) {
+            $this->assertSame(1, $count($search), $search);
+        }
+    }
+
     public function test_active_agreement_can_be_returned_and_stock_is_restored(): void
     {
         $agreement = $this->postJson('/api/v1/hp', [

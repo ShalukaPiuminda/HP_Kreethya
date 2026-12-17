@@ -124,6 +124,7 @@ export function defaultTemplate(key: DesignDocumentKey, paper: PrintSize & Parti
       let after = y + tableH + 2;
       const totalsX = mx + width * 0.45;
       const totalsW = width * 0.55;
+      t(mx, after, width * 0.42, 41, 'Note: {{note}}', { ...f, fontSize: 8.5 });
       t(totalsX, after, totalsW, 17, 'Item net amount: {{item_net}}\nInterest: {{interest}}\nDocument charge: {{document_charge}}\nTransport: {{transport}}', { ...f, align: 'right' });
       t(totalsX, after + 18, totalsW, 6, `${agreement ? 'Contract value' : 'Total contract'}: {{contract_amount}}`, { ...f, align: 'right', bold: true, border: 'top', fontSize: font + 2 });
       t(totalsX, after + 25, totalsW, 17, 'Down payment: {{down_payment}}\nDown payment balance due: {{down_payment_due}}\nInstallment balance: {{installment_balance}}\nMonthly installment: {{monthly_installment}}', { ...f, align: 'right' });

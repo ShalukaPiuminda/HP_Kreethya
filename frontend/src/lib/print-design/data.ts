@@ -69,6 +69,7 @@ export function hpData(agreement: HpAgreement): DocData {
       invoice_no: agreement.invoice_no,
       agreement_date: shortDate(agreement.invoice_date),
       reference_no: text(agreement.reference_no),
+      note: text(agreement.agreement_note),
       scheme: agreement.schema_type,
       status: agreement.status,
       'customer.name': agreement.customer_name,

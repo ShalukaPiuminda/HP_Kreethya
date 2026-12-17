@@ -8,6 +8,7 @@ use App\Services\HPDashboardService;
 use App\Services\HPService;
 use App\Services\Sms\SmsService;
 use App\Support\Features;
+use App\Support\PhoneSearch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -48,12 +49,22 @@ class HPController extends BaseController
         $agreements = THirePurchaseSum::query()
             ->where('BC', $request->user()->BC)
             ->with(['customer', 'store', 'conversions'])
-            ->when($request->query('search'), function ($query, string $search) {
-                $query->where(function ($nested) use ($search) {
+            ->when($request->query('search'), function ($query, string $search) use ($request) {
+                $search = trim($search);
+                $query->where(function ($nested) use ($search, $request) {
                     $nested->where('invoice_no', 'like', "%{$search}%")
                         ->orWhere('agreement_no', 'like', "%{$search}%")
                         ->orWhere('customer_name', 'like', "%{$search}%")
                         ->orWhere('customer_nic', 'like', "%{$search}%");
+                    // The number on the agreement, or either number now on the customer's profile.
+                    foreach (PhoneSearch::terms($search) as $term) {
+                        $nested->orWhere('customer_phone', 'like', "%{$term}%")
+                            ->orWhereHas('customer', fn ($customer) => $customer
+                                ->where('BC', $request->user()->BC)
+                                ->where(fn ($phones) => $phones
+                                    ->where('phone', 'like', "%{$term}%")
+                                    ->orWhere('phone2', 'like', "%{$term}%")));
+                    }
                 });
             })
             ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
@@ -697,6 +708,7 @@ class HPController extends BaseController
         return $request->validate([
             'invoice_date' => ['required', 'date'],
             'reference_no' => ['nullable', 'string', 'max:50'],
+            'agreement_note' => ['nullable', 'string', 'max:500'],
             'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')->where('BC', $branchCode)],
             // Guarantors are optional only with the "optional guarantors" feature.
             'guarantor_1_code' => [Features::enabled(Features::OPTIONAL_GUARANTORS) ? 'nullable' : 'required', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],

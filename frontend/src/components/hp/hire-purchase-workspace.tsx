@@ -171,6 +171,8 @@ const DOWN_PAYMENT_MODES: { value: DownPaymentMode; label: string }[] = [
 type AgreementForm = {
   invoice_date: string;
   reference_no: string;
+  /** Printed on the agreement and the invoice. */
+  agreement_note: string;
   customer_code: string;
   guarantor_1_code: string;
   guarantor_2_code: string;
@@ -233,6 +235,7 @@ const dueDayFromDate = (date: string): string => String(Number(date.slice(8, 10)
 const emptyForm = (): AgreementForm => ({
   invoice_date: today(),
   reference_no: '',
+  agreement_note: '',
   customer_code: '',
   guarantor_1_code: '',
   guarantor_2_code: '',
@@ -302,6 +305,7 @@ function formFromAgreement(agreement: HpAgreement): AgreementForm {
     } : {}),
     invoice_date: agreement.invoice_date.slice(0, 10),
     reference_no: agreement.reference_no ?? '',
+    agreement_note: agreement.agreement_note ?? '',
     customer_code: agreement.customer_code,
     guarantor_1_code: agreement.guarantor_1_code ?? '',
     guarantor_2_code: agreement.guarantor_2_code ?? '',
@@ -645,7 +649,7 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
 
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row">
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search agreement, customer or NIC" className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-400" />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search agreement, customer, NIC or mobile no." className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-400" />
           <select value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm">
             <option value="">All statuses</option>
             <option value="active">Active</option>
@@ -710,7 +714,7 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
                       </div>
                     )}
                   </td>
-                  <td className="px-5 py-4"><div className="font-medium text-slate-800">{agreement.customer_name}</div><div className="text-xs text-slate-500">{agreement.customer_nic}</div></td>
+                  <td className="px-5 py-4"><div className="font-medium text-slate-800">{agreement.customer_name}</div><div className="text-xs text-slate-500">{[agreement.customer_nic, agreement.customer_phone].filter(Boolean).join(' · ')}</div></td>
                   <td className="px-5 py-4 font-medium">{money(agreement.contract_amount)}</td>
                   <td className="px-5 py-4 font-semibold text-amber-700">{money(agreement.outstanding_amount)}</td>
                   <td className="px-5 py-4"><StatusPill status={agreement.status} /></td>
@@ -1592,6 +1596,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
         guarantor_2_code: form.guarantor_2_code || null,
         schema_type: form.schema_type,
         scheme: schemePayload,
+        agreement_note: form.agreement_note.trim() || null,
         interest_on_document_charge: interestOnDoc.payload,
         store_id: Number(form.store_id),
         down_payment: downPayment,
@@ -1727,6 +1732,9 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
               <IconSlot icon={Warehouse}>
                 <SearchSelect value={form.store_id} onChange={(value) => setForm({ ...form, store_id: value })} options={options.stores.map((store) => ({ value: String(store.id), label: store.name }))} placeholder="Select store" searchPlaceholder="Search stores..." className={iconInputClass} required />
               </IconSlot>
+            </Field>
+            <Field label="Note" hint="Prints on the agreement and invoice" className="md:col-span-2 xl:col-span-12">
+              <textarea value={form.agreement_note} onChange={(event) => setForm({ ...form, agreement_note: event.target.value })} rows={2} maxLength={500} placeholder="Optional" className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" />
             </Field>
           </div>
 
@@ -2462,6 +2470,7 @@ function AgreementDetail({ agreement, canUpdate, canEdit, canReschedule, canSeiz
         )}
         <section><h3 className="mb-3 font-bold text-slate-900">Items</h3><div className="overflow-hidden rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Value</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.details.map((detail) => <tr key={detail.id}><td className="px-4 py-3"><div className="font-medium">{detail.item_code}</div><div className="text-xs text-slate-500">{detail.item_description}</div>{(() => { const text = warrantySummary(lineWarranties(agreement.warranties, detail.item_code, detail.serial_numbers, detail.batch_no)); return text ? <div className={`mt-0.5 text-xs font-semibold ${text === 'Warranty cancelled' ? 'text-rose-600' : 'text-emerald-700'}`}>{text}</div> : null; })()}</td><td className="px-4 py-3">{detail.batch_no || '—'}</td><td className="px-4 py-3">{detail.qty}</td><td className="px-4 py-3">{money(detail.net_value)}</td></tr>)}</tbody></table></div></section>
         <section><h3 className="mb-3 font-bold text-slate-900">Repayment schedule</h3><div className="content-scrollbar max-h-80 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">No.</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Balance</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.instalments.map((installment) => <tr key={installment.id}><td className="px-4 py-3">#{installment.instalment_no}</td><td className="px-4 py-3">{shortDate(installment.instalment_date)}</td><td className="px-4 py-3">{money(installment.base_amount)}</td><td className="px-4 py-3 font-semibold">{money(installment.balance_amount)}</td><td className="px-4 py-3"><StatusPill status={installment.status} /></td></tr>)}</tbody></table></div></section>
+        {agreement.agreement_note && <section><h3 className="mb-3 font-bold text-slate-900">Note</h3><p className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700">{agreement.agreement_note}</p></section>}
         <section><h3 className="mb-3 font-bold text-slate-900">Agreement timeline</h3><div className="space-y-3">{agreement.histories.map((history) => <div key={history.id} className="flex gap-3 rounded-xl border border-slate-200 p-4"><span className="mt-1 h-2.5 w-2.5 rounded-full bg-indigo-500" /><div><div className="text-sm font-semibold capitalize text-slate-900">{history.event.replaceAll('_', ' ')}</div><div className="text-xs text-slate-500">{shortDate(history.event_date)} · {history.UID}</div>{history.description && <p className="mt-1 text-sm text-slate-600">{history.description}</p>}</div></div>)}</div></section>
       </div>
     </OperationModal>

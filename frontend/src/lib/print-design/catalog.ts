@@ -130,6 +130,7 @@ const HP_COMMON: FieldInfo[] = [
   f('invoice_no', 'Invoice number', 'HPI-000045'),
   f('agreement_date', 'Agreement date', 'Nov 25, 2026'),
   f('reference_no', 'Reference', 'REF-9'),
+  f('note', 'Agreement note (empty if none)', 'Free delivery. Wall bracket to be handed over later.'),
   f('scheme', 'Scheme', '12 Months'),
   f('status', 'Status', 'active'),
   ...CUSTOMER,

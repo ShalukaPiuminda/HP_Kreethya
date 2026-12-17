@@ -124,6 +124,25 @@ class HirePurchaseEditTest extends TestCase
         $this->assertBooksBalance();
     }
 
+    public function test_agreement_note_is_saved_and_can_be_changed_by_an_edit(): void
+    {
+        $id = $this->postJson('/api/v1/hp', $this->payload(['agreement_note' => "Free delivery\nBracket later"]))
+            ->assertCreated()
+            ->assertJsonPath('data.agreement_note', "Free delivery\nBracket later")
+            ->json('data.id');
+
+        // Not sent: kept. Sent: replaced. Sent empty: removed.
+        $this->putJson("/api/v1/hp/{$id}", $this->payload(['reason' => 'No note sent']))->assertOk();
+        $this->getJson("/api/v1/hp/{$id}")->assertJsonPath('data.agreement_note', "Free delivery\nBracket later");
+        $this->putJson("/api/v1/hp/{$id}", $this->payload(['agreement_note' => 'New note', 'reason' => 'Change note']))
+            ->assertOk()->assertJsonPath('data.agreement_note', 'New note');
+        $this->putJson("/api/v1/hp/{$id}", $this->payload(['agreement_note' => null, 'reason' => 'Remove note']))
+            ->assertOk()->assertJsonPath('data.agreement_note', null);
+
+        $this->postJson('/api/v1/hp', $this->payload(['agreement_note' => str_repeat('x', 501)]))
+            ->assertUnprocessable()->assertJsonValidationErrors('agreement_note');
+    }
+
     public function test_editing_is_locked_until_the_developer_enables_the_feature(): void
     {
         $id = $this->postJson('/api/v1/hp', $this->payload())->assertCreated()->json('data.id');

@@ -354,6 +354,8 @@ export interface HpAgreement {
   invoice_no: string;
   agreement_no: string;
   reference_no?: string | null;
+  /** Typed on the HP form; printed on the agreement and the invoice. */
+  agreement_note?: string | null;
   opening_reference_no?: string | null;
   opening_note?: string | null;
   /** Penalty owed from the previous system when the opening HP was created, and what is still unpaid. */

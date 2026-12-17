@@ -289,6 +289,8 @@ class HPService
             'invoice_no' => $invoiceNo,
             'reference_no' => $data['reference_no'] ?? null,
             'agreement_no' => $agreementNo,
+            // An edit that does not send the note keeps the saved one.
+            'agreement_note' => array_key_exists('agreement_note', $data) ? $data['agreement_note'] : $existing?->agreement_note,
             'invoice_date' => $data['invoice_date'],
             'customer_code' => $customer->Code,
             'customer_name' => $customer->name,
@@ -760,6 +762,7 @@ class HPService
         return [
             'invoice_date' => $agreement->invoice_date?->format('Y-m-d'),
             'customer_code' => $agreement->customer_code,
+            'agreement_note' => $agreement->agreement_note,
             'schema_type' => $agreement->schema_type,
             'net_amount' => (float) $agreement->net_amount,
             'down_payment' => (float) $agreement->down_payment,

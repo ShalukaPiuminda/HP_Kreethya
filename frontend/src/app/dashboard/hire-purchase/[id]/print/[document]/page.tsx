@@ -131,6 +131,11 @@ export default function HpPrintPage() {
           </dl>
         </section>
 
+        {!isReceipt && agreement.agreement_note && <section className="mt-8 break-inside-avoid rounded-lg border border-slate-300 px-4 py-3 text-sm">
+          <div className="text-xs font-bold uppercase tracking-wide text-slate-500">Note</div>
+          <p className="mt-1 whitespace-pre-wrap break-words">{agreement.agreement_note}</p>
+        </section>}
+
         {params.document === 'agreement' && <section className="mt-10 text-xs leading-6 text-slate-600">
           <p>The customer acknowledges receipt of the listed goods and agrees to settle the hire purchase balance according to the attached repayment schedule. Late installments may attract the configured scheme penalty after its grace period.</p>
           <div className="mt-14 grid grid-cols-3 gap-10 text-center text-slate-900"><div className="border-t border-slate-500 pt-2">Customer signature</div><div className="border-t border-slate-500 pt-2">Guarantor signature</div><div className="border-t border-slate-500 pt-2">Authorized officer</div></div>
