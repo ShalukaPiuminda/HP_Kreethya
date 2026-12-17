@@ -13,8 +13,8 @@ import { useAuth } from '@/lib/auth-context';
 import { getApiErrorMessage } from '@/lib/api';
 
 export default function LoginPage() {
-  const [loginName, setLoginName] = useState('admin@erp.com');
-  const [password, setPassword] = useState('password');
+  const [loginName, setLoginName] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -89,7 +89,7 @@ export default function LoginPage() {
                   value={loginName}
                   onChange={(event) => setLoginName(event.target.value)}
                   className="w-full rounded-xl border border-gray-300 py-3 pl-10 pr-4 text-sm outline-none transition placeholder:text-gray-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="admin@erp.com"
+                  placeholder="Username or email"
                   required
                 />
               </div>
@@ -128,13 +128,6 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="mt-6 border-t border-gray-100 pt-6">
-            <p className="text-center text-xs text-gray-400">
-              Demo:{' '}
-              <span className="font-medium text-gray-600">admin@erp.com</span> /{' '}
-              <span className="font-medium text-gray-600">password</span>
-            </p>
-          </div>
         </div>
       </div>
     </div>
