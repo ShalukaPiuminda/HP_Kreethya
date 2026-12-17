@@ -136,7 +136,7 @@ export default function OpeningImportPage() {
 
       {error && <OperationNotice type="error">{error}</OperationNotice>}
       <OperationNotice type="warning">
-        Import in the order shown: customers, guarantors and suppliers first, then stock and the balances that refer to them. Use .xlsx (first sheet) or .csv with the template&apos;s header row; columns marked * are required. Dates as YYYY-MM-DD. Opening HP agreements and seized goods are entered on their own pages.
+        Import in the order shown: customers, guarantors and suppliers first, then stock and the balances that refer to them. Use an Excel file (.xlsx, .xls, .xlsm), .ods, .csv, .tsv or .txt with the template&apos;s header row; only the first sheet is read, and columns marked * are required. Dates as YYYY-MM-DD. Names or codes that are not found (store, item, customer, supplier, bank, branch) can be matched to the right record after uploading. Opening HP agreements and seized goods are entered on their own pages.
       </OperationNotice>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -158,7 +158,7 @@ export default function OpeningImportPage() {
                 <input
                   ref={(element) => { inputs.current[type.type] = element; }}
                   type="file"
-                  accept=".xlsx,.csv"
+                  accept=".xlsx,.xls,.xlsm,.ods,.csv,.tsv,.txt"
                   className="hidden"
                   onChange={(event) => {
                     const file = event.target.files?.[0];

@@ -342,6 +342,8 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::delete('/', 'discardImportDraft');
             Route::post('/publish', 'publishImportDraft');
         });
+    Route::get('/v1/opening-balances/import/{type}/lookup/{column}', [App\Http\Controllers\Api\V1\OpeningBalanceController::class, 'importLookup'])
+        ->middleware('role.permission:opening-balances,can_create');
 
     Route::get('/v1/customer-payments/outstanding', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'outstanding'])
         ->middleware('role.permission:sales');

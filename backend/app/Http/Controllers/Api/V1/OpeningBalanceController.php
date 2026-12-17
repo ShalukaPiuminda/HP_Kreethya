@@ -13,6 +13,7 @@ use App\Models\TPurchasesSum;
 use App\Services\OpeningBalanceService;
 use App\Services\OpeningImportDraftStore;
 use App\Services\OpeningImportService;
+use App\Services\SpreadsheetFileReader;
 use App\Support\DayEnd;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -154,7 +155,9 @@ class OpeningBalanceController extends BaseController
     {
         $this->authorizeImport($request, $type);
         $request->validate([
-            'file' => ['required', 'file', 'max:10240', 'mimes:xlsx,csv,txt'],
+            'file' => ['required', 'file', 'max:10240', 'extensions:'.implode(',', SpreadsheetFileReader::EXTENSIONS)],
+        ], [
+            'file.extensions' => 'Upload an Excel (.xlsx, .xls, .xlsm), .ods, .csv, .tsv or .txt file.',
         ]);
 
         return $this->lockImport($request, $type, function () use ($request, $type) {
@@ -218,6 +221,26 @@ class OpeningBalanceController extends BaseController
         return $this->lockImport($request, $type, fn () => app(OpeningImportDraftStore::class)->delete($request->user(), $type)
             ? $this->successResponse(null, 'Draft discarded. Nothing was imported.')
             : $this->errorResponse('The draft file could not be deleted.', 500));
+    }
+
+    /** Records an import column can refer to, so a value that was not found can be corrected from a list. */
+    public function importLookup(Request $request, string $type, string $column)
+    {
+        $this->authorizeImport($request, $type);
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'bank_name' => ['nullable', 'string', 'max:100'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        return $this->paginatedResponse(app(OpeningImportService::class)->lookup(
+            $type,
+            $column,
+            $request->user(),
+            trim($validated['search'] ?? ''),
+            $validated['bank_name'] ?? '',
+            (int) ($validated['per_page'] ?? 25),
+        ));
     }
 
     private function authorizeImport(Request $request, string $type): void

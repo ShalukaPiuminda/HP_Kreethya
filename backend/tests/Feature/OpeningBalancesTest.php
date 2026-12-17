@@ -361,8 +361,13 @@ class OpeningBalancesTest extends TestCase
 
     private function uploadDraft(string $type, string $csv): TestResponse
     {
+        return $this->uploadFile($type, "{$type}.csv", $csv);
+    }
+
+    private function uploadFile(string $type, string $name, string $content): TestResponse
+    {
         return $this->post("/api/v1/opening-balances/import/{$type}/draft", [
-            'file' => UploadedFile::fake()->createWithContent("{$type}.csv", $csv),
+            'file' => UploadedFile::fake()->createWithContent($name, $content),
         ], ['Accept' => 'application/json']);
     }
 
@@ -482,6 +487,178 @@ class OpeningBalancesTest extends TestCase
         Storage::disk('local')->assertMissing($this->draftPath('customer_balances', $clerk));
         Storage::disk('local')->assertExists($this->draftPath('customer_balances'));
         $this->assertDatabaseCount('t_invoice_sums', 0);
+    }
+
+    public function test_bulk_import_reads_every_supported_file_type(): void
+    {
+        Storage::fake('local');
+        $header = ['customer_nic', 'reference_no', 'invoice_date', 'amount'];
+        $text = fn (string $separator) => implode($separator, $header)."\n".implode($separator, ['901234567V', '0771', '2026-12-01', '900'])."\n";
+        $date = new \DateTimeImmutable('2026-12-01');
+        $files = [
+            'comma.csv' => $text(','),
+            'semicolon.csv' => $text(';'),
+            'tabs.tsv' => $text("\t"),
+            'unicode.txt' => "\xFF\xFE".mb_convert_encoding($text("\t"), 'UTF-16LE', 'UTF-8'),
+            'text-named.xls' => $text("\t"),
+        ];
+
+        $path = tempnam(sys_get_temp_dir(), 'test');
+        $writer = new \OpenSpout\Writer\XLSX\Writer();
+        $writer->openToFile($path);
+        $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues($header));
+        $writer->addRow(new \OpenSpout\Common\Entity\Row([
+            \OpenSpout\Common\Entity\Cell::fromValue('901234567V'),
+            \OpenSpout\Common\Entity\Cell::fromValue('0771'),
+            \OpenSpout\Common\Entity\Cell::fromValue($date, (new \OpenSpout\Common\Entity\Style\Style())->setFormat('yyyy-mm-dd')),
+            \OpenSpout\Common\Entity\Cell::fromValue(900),
+        ]));
+        $writer->close();
+        $files['book.xlsx'] = file_get_contents($path);
+        $files['macro.xlsm'] = $files['renamed.xls'] = $files['book.xlsx'];
+
+        $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $book->getActiveSheet();
+        $sheet->fromArray($header);
+        $sheet->setCellValue('A2', '901234567V');
+        $sheet->setCellValueExplicit('B2', '0771', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        $sheet->setCellValue('C2', \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel($date));
+        $sheet->getStyle('C2')->getNumberFormat()->setFormatCode('dd/mm/yyyy');
+        $sheet->setCellValue('D2', '=450*2');
+        $book->createSheet()->setCellValue('A1', 'ignored');
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xls($book))->save($path);
+        $files['old.xls'] = file_get_contents($path);
+        (new \PhpOffice\PhpSpreadsheet\Writer\Ods($book))->save($path);
+        $files['book.ods'] = file_get_contents($path);
+        unlink($path);
+
+        foreach ($files as $name => $content) {
+            $response = $this->uploadFile('customer_balances', $name, $content);
+            $this->assertSame(201, $response->status(), $name.': '.$response->getContent());
+            $this->assertCount(1, $response->json('data.rows'), $name);
+            $values = $response->json('data.rows.0.values');
+            $this->assertSame(
+                ['901234567V', '0771', '2026-12-01', '900'],
+                [$values['customer_nic'], $values['reference_no'], $values['invoice_date'], $values['amount']],
+                $name,
+            );
+        }
+    }
+
+    private function lookup(string $type, string $column, array $query = []): TestResponse
+    {
+        return $this->getJson("/api/v1/opening-balances/import/{$type}/lookup/{$column}?".http_build_query($query));
+    }
+
+    public function test_bulk_import_stock_links_are_corrected_from_the_lists(): void
+    {
+        Storage::fake('local');
+        $store = Store::create(['name' => 'Main Store', 'location' => 'HQ', 'BC' => 'HQ', 'UID' => 'admin']);
+        Store::create(['name' => 'Main Store KDY', 'location' => 'Kandy', 'BC' => 'KDY', 'UID' => 'admin']);
+        // Its name is the id of the other store: the name wins.
+        $numbered = Store::create(['name' => (string) $store->id, 'location' => 'HQ', 'BC' => 'HQ', 'UID' => 'admin']);
+        foreach (['TV-32' => 'HQ', 'TV-99' => 'KDY'] as $code => $branch) {
+            Item::create([
+                'item_code' => $code, 'item_description' => "{$code} television", 'is_batch' => false, 'is_serialized' => false,
+                'reorder_level' => 1, 'standard_purchase_price' => 40000, 'standard_sales_price' => 55000, 'BC' => $branch, 'UID' => 'admin',
+            ]);
+        }
+
+        $draft = $this->uploadDraft('stock', "item_code,store,qty,purchase_price,sales_price\nTV-99,Main Stor,2,40000,55000\nTV-32,MAIN STORE,3,40000,55000\nTV-32,{$store->id},4,40000,55000\n")
+            ->assertCreated()
+            ->assertJsonCount(1, 'data.row_errors')
+            ->assertJsonPath('data.row_errors.0.fields', ['item_code', 'store'])
+            ->assertJsonCount(2, 'data.row_errors.0.messages')
+            ->json('data');
+
+        $this->lookup('stock', 'store', ['search' => 'main'])->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.value', 'Main Store');
+        $this->lookup('stock', 'store', ['per_page' => 1, 'page' => 2])->assertJsonPath('meta.total', 2)->assertJsonCount(1, 'data');
+        $this->lookup('stock', 'item_code', ['search' => 'television'])->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.value', 'TV-32');
+        $this->lookup('stock', 'qty')->assertNotFound();
+        $this->lookup('customers', 'name')->assertNotFound();
+
+        $draft['rows'][0]['values'] = [...$draft['rows'][0]['values'], 'item_code' => 'TV-32', 'store' => 'Main Store'];
+        $this->publishDraft('stock', $draft)->assertCreated();
+        $this->assertSame(5, (int) TItemMovement::query()->where('store_id', $store->id)->sum('qun_in'));
+        $this->assertSame(4, (int) TItemMovement::query()->where('store_id', $numbered->id)->sum('qun_in'));
+        $this->assertDatabaseCount('stores', 3);
+        $this->assertDatabaseCount('items', 2);
+    }
+
+    public function test_bulk_import_cheque_links_are_corrected_from_the_lists(): void
+    {
+        Storage::fake('local');
+        [$bank, $branch] = $this->bank();
+        // A second account of the same bank holds another branch.
+        $second = BankDetail::create(['bank_name' => 'Main Bank', 'account_no' => '001-200', 'BC' => 'HQ', 'UID' => 'admin']);
+        $kandy = BankBranch::create(['bank_id' => $second->id, 'branch_name' => 'Kandy', 'branch_code' => '002', 'BC' => 'HQ', 'UID' => 'admin']);
+        BankBranch::create(['bank_id' => $second->id, 'branch_name' => 'Kandy', 'branch_code' => '003', 'BC' => 'HQ', 'UID' => 'admin']);
+        BankBranch::create(['bank_id' => $second->id, 'branch_name' => 'Head Office', 'branch_code' => '001', 'BC' => 'HQ', 'UID' => 'admin']);
+        $other = BankDetail::create(['bank_name' => 'Other Bank', 'account_no' => '9', 'BC' => 'HQ', 'UID' => 'admin']);
+        BankBranch::create(['bank_id' => $other->id, 'branch_name' => 'Galle', 'branch_code' => '009', 'BC' => 'HQ', 'UID' => 'admin']);
+
+        $row = fn (string $nic, string $bankName, string $branchName, int $no) => "{$nic},{$bankName},{$branchName},{$no},55,2027-01-15,2026-12-01,1000\n";
+        $draft = $this->uploadDraft('cheques', "customer_nic,bank_name,branch,cheque_no,account_no,due_date,received_date,amount\n"
+            .$row('901234567V', 'main bank', 'head office', 1)
+            .$row('901234567V', 'Main Bank', '002', 2)
+            .$row('000000000V', 'Man Bank', '001', 3)
+            .$row('901234567V', 'Main Bank', 'Nowhere', 4)
+            .$row('901234567V', 'Main Bank', 'Kandy', 5))->assertCreated()->json('data');
+        $this->assertSame([3, 4, 5], array_column($draft['row_errors'], 'id'));
+        $this->assertSame([['customer_nic', 'bank_name'], ['branch'], ['branch']], array_column($draft['row_errors'], 'fields'));
+
+        $this->lookup('cheques', 'bank_name', ['search' => 'main'])->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.value', 'Main Bank');
+        $this->lookup('cheques', 'branch', ['bank_name' => 'Main Bank'])->assertJsonPath('meta.total', 3);
+        $this->lookup('cheques', 'branch')->assertJsonPath('meta.total', 0);
+        $this->lookup('cheques', 'customer_nic', ['search' => 'old'])->assertJsonPath('data.0.value', 'CUST0001');
+
+        $draft['rows'][2]['values'] = [...$draft['rows'][2]['values'], 'customer_code' => 'CUST0001', 'customer_nic' => null, 'bank_name' => 'Main Bank'];
+        $draft['rows'][3]['values']['branch'] = '001';
+        $draft['rows'][4]['values']['branch'] = '002';
+        $this->publishDraft('cheques', $draft)->assertCreated();
+        $this->assertSame(5, DB::table('t_cus_cheques')->count());
+        $this->assertDatabaseCount('bank_details', 3);
+        $this->assertDatabaseCount('customers', 1);
+        $this->assertSame(3, DB::table('t_cus_cheques')->where('source_bank_branch_id', $branch->id)->count());
+        $this->assertSame(2, DB::table('t_cus_cheques')->where('source_bank_branch_id', $kandy->id)->count());
+    }
+
+    public function test_bulk_import_supplier_link_and_lookup_permission(): void
+    {
+        Storage::fake('local');
+        $twin = Supplier::create(['Code' => 'SUP0002', 'name' => 'Old Supplier', 'type' => 'normal', 'BC' => 'HQ', 'UID' => 'admin']);
+        $draft = $this->uploadDraft('supplier_balances', "supplier_code,supplier_name,invoice_date,amount\n,Old Supplier,2026-12-01,900\nNOPE,,2026-12-01,100\n")
+            ->assertCreated()->json('data');
+        $this->assertSame([['supplier_name'], ['supplier_code']], array_column($draft['row_errors'], 'fields'));
+        $this->lookup('supplier_balances', 'supplier_name', ['search' => 'old'])->assertJsonPath('meta.total', 2);
+
+        foreach ([0, 1] as $index) {
+            $draft['rows'][$index]['values'] = [...$draft['rows'][$index]['values'], 'supplier_code' => $twin->Code, 'supplier_name' => null];
+        }
+        $this->publishDraft('supplier_balances', $draft)->assertCreated();
+        $this->assertSame(-1000.0, $this->balance(AccountingService::ACCOUNTS_PAYABLE));
+
+        $role = Role::create(['name' => 'Viewer', 'description' => 'Read only']);
+        RolePermission::create([
+            'role_id' => $role->id, 'module' => 'opening-balances',
+            'can_create' => false, 'can_read' => true, 'can_update' => false, 'can_delete' => false, 'BC' => 'HQ', 'UID' => 'system',
+        ]);
+        Sanctum::actingAs(User::create(['username' => 'viewer', 'email' => 'viewer@example.com', 'password' => 'password', 'role_id' => $role->id, 'BC' => 'HQ']));
+        $this->lookup('supplier_balances', 'supplier_name')->assertForbidden();
+    }
+
+    public function test_bulk_import_refuses_files_it_cannot_read(): void
+    {
+        Storage::fake('local');
+        foreach ([
+            'scan.pdf' => '%PDF-1.4',
+            'page.xls' => '<html><table><tr><td>name</td></tr></table></html>',
+            'damaged.xls' => "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1broken",
+            'damaged.xlsx' => "PK\x03\x04broken",
+        ] as $name => $content) {
+            $this->uploadFile('customers', $name, $content)->assertStatus(422)->assertJsonValidationErrors('file');
+        }
+        Storage::disk('local')->assertMissing($this->draftPath('customers'));
     }
 
     public function test_abandoned_bulk_import_drafts_are_pruned(): void
