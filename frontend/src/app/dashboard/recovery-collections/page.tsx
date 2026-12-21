@@ -108,6 +108,8 @@ export default function RecoveryCollectionsPage() {
   const [collectors, setCollectors] = useState<Collector[]>([]);
   const [collectorId, setCollectorId] = useState('');
   const [status, setStatus] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [rows, setRows] = useState<Submission[]>([]);
   const [totals, setTotals] = useState<SubmissionTotals>(ZERO_TOTALS);
   const [loading, setLoading] = useState(true);
@@ -137,6 +139,8 @@ export default function RecoveryCollectionsPage() {
       const query = new URLSearchParams();
       if (collectorId) query.set('collector_id', collectorId);
       if (status) query.set('status', status);
+      if (from) query.set('from', from);
+      if (to) query.set('to', to);
       const path = query.toString()
         ? `/v1/recovery/admin/submissions?${query}`
         : '/v1/recovery/admin/submissions';
@@ -149,7 +153,7 @@ export default function RecoveryCollectionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead, collectorId, status]);
+  }, [canRead, collectorId, status, from, to]);
 
   useEffect(() => {
     const timer = window.setTimeout(load, 0);
@@ -278,6 +282,35 @@ export default function RecoveryCollectionsPage() {
             <option value="rejected">Rejected</option>
             <option value="reversed">Reversed</option>
           </select>
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+            From
+            <input
+              type="date"
+              value={from}
+              max={to || undefined}
+              onChange={(event) => setFrom(event.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+            To
+            <input
+              type="date"
+              value={to}
+              min={from || undefined}
+              onChange={(event) => setTo(event.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700"
+            />
+          </label>
+          {(from || to) && (
+            <button
+              type="button"
+              onClick={() => { setFrom(''); setTo(''); }}
+              className="text-xs font-semibold text-slate-500 hover:text-slate-700"
+            >
+              Clear dates
+            </button>
+          )}
         </div>
         <div className="content-scrollbar overflow-x-auto">
           <table className="w-full text-left text-sm">

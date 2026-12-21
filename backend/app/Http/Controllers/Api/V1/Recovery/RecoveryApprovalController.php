@@ -7,6 +7,7 @@ use App\Models\RecoveryPaymentSubmission;
 use App\Models\User;
 use App\Services\Recovery\RecoveryPaymentService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 
 /**
@@ -26,6 +27,8 @@ class RecoveryApprovalController extends BaseController
         $validated = $request->validate([
             'status' => ['nullable', Rule::in(self::STATUSES)],
             'collector_id' => ['nullable', 'integer'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
 
@@ -34,7 +37,9 @@ class RecoveryApprovalController extends BaseController
             ->when($validated['collector_id'] ?? null, fn ($q, $collectorId) => $q->whereIn(
                 'user_id',
                 User::where('collector_id', $collectorId)->where('BC', $request->user()->BC)->pluck('id')
-            ));
+            ))
+            ->when($validated['from'] ?? null, fn ($q, $from) => $q->where('submitted_at', '>=', Carbon::parse($from)->startOfDay()))
+            ->when($validated['to'] ?? null, fn ($q, $to) => $q->where('submitted_at', '<=', Carbon::parse($to)->endOfDay()));
 
         // Totals cover every status for the current collector filter, regardless
         // of which status the table rows below are narrowed to.

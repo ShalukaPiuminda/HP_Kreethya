@@ -77,6 +77,7 @@ class RecoveryCustomerController extends BaseController
             $arrears = $summary['arrears_amount'];
             $dueToday = $summary['dueToday'];
             return $summary + [
+                'route_id' => $customer->route_id,
                 'area' => $customer->route?->area?->name, 'landmark' => $customer->location_note,
                 'lat' => $customer->latitude, 'lng' => $customer->longitude,
                 'status' => $arrears > 0 ? 'overdue' : ($dueToday > 0 ? 'due_today' : 'upcoming'),
@@ -112,7 +113,7 @@ class RecoveryCustomerController extends BaseController
     public function show(Request $request, int $id)
     {
         $user = $request->user();
-        $customer = $this->authorizedCustomer($id, $user);
+        $customer = $this->authorizedCustomer($id, $user)->load('route.area');
 
         $visit = RecoveryVisit::where('user_id', $user->id)
             ->where('customer_id', $customer->id)
@@ -130,6 +131,9 @@ class RecoveryCustomerController extends BaseController
             'location_note' => $customer->location_note,
             'latitude' => $customer->latitude,
             'longitude' => $customer->longitude,
+            'route_id' => $customer->route_id,
+            'route_name' => $customer->route?->name,
+            'area_name' => $customer->route?->area?->name,
             'todays_visit' => $visit ? [
                 'id' => $visit->id,
                 'reference' => $visit->reference_number,

@@ -5,6 +5,7 @@ export interface Collector {
   user?: {
     id: number;
     username: string;
+    email: string;
     role_id: number;
     role?: { id: number; name: string };
   } | null;

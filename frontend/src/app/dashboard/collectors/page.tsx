@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { UsersRound } from 'lucide-react';
-import { OperationHeader, OperationModal, OperationNotice } from '@/components/operation-ui';
+import { Eye, EyeOff, Pencil, Trash2, UsersRound } from 'lucide-react';
+import { LoadingTableRow, OperationHeader, OperationModal, OperationNotice } from '@/components/operation-ui';
 import { SearchSelect } from '@/components/search-select';
 import { TablePagination, usePagination } from '@/components/table-pagination';
 import { api, getApiErrorMessage } from '@/lib/api';
@@ -21,12 +21,17 @@ export default function CollectorsPage() {
   const { hasPermission } = useAuth();
   const canRead = hasPermission('collectors', 'can_read');
   const canCreate = hasPermission('collectors', 'can_create');
+  const canUpdate = hasPermission('collectors', 'can_update');
   const canDelete = hasPermission('collectors', 'can_delete');
 
   const [collectors, setCollectors] = useState<Collector[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [viewing, setViewing] = useState<Collector | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const pagination = usePagination(collectors);
@@ -64,16 +69,50 @@ export default function CollectorsPage() {
     return () => window.clearTimeout(timer);
   }, [canRead]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreate = () => {
+    setEditingId(null);
+    setForm(emptyForm);
+    setShowPassword(false);
+    setShowCreate(true);
+  };
+
+  const openEdit = (collector: Collector) => {
+    setViewing(null);
+    setEditingId(collector.id);
+    setForm({
+      name: collector.name,
+      phone: collector.phone ?? '',
+      username: collector.user?.username ?? '',
+      email: collector.user?.email ?? '',
+      password: '',
+      role_id: collector.user?.role_id ? String(collector.user.role_id) : '',
+    });
+    setShowPassword(false);
+    setShowCreate(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setNotice(null);
     try {
-      await api.post('/v1/collectors', { ...form, role_id: parseInt(form.role_id) });
+      const payload: Record<string, unknown> = { ...form, role_id: parseInt(form.role_id) };
+      if (editingId) {
+        if (!payload.password) delete payload.password;
+        await api.put(`/v1/collectors/${editingId}`, payload);
+        setNotice({ type: 'success', message: 'Collector updated.' });
+      } else {
+        await api.post('/v1/collectors', payload);
+        setNotice({ type: 'success', message: 'Collector created.' });
+      }
       setShowCreate(false);
       setForm(emptyForm);
       fetchData();
     } catch (error: unknown) {
       setNotice({ type: 'error', message: getApiErrorMessage(error, 'Unable to save the collector.') });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -102,7 +141,7 @@ export default function CollectorsPage() {
         />
         {canCreate && (
           <button
-            onClick={() => setShowCreate(true)}
+            onClick={openCreate}
             className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
           >
             + New Collector
@@ -113,8 +152,8 @@ export default function CollectorsPage() {
       {notice && <OperationNotice type={notice.type}>{notice.message}</OperationNotice>}
 
       {showCreate && (
-        <OperationModal title="New Collector" onClose={() => setShowCreate(false)} width="max-w-md" icon={UsersRound}>
-          <form onSubmit={handleCreate} className="space-y-4 p-6">
+        <OperationModal title={editingId ? 'Edit Collector' : 'New Collector'} onClose={() => setShowCreate(false)} width="max-w-md" icon={UsersRound}>
+          <form onSubmit={handleSubmit} className="space-y-4 p-6">
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Name *</label>
               <input
@@ -156,15 +195,29 @@ export default function CollectorsPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Password *</label>
-              <input
-                type="password"
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-                required
-                minLength={8}
-              />
+              <label className="block text-xs font-medium text-gray-600 mb-1">
+                Password {editingId ? '' : '*'}
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  placeholder={editingId ? 'Leave blank to keep the current password' : undefined}
+                  className="w-full px-3 py-2 pr-10 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                  required={!editingId}
+                  minLength={8}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-400 hover:text-gray-600"
+                  tabIndex={-1}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Role *</label>
@@ -187,63 +240,115 @@ export default function CollectorsPage() {
               <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">
                 Cancel
               </button>
-              <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium">
-                Save
+              <button
+                type="submit"
+                disabled={saving}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium disabled:cursor-not-allowed disabled:bg-indigo-300"
+              >
+                {saving ? 'Saving...' : 'Save'}
               </button>
             </div>
           </form>
         </OperationModal>
       )}
 
-      <div className="bg-white rounded-xl shadow overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="bg-gray-50 border-b text-left">
-              <th className="px-4 py-3 font-medium text-gray-600">Name</th>
-              <th className="px-4 py-3 font-medium text-gray-600">Phone</th>
-              <th className="px-4 py-3 font-medium text-gray-600">Username</th>
-              <th className="px-4 py-3 font-medium text-gray-600">Role</th>
-              {canDelete && <th className="px-4 py-3 font-medium text-gray-600"></th>}
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
+      {viewing && (
+        <OperationModal title={viewing.name} onClose={() => setViewing(null)} width="max-w-md" icon={UsersRound}>
+          <div className="space-y-4 p-6">
+            <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
+              {[
+                ['Name', viewing.name],
+                ['Phone', viewing.phone ?? '—'],
+                ['Username', viewing.user?.username ?? '—'],
+                ['Email', viewing.user?.email ?? '—'],
+                ['Role', viewing.user?.role?.name ?? '—'],
+              ].map(([label, value]) => (
+                <div key={label} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <dt className="text-xs font-semibold uppercase text-slate-500">{label}</dt>
+                  <dd className="text-sm font-medium text-slate-900">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex justify-end gap-3 pt-2">
+              <button type="button" onClick={() => setViewing(null)} className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800">
+                Close
+              </button>
+              {canUpdate && (
+                <button
+                  type="button"
+                  onClick={() => openEdit(viewing)}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                >
+                  Edit
+                </button>
+              )}
+            </div>
+          </div>
+        </OperationModal>
+      )}
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="content-scrollbar overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
               <tr>
-                <td colSpan={canDelete ? 5 : 4} className="px-4 py-8 text-center text-gray-400">
-                  Loading...
-                </td>
+                <th className="px-4 py-3">Name</th>
+                <th className="px-4 py-3">Phone</th>
+                <th className="px-4 py-3">Username</th>
+                <th className="px-4 py-3">Role</th>
+                <th className="px-4 py-3"></th>
               </tr>
-            ) : pagination.pageItems.length === 0 ? (
-              <tr>
-                <td colSpan={canDelete ? 5 : 4} className="px-4 py-8 text-center text-gray-400">
-                  No collectors yet.
-                </td>
-              </tr>
-            ) : (
-              pagination.pageItems.map((c) => (
-                <tr key={c.id} className="border-b hover:bg-gray-50 transition">
-                  <td className="px-4 py-3 font-semibold text-slate-900">{c.name}</td>
-                  <td className="px-4 py-3 text-gray-600">{c.phone ?? '—'}</td>
-                  <td className="px-4 py-3 text-gray-600">{c.user?.username ?? '—'}</td>
-                  <td className="px-4 py-3">
-                    {c.user?.role?.name ? (
-                      <span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded text-xs">{c.user.role.name}</span>
-                    ) : (
-                      '—'
-                    )}
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <LoadingTableRow columns={5} label="Loading collectors..." />
+              ) : pagination.pageItems.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-14 text-center text-slate-400">
+                    No collectors yet.
                   </td>
-                  {canDelete && (
-                    <td className="px-4 py-3 text-right">
-                      <button onClick={() => handleDelete(c)} className="text-rose-600 hover:text-rose-800 text-xs font-medium">
-                        Delete
-                      </button>
-                    </td>
-                  )}
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                pagination.pageItems.map((c) => (
+                  <tr key={c.id} className="cursor-pointer hover:bg-slate-50/70" onClick={() => setViewing(c)}>
+                    <td className="px-4 py-3 font-semibold text-slate-900">{c.name}</td>
+                    <td className="px-4 py-3 text-slate-600">{c.phone ?? '—'}</td>
+                    <td className="px-4 py-3 text-slate-600">{c.user?.username ?? '—'}</td>
+                    <td className="px-4 py-3">
+                      {c.user?.role?.name ? (
+                        <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200">
+                          {c.user.role.name}
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex justify-end gap-3 text-xs font-medium">
+                        <button onClick={() => setViewing(c)} className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800">
+                          <Eye className="h-3.5 w-3.5" />
+                          View
+                        </button>
+                        {canUpdate && (
+                          <button onClick={() => openEdit(c)} className="inline-flex items-center gap-1 text-amber-600 hover:text-amber-800">
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button onClick={() => handleDelete(c)} className="inline-flex items-center gap-1 text-rose-600 hover:text-rose-800">
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
         {!loading && collectors.length > 0 && (
           <TablePagination
             page={pagination.page}
@@ -255,7 +360,7 @@ export default function CollectorsPage() {
             itemLabel="collectors"
           />
         )}
-      </div>
+      </section>
     </div>
   );
 }

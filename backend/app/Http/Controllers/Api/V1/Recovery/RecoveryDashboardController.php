@@ -63,6 +63,17 @@ class RecoveryDashboardController extends BaseController
         $todaysPending = round((float) ($todayAmounts['pending'] ?? 0), 2);
         $todaysSubmitted = round((float) $todayAmounts->sum(), 2);
 
+        // Month-to-date, for the hero card's progress bar — tracked against
+        // the full monthly target, not the daily slice shown in the chip.
+        $monthAmounts = RecoveryPaymentSubmission::where('user_id', $user->id)
+            ->whereBetween('submitted_at', [$today->copy()->startOfMonth(), $today->copy()->endOfDay()])
+            ->selectRaw('status, SUM(amount) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $monthApproved = round((float) ($monthAmounts['approved'] ?? 0), 2);
+        $monthPending = round((float) ($monthAmounts['pending'] ?? 0), 2);
+
         $pending = RecoveryPaymentSubmission::where('user_id', $user->id)->where('status', 'pending');
         $pendingCount = (clone $pending)->count();
         $pendingAmount = round((float) (clone $pending)->sum('amount'), 2);
@@ -91,6 +102,9 @@ class RecoveryDashboardController extends BaseController
                 'todays_submitted' => $todaysSubmitted,
                 'todays_pending' => $todaysPending,
                 'daily_collection_target' => $dailyTarget,
+                'monthly_collection_target' => $monthlyTarget > 0 ? round($monthlyTarget, 2) : null,
+                'month_approved' => $monthApproved,
+                'month_pending' => $monthPending,
                 'target_is_personal' => $targetIsPersonal,
                 'hp_outstanding' => $hpOutstanding,
                 'hp_arrears' => $hpArrears,

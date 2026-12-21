@@ -17,7 +17,7 @@ class CollectorController extends BaseController
 {
     public function index()
     {
-        $collectors = Collector::with('user:id,username,role_id,collector_id', 'user.role:id,name')
+        $collectors = Collector::with('user:id,username,email,role_id,collector_id', 'user.role:id,name')
             ->where('BC', auth()->user()->BC)
             ->orderBy('name')
             ->get();
@@ -30,7 +30,7 @@ class CollectorController extends BaseController
         $collector = $this->branchCollector($id);
 
         return $this->successResponse(
-            $collector->load('user:id,username,role_id,collector_id', 'user.role:id,name'),
+            $collector->load('user:id,username,email,role_id,collector_id', 'user.role:id,name'),
             'Collector retrieved successfully.'
         );
     }
@@ -67,7 +67,7 @@ class CollectorController extends BaseController
         });
 
         return $this->successResponse(
-            $collector->load('user:id,username,role_id,collector_id', 'user.role:id,name'),
+            $collector->load('user:id,username,email,role_id,collector_id', 'user.role:id,name'),
             'Collector created successfully.',
             201
         );
@@ -100,7 +100,7 @@ class CollectorController extends BaseController
         });
 
         return $this->successResponse(
-            $collector->refresh()->load('user:id,username,role_id,collector_id', 'user.role:id,name'),
+            $collector->refresh()->load('user:id,username,email,role_id,collector_id', 'user.role:id,name'),
             'Collector updated successfully.'
         );
     }

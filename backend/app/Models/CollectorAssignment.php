@@ -21,6 +21,23 @@ class CollectorAssignment extends Model
         'weekdays' => 'array',
     ];
 
+    protected $appends = ['has_ended'];
+
+    /** Date-cast attributes serialize as plain Y-m-d — the default ISO8601 + UTC
+     *  conversion shifts a local midnight onto the previous day for timezones
+     *  ahead of UTC, which is exactly wrong for a calendar date like this. */
+    protected function serializeDate(\DateTimeInterface $date): string
+    {
+        return $date->format('Y-m-d');
+    }
+
+    /** True once the assignment's end date has passed, regardless of the
+     *  admin-controlled active/cancelled status — a separate, time-based fact. */
+    public function getHasEndedAttribute(): bool
+    {
+        return $this->end_date !== null && $this->end_date->lt(today());
+    }
+
     public function collector()
     {
         return $this->belongsTo(Collector::class, 'collector_id');

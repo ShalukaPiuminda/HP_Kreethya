@@ -40,6 +40,7 @@ interface Assignment {
   reason: string | null;
   notes: string | null;
   status: 'active' | 'cancelled';
+  has_ended: boolean;
   collector?: { id: number; name: string };
   area?: { id: number; name: string };
   route?: { id: number; name: string; area_id: number };
@@ -71,6 +72,42 @@ function weekdayOf(dateStr: string): number | null {
   if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
   const [year, month, day] = parts;
   return new Date(year, month - 1, day).getDay();
+}
+
+/** True when a date range is short/finite enough to list out, and none of the selected weekdays fall in it. */
+function weekdaysMissRange(startDate: string, endDate: string, weekdays: number[]): boolean {
+  if (weekdays.length === 0 || !endDate) return false;
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return false;
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    if (weekdays.includes(d.getDay())) return false;
+  }
+  return true;
+}
+
+/** Inclusive day count between two "YYYY-MM-DD" dates. */
+function rangeLengthDays(startDate: string, endDate: string): number {
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 0;
+  return Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
+}
+
+// Below this many days a weekly pattern can't actually repeat, so the
+// weekday picker is hidden in favor of a plain "every day in this range" note.
+const MIN_WEEKDAY_RANGE_DAYS = 14;
+
+/** Standing assignments (no end date) are always recurring; a blank end date means "not chosen yet" — allow until it's set. */
+function computeCanUseWeekdays(standing: boolean, startDate: string, endDate: string): boolean {
+  if (standing || endDate === '') return true;
+  return rangeLengthDays(startDate, endDate) >= MIN_WEEKDAY_RANGE_DAYS;
+}
+
+function statusInfo(a: Assignment) {
+  if (a.status === 'cancelled') return { label: 'cancelled', className: 'bg-slate-100 text-slate-500' };
+  if (a.has_ended) return { label: 'ended', className: 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200' };
+  return { label: 'active', className: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200' };
 }
 
 function formatWeekdays(weekdays: number[] | null) {
@@ -224,6 +261,10 @@ export default function CollectorAssignmentsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (weekdaysNeverMatch) {
+      setNotice({ type: 'error', message: 'None of the selected day(s) occur within the chosen date range.' });
+      return;
+    }
     setSaving(true);
     setNotice(null);
     try {
@@ -287,6 +328,23 @@ export default function CollectorAssignmentsPage() {
       weekdays: current.weekdays.includes(day) ? current.weekdays.filter((d) => d !== day) : [...current.weekdays, day],
     }));
   };
+
+  const weekdayMode = form.weekdays.length > 0;
+  const isSingleDay = !form.standing && form.end_date !== '' && form.end_date === form.start_date;
+  const canUseWeekdays = computeCanUseWeekdays(form.standing, form.start_date, form.end_date);
+  const weekdaysNeverMatch = canUseWeekdays && weekdaysMissRange(form.start_date, form.end_date, form.weekdays);
+
+  function setRecurrenceMode(mode: 'every' | 'weekdays') {
+    if (mode === 'every') {
+      setForm((current) => ({ ...current, weekdays: [] }));
+    } else {
+      setForm((current) => {
+        if (current.weekdays.length > 0) return current;
+        const day = weekdayOf(current.start_date);
+        return { ...current, weekdays: day !== null ? [day] : [] };
+      });
+    }
+  }
 
   if (!canRead) {
     return <OperationNotice type="error">You do not have permission to view collector assignments.</OperationNotice>;
@@ -368,7 +426,7 @@ export default function CollectorAssignmentsPage() {
                 </tr>
               ) : (
                 pagination.pageItems.map((a) => (
-                  <tr key={a.id} className={a.status === 'cancelled' ? 'opacity-50' : ''}>
+                  <tr key={a.id} className={a.status === 'cancelled' ? 'opacity-50' : a.has_ended ? 'opacity-70' : ''}>
                     <td className="px-4 py-3 font-semibold text-slate-900">{a.collector?.name}</td>
                     <td className="px-4 py-3 text-slate-600">
                       {a.scope === 'area' ? `${a.area?.name} (whole area)` : `${a.route?.name} — ${a.area?.name}`}
@@ -387,12 +445,8 @@ export default function CollectorAssignmentsPage() {
                     <td className="px-4 py-3 text-slate-600">{formatRange(a)}</td>
                     <td className="px-4 py-3 text-xs text-slate-500">{formatWeekdays(a.weekdays)}</td>
                     <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${
-                          a.status === 'active' ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200' : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {a.status}
+                      <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${statusInfo(a).className}`}>
+                        {statusInfo(a).label}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
@@ -507,12 +561,24 @@ export default function CollectorAssignmentsPage() {
                   value={form.start_date}
                   onChange={(e) => {
                     const value = e.target.value;
-                    const day = weekdayOf(value);
-                    setForm((current) => ({
-                      ...current,
-                      start_date: value,
-                      weekdays: day !== null && !current.weekdays.includes(day) ? [...current.weekdays, day] : current.weekdays,
-                    }));
+                    setForm((current) => {
+                      // Range too short for a weekly pattern to repeat: the weekday
+                      // filter is meaningless (and a footgun if the wrong day ends up
+                      // selected) — drop it.
+                      if (!computeCanUseWeekdays(current.standing, value, current.end_date)) {
+                        return { ...current, start_date: value, weekdays: [] };
+                      }
+                      // Only auto-add the matching weekday once the admin has already
+                      // opted into "specific days" mode — otherwise picking a date
+                      // would silently narrow an "every day" assignment.
+                      if (current.weekdays.length === 0) return { ...current, start_date: value };
+                      const day = weekdayOf(value);
+                      return {
+                        ...current,
+                        start_date: value,
+                        weekdays: day !== null && !current.weekdays.includes(day) ? [...current.weekdays, day] : current.weekdays,
+                      };
+                    });
                   }}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                   required
@@ -524,7 +590,17 @@ export default function CollectorAssignmentsPage() {
                   value={form.end_date}
                   min={form.start_date}
                   disabled={form.standing}
-                  onChange={(e) => setForm({ ...form, end_date: e.target.value })}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setForm((current) => ({
+                      ...current,
+                      end_date: value,
+                      // Too short a range for a weekly pattern to repeat — the choice
+                      // becomes meaningless (or a footgun if the wrong day is picked),
+                      // so collapse back to "every day".
+                      weekdays: computeCanUseWeekdays(current.standing, current.start_date, value) ? current.weekdays : [],
+                    }));
+                  }}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm disabled:bg-slate-100"
                 />
               </OperationField>
@@ -539,22 +615,63 @@ export default function CollectorAssignmentsPage() {
               Standing assignment (no end date — this is the collector&apos;s normal, ongoing coverage)
             </label>
 
-            <OperationField label="Limit to specific weekdays" help="Leave all unchecked to cover every day in the range.">
-              <div className="flex flex-wrap gap-2">
-                {WEEKDAY_LABELS.map((label, day) => (
+            {!canUseWeekdays ? (
+              <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+                {isSingleDay
+                  ? `This is a single-day assignment (${form.start_date}), so there's no “which days” choice to make — it just applies that one day.`
+                  : `This range (${form.start_date} → ${form.end_date}) is too short for a weekly pattern to repeat, so it just applies every day in between.`}
+              </p>
+            ) : (
+              <OperationField label="Which days does this apply to?">
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-sm">
                   <button
                     type="button"
-                    key={label}
-                    onClick={() => toggleWeekday(day)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      form.weekdays.includes(day) ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    onClick={() => setRecurrenceMode('every')}
+                    className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                      !weekdayMode ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
                     }`}
                   >
-                    {label}
+                    Every day
                   </button>
-                ))}
-              </div>
-            </OperationField>
+                  <button
+                    type="button"
+                    onClick={() => setRecurrenceMode('weekdays')}
+                    className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                      weekdayMode ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Only certain days
+                  </button>
+                </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  {weekdayMode
+                    ? 'Pick which day(s) of the week this collector covers this area/route — other days in the range above don’t count.'
+                    : 'This collector covers it on every day within the dates above.'}
+                </p>
+                {weekdayMode && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {WEEKDAY_LABELS.map((label, day) => (
+                      <button
+                        type="button"
+                        key={label}
+                        onClick={() => toggleWeekday(day)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          form.weekdays.includes(day) ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {weekdaysNeverMatch && (
+                  <p className="mt-2 rounded-xl bg-rose-50 px-3 py-2.5 text-xs text-rose-700 ring-1 ring-inset ring-rose-200">
+                    None of the selected day(s) fall between {form.start_date} and {form.end_date} — this assignment would never
+                    actually apply. Pick a day that occurs in this range, or switch to &ldquo;Every day&rdquo;.
+                  </p>
+                )}
+              </OperationField>
+            )}
 
             <OperationField label="Notes">
               <textarea

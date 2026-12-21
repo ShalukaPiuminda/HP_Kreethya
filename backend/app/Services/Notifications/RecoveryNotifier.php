@@ -108,6 +108,22 @@ class RecoveryNotifier
             ['type' => 'assignment_cancelled', 'assignmentId' => $assignment->id]);
     }
 
+    public function targetUpdated(int $collectorId, string $bc, int $year, float $totalTarget): void
+    {
+        $user = $this->userFor($collectorId, $bc);
+        if (! $user) {
+            return;
+        }
+
+        $amount = number_format($totalTarget, 2);
+        $body = "Your {$year} collection target is now Rs. {$amount} total.";
+
+        $this->record($user->id, 'Target Updated', $body,
+            ['type' => 'target_updated', 'year' => $year],
+            $body,
+            ['type' => 'target_updated', 'year' => $year]);
+    }
+
     private function userFor(int $collectorId, string $bc): ?User
     {
         return User::where('collector_id', $collectorId)->where('BC', $bc)->first();

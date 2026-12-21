@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { usePopupKeyboard } from '@/lib/use-popup-keyboard';
 import {
   AlertCircle,
@@ -224,7 +225,14 @@ export function OperationModal({
   const panelRef = useRef<HTMLDivElement>(null);
   usePopupKeyboard(panelRef, onClose);
 
-  return (
+  // Rendered into document.body via a portal — a modal mounted inline can end
+  // up boxed in by whatever scroll/flex container happens to hold the page
+  // content (e.g. the dashboard's scrollable <main>), which can leave its
+  // "fixed" backdrop short of covering chrome rendered as that container's
+  // later siblings, such as the page footer. A portal sidesteps that entirely.
+  if (typeof document === 'undefined') return null;
+
+  const modal = (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm"
     >
@@ -254,6 +262,8 @@ export function OperationModal({
       </div>
     </div>
   );
+
+  return createPortal(modal, document.body);
 }
 
 export function OperationActions({

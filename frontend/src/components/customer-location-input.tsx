@@ -83,6 +83,9 @@ export function CustomerLocationInput({ values, onChange }: {
 
     const direct = parseCoordinatesFromText(text);
     if (direct) {
+      // The pasted text was only ever meant to supply coordinates — stop it
+      // from also landing in the landmark field as a raw link/coordinate string.
+      event.preventDefault();
       const { onChange: change } = latest.current;
       change({ ...latest.current.values, latitude: direct.lat.toFixed(7), longitude: direct.lng.toFixed(7) });
       setOpen(true);
@@ -91,6 +94,7 @@ export function CustomerLocationInput({ values, onChange }: {
     }
 
     if (looksLikeMapsLink(text)) {
+      event.preventDefault();
       setDetecting(true);
       const resolved = await resolveLocationLink(text);
       setDetecting(false);

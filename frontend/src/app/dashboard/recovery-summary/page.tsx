@@ -123,8 +123,10 @@ export default function RecoverySummaryPage() {
     message: string;
   } | null>(null);
   const [modalCollector, setModalCollector] = useState<{ id: number; name: string } | null>(null);
+  const [modalMode, setModalMode] = useState<'month' | 'day'>('month');
   const [modalYear, setModalYear] = useState(new Date().getFullYear());
   const [modalMonth, setModalMonth] = useState(new Date().getMonth() + 1);
+  const [modalDay, setModalDay] = useState(today());
   const [modalData, setModalData] = useState<SummaryRow | null>(null);
   const [modalLoading, setModalLoading] = useState(false);
 
@@ -172,13 +174,10 @@ export default function RecoverySummaryPage() {
     [collectors],
   );
 
-  const loadModalDetail = useCallback(async (collectorId: number, year: number, month: number) => {
+  const loadModalRange = useCallback(async (collectorId: number, rangeFrom: string, rangeTo: string) => {
     setModalLoading(true);
     try {
-      const monthFrom = `${year}-${String(month).padStart(2, '0')}-01`;
-      const lastDay = new Date(year, month, 0).getDate();
-      const monthTo = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
-      const query = new URLSearchParams({ from: monthFrom, to: monthTo, collector_id: String(collectorId) });
+      const query = new URLSearchParams({ from: rangeFrom, to: rangeTo, collector_id: String(collectorId) });
       const response = await api.get<SummaryResponse>(`/v1/recovery/admin/summary?${query}`);
       setModalData(response.data?.rows?.[0] ?? null);
     } catch (error) {
@@ -188,13 +187,48 @@ export default function RecoverySummaryPage() {
     }
   }, []);
 
+  const loadModalMonth = useCallback(
+    (collectorId: number, year: number, month: number) => {
+      const monthFrom = `${year}-${String(month).padStart(2, '0')}-01`;
+      const lastDay = new Date(year, month, 0).getDate();
+      const monthTo = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+      return loadModalRange(collectorId, monthFrom, monthTo);
+    },
+    [loadModalRange],
+  );
+
   const openDetail = (row: SummaryRow) => {
     setModalCollector({ id: row.collector_id, name: row.name });
+    setModalMode('month');
     const [year, month] = from.split('-').map(Number);
     setModalYear(year);
     setModalMonth(month);
-    loadModalDetail(row.collector_id, year, month);
+    loadModalMonth(row.collector_id, year, month);
   };
+
+  function switchModalMode(collectorId: number, mode: 'month' | 'day') {
+    setModalMode(mode);
+    if (mode === 'month') {
+      loadModalMonth(collectorId, modalYear, modalMonth);
+    } else {
+      loadModalRange(collectorId, modalDay, modalDay);
+    }
+  }
+
+  function selectModalDay(collectorId: number, dateStr: string) {
+    setModalDay(dateStr);
+    loadModalRange(collectorId, dateStr, dateStr);
+  }
+
+  function formatModalDay(dateStr: string) {
+    return new Date(`${dateStr}T00:00:00`).toLocaleDateString('en-LK', { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  function yesterday() {
+    const date = new Date();
+    date.setDate(date.getDate() - 1);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }
 
   const totals = useMemo(
     () =>
@@ -359,45 +393,100 @@ export default function RecoverySummaryPage() {
       {modalCollector && (
         <OperationModal
           title={modalCollector.name}
-          description={`${MONTH_LABELS[modalMonth - 1]} ${modalYear}`}
+          description={modalMode === 'month' ? `${MONTH_LABELS[modalMonth - 1]} ${modalYear}` : formatModalDay(modalDay)}
           onClose={() => setModalCollector(null)}
           width="max-w-2xl"
           icon={ChartNoAxesCombined}
         >
-          <div className="space-y-6 p-6">
-            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
-              <select
-                value={modalMonth}
-                onChange={(event) => {
-                  const nextMonth = Number(event.target.value);
-                  setModalMonth(nextMonth);
-                  loadModalDetail(modalCollector.id, modalYear, nextMonth);
-                }}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+          <div className="space-y-3 p-6 pb-3">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-sm">
+              <button
+                type="button"
+                onClick={() => switchModalMode(modalCollector.id, 'month')}
+                className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                  modalMode === 'month' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
               >
-                {MONTH_LABELS.map((label, index) => (
-                  <option key={label} value={index + 1}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={modalYear}
-                onChange={(event) => {
-                  const nextYear = Number(event.target.value);
-                  setModalYear(nextYear);
-                  loadModalDetail(modalCollector.id, nextYear, modalMonth);
-                }}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                Month
+              </button>
+              <button
+                type="button"
+                onClick={() => switchModalMode(modalCollector.id, 'day')}
+                className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                  modalMode === 'day' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
               >
-                {targetYears().map((year) => (
-                  <option key={year} value={year}>
-                    {year}
-                  </option>
-                ))}
-              </select>
-              {modalLoading && <span className="text-xs text-slate-400">Loading...</span>}
+                Day
+              </button>
             </div>
+
+            {modalMode === 'month' ? (
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <select
+                  value={modalMonth}
+                  onChange={(event) => {
+                    const nextMonth = Number(event.target.value);
+                    setModalMonth(nextMonth);
+                    loadModalMonth(modalCollector.id, modalYear, nextMonth);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                >
+                  {MONTH_LABELS.map((label, index) => (
+                    <option key={label} value={index + 1}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={modalYear}
+                  onChange={(event) => {
+                    const nextYear = Number(event.target.value);
+                    setModalYear(nextYear);
+                    loadModalMonth(modalCollector.id, nextYear, modalMonth);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                >
+                  {targetYears().map((year) => (
+                    <option key={year} value={year}>
+                      {year}
+                    </option>
+                  ))}
+                </select>
+                {modalLoading && <span className="text-xs text-slate-400">Loading...</span>}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <button
+                  type="button"
+                  onClick={() => selectModalDay(modalCollector.id, today())}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                    modalDay === today() ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectModalDay(modalCollector.id, yesterday())}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                    modalDay === yesterday() ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Yesterday
+                </button>
+                <input
+                  type="date"
+                  value={modalDay}
+                  max={today()}
+                  onChange={(event) => selectModalDay(modalCollector.id, event.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                />
+                {modalLoading && <span className="text-xs text-slate-400">Loading...</span>}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-6 px-6 pb-6">
 
             <div className="grid gap-3 sm:grid-cols-2">
               <OperationMetric
@@ -454,7 +543,7 @@ export default function RecoverySummaryPage() {
                           colSpan={3}
                           className="px-4 py-6 text-center text-slate-400"
                         >
-                          {modalLoading ? 'Loading...' : 'No visits in this month.'}
+                          {modalLoading ? 'Loading...' : `No visits ${modalMode === 'month' ? 'in this month' : 'on this day'}.`}
                         </td>
                       </tr>
                     ) : (

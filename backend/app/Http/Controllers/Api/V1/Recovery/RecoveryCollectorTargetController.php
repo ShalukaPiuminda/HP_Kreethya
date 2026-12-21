@@ -7,6 +7,7 @@ use App\Models\Collector;
 use App\Models\CollectorTarget;
 use App\Models\RecoveryPaymentSubmission;
 use App\Models\User;
+use App\Services\Notifications\RecoveryNotifier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -18,6 +19,10 @@ use Illuminate\Support\Facades\DB;
 class RecoveryCollectorTargetController extends BaseController
 {
     private const AMOUNT_RULE = ['required', 'numeric', 'min:0', 'max:9999999999999'];
+
+    public function __construct(private readonly RecoveryNotifier $notifier)
+    {
+    }
 
     /** One row per (collector, year) target set — for the admin list table. */
     public function list(Request $request)
@@ -81,10 +86,11 @@ class RecoveryCollectorTargetController extends BaseController
             }
         });
 
-        return $this->successResponse(
-            $this->payload($user->BC, $collector, (int) $validated['year']),
-            'Targets saved.'
-        );
+        $payload = $this->payload($user->BC, $collector, (int) $validated['year']);
+        $totalTarget = collect($payload['months'])->sum('collection');
+        $this->notifier->targetUpdated($collector->id, $user->BC, (int) $validated['year'], $totalTarget);
+
+        return $this->successResponse($payload, 'Targets saved.');
     }
 
     public function destroy(Request $request)
