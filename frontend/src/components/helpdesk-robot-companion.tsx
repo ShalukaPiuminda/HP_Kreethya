@@ -186,9 +186,9 @@ const FAQ_KNOWLEDGE_BASE = [
     summary: 'Export collection sheets, overdue lists, and branch summaries in PDF or Excel.',
     steps: [
       'Navigate to Reports in the navigation menu.',
-      'Select "HP Due Report" to view all accounts with overdue payments grouped by collector or branch.',
+      'Select "HP Due Report" to view all accounts with overdue payments grouped by seizer or branch.',
       'Set filter criteria: Due Date Range, Branch Code, or Status.',
-      'Click "Export PDF" or "Export Excel" for field collectors.',
+      'Click "Export PDF" or "Export Excel" for field seizers.',
     ],
     link: '/dashboard/reports',
     linkText: 'Open Reports',

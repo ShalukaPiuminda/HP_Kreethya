@@ -1,24 +1,24 @@
 'use client';
 
-import { UserCheck } from 'lucide-react';
+import { Gavel } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
 
-interface CollectorRecord extends CrudRecord {
+interface SeizerRecord extends CrudRecord {
   name: string;
   phone: string | null;
   nic: string | null;
 }
 
-export default function CollectorsPage() {
+export default function SeizersPage() {
   return (
-    <CrudWorkspace<CollectorRecord>
-      title="Collectors"
-      description="Maintain the field staff sent out to collect seized hire-purchase goods. Collectors are picked when issuing a seizing order."
-      endpoint="/v1/collectors"
-      module="collectors"
-      singular="Collector"
-      plural="Collectors"
-      icon={UserCheck}
+    <CrudWorkspace<SeizerRecord>
+      title="Seizers"
+      description="Maintain the field staff sent out to collect seized hire-purchase goods. Seizers are picked when issuing a seizing order."
+      endpoint="/v1/seizers"
+      module="seizers"
+      singular="Seizer"
+      plural="Seizers"
+      icon={Gavel}
       initialValues={{ name: '', phone: '', nic: '' }}
       searchKeys={['name', 'phone', 'nic']}
       fields={[
@@ -45,7 +45,7 @@ export default function CollectorsPage() {
       columns={[
         {
           key: 'name',
-          label: 'Collector',
+          label: 'Seizer',
           render: (record) => (
             <span className="font-semibold text-slate-900">{record.name}</span>
           ),

@@ -13,7 +13,7 @@ class HpSeizure extends Model
     protected $table = 't_hp_seizures';
     protected $fillable = [
         'seizure_no', 'invoice_no', 'agreement_no', 'customer_code', 'customer_name', 'order_date', 'reason',
-        'collector_id', 'collector_name', 'status', 'outstanding_at_order', 'collected_date', 'store_id', 'outstanding_at_seizure',
+        'seizer_id', 'seizer_name', 'status', 'outstanding_at_order', 'collected_date', 'store_id', 'outstanding_at_seizure',
         'purchase_value_total', 'resale_value_total', 'written_off_amount', 'collection_note', 'cancelled_date',
         'cancel_reason', 'print_count', 'agreement_snapshot', 'is_opening', 'BC', 'UID',
     ];
@@ -43,9 +43,9 @@ class HpSeizure extends Model
         return $this->belongsTo(THirePurchaseSum::class, 'invoice_no', 'invoice_no');
     }
 
-    public function collector()
+    public function seizer()
     {
-        return $this->belongsTo(MCollector::class, 'collector_id');
+        return $this->belongsTo(MSeizer::class, 'seizer_id');
     }
 
     public function store()

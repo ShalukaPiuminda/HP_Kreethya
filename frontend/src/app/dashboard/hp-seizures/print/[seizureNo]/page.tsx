@@ -12,7 +12,7 @@ import { money, shortDate } from '@/lib/hp';
 import { type SeizurePrint, seizureApiPath } from '@/lib/hp-seizures';
 import { printPageCss, usePrintSize } from '@/lib/print-settings';
 
-/** Printable seizing order handed to the collector. Printing it is recorded (later copies show "Reprint"). */
+/** Printable seizing order handed to the seizer. Printing it is recorded (later copies show "Reprint"). */
 export default function SeizureOrderPrintPage() {
   const params = useParams<{ seizureNo: string }>();
   const seizureNo = decodeURIComponent(params.seizureNo);
@@ -123,7 +123,7 @@ export default function SeizureOrderPrintPage() {
 
         <section className="mt-16 grid grid-cols-3 gap-8 text-center text-sm">
           <Signature label="Authorised officer" />
-          <Signature label={seizure.collector_name ? `Collector: ${seizure.collector_name}` : 'Collector'} />
+          <Signature label={seizure.seizer_name ? `Seizer: ${seizure.seizer_name}` : 'Seizer'} />
           <Signature label="Hirer acknowledgement" />
         </section>
       </article>

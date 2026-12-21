@@ -2,19 +2,19 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Models\MCollector;
+use App\Models\MSeizer;
 use Illuminate\Database\Eloquent\Model;
 
-class CollectorController extends BranchScopedCrudController
+class SeizerController extends BranchScopedCrudController
 {
     protected function modelClass(): string
     {
-        return MCollector::class;
+        return MSeizer::class;
     }
 
     protected function resourceName(): string
     {
-        return 'collector';
+        return 'seizer';
     }
 
     protected function rules(?Model $model = null): array

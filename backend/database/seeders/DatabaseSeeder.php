@@ -79,7 +79,7 @@ class DatabaseSeeder extends Seeder
             'areas',
             'routes',
             'salesmen',
-            'collectors',
+            'seizers',
             'sales',
             'purchases',
             'hire-purchase',

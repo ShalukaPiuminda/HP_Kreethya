@@ -176,7 +176,7 @@ export function HpSeizurePanel() {
               <tbody className="divide-y divide-slate-100">
                 {loading && !data ? <LoadingTableRow columns={5} label="Loading seizing orders..." /> : data?.orders.length ? data.orders.map((seizure) => (
                   <tr key={seizure.id} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-4"><div className="font-semibold text-slate-900">{seizure.seizure_no}</div><div className="text-xs text-slate-500">{seizure.agreement_no} · {shortDate(seizure.order_date)}{seizure.collector_name ? ` · ${seizure.collector_name}` : ''}</div>{seizure.print_count === 0 && <div className="mt-1 text-[11px] font-semibold text-amber-700">Not printed yet</div>}</td>
+                    <td className="px-5 py-4"><div className="font-semibold text-slate-900">{seizure.seizure_no}</div><div className="text-xs text-slate-500">{seizure.agreement_no} · {shortDate(seizure.order_date)}{seizure.seizer_name ? ` · ${seizure.seizer_name}` : ''}</div>{seizure.print_count === 0 && <div className="mt-1 text-[11px] font-semibold text-amber-700">Not printed yet</div>}</td>
                     <td className="px-5 py-4"><div className="font-medium text-slate-800">{seizure.customer_name}</div><div className="max-w-xs truncate text-xs text-slate-500">{seizure.agreement?.customer_address || seizure.agreement?.customer_phone}</div></td>
                     <td className="px-5 py-4"><GoodsList seizure={seizure} /></td>
                     <td className="px-5 py-4 font-semibold text-amber-700">{money(orderOutstanding(seizure))}</td>
@@ -302,16 +302,16 @@ export function HpSeizurePanel() {
 /** Also used from the agreement view on the HP Agreements page. */
 export function IssueSeizureOrderModal({ target, onClose, onIssued }: { target: SeizureTarget; onClose: () => void; onIssued: (seizure: Seizure) => void }) {
   const [date, setDate] = useState(today());
-  const [collectorId, setCollectorId] = useState('');
-  const [collectors, setCollectors] = useState<{ id: number; name: string; phone: string | null }[]>([]);
+  const [seizerId, setSeizerId] = useState('');
+  const [seizers, setSeizers] = useState<{ id: number; name: string; phone: string | null }[]>([]);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.getAll<{ id: number; name: string; phone: string | null }>('/v1/collectors')
-      .then((response) => setCollectors(response.data ?? []))
-      .catch(() => setCollectors([]));
+    api.getAll<{ id: number; name: string; phone: string | null }>('/v1/seizers')
+      .then((response) => setSeizers(response.data ?? []))
+      .catch(() => setSeizers([]));
   }, []);
 
   async function submit(event: React.FormEvent) {
@@ -322,7 +322,7 @@ export function IssueSeizureOrderModal({ target, onClose, onIssued }: { target: 
       const response = await api.post<Seizure>('/v1/hp-seizures', {
         agreement_id: target.id,
         order_date: date,
-        collector_id: collectorId ? Number(collectorId) : null,
+        seizer_id: seizerId ? Number(seizerId) : null,
         reason: reason || null,
       });
       if (response.data) onIssued(response.data);
@@ -341,7 +341,7 @@ export function IssueSeizureOrderModal({ target, onClose, onIssued }: { target: 
           The agreement stays active until the goods are collected, so the customer can still pay. Outstanding now: <span className="font-semibold">{money(target.outstanding)}</span>.
         </p>
         <OperationField label="Order date" required><input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={inputClass} /></OperationField>
-        <OperationField label="Collector" help="Person sent to bring the goods back (printed on the order). Add collectors under Operations Setup → Collectors."><SearchSelect value={collectorId} onChange={setCollectorId} options={collectors.map((collector) => ({ value: String(collector.id), label: collector.name, description: collector.phone }))} placeholder="Select collector" searchPlaceholder="Search collectors..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
+        <OperationField label="Seizer" help="Person sent to bring the goods back (printed on the order). Add seizers under Operations Setup → Seizers."><SearchSelect value={seizerId} onChange={setSeizerId} options={seizers.map((seizer) => ({ value: String(seizer.id), label: seizer.name, description: seizer.phone }))} placeholder="Select seizer" searchPlaceholder="Search seizers..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>
         <OperationField label="Reason"><textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} className={inputClass} /></OperationField>
         <OperationActions saving={saving} submitLabel="Issue & print" onCancel={onClose} />
       </form>

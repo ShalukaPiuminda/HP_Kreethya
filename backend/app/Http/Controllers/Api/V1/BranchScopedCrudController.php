@@ -90,7 +90,7 @@ abstract class BranchScopedCrudController extends BaseController
      * When editing, an unchanged NIC is not re-checked, so records created
      * before this rule can still have their other details updated.
      * $optional: the NIC may be left empty, but must be valid when entered.
-     * $column:   the model attribute holding the NIC ('NIC', or 'nic' for collectors).
+     * $column:   the model attribute holding the NIC ('NIC', or 'nic' for seizers).
      */
     protected function nicRules(bool $required, ?Model $model = null, bool $optional = false, string $column = 'NIC'): array
     {

@@ -49,8 +49,8 @@ export interface Seizure {
   customer_name: string | null;
   order_date: string;
   reason: string | null;
-  collector_id?: number | null;
-  collector_name: string | null;
+  seizer_id?: number | null;
+  seizer_name: string | null;
   status: SeizureStatus;
   outstanding_at_order: string | number;
   collected_date: string | null;

@@ -6,7 +6,7 @@ use App\Models\HpSeizure;
 use App\Models\HpSeizureDetail;
 use App\Models\Item;
 use App\Models\ItemBatch;
-use App\Models\MCollector;
+use App\Models\MSeizer;
 use App\Models\MGuarantor;
 use App\Models\Store;
 use App\Models\THirePurchaseDetail;
@@ -396,8 +396,8 @@ class HpSeizureService
         }
 
         $outstanding = round((float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding, 2);
-        // The collector's name is copied onto the order so prints and history survive later edits.
-        $collector = ! empty($data['collector_id']) ? MCollector::where('BC', $user->BC)->find($data['collector_id']) : null;
+        // The seizer's name is copied onto the order so prints and history survive later edits.
+        $seizer = ! empty($data['seizer_id']) ? MSeizer::where('BC', $user->BC)->find($data['seizer_id']) : null;
         $seizureNo = $this->hpService->nextNumber('HPS', $user->BC, HpSeizure::class, 'seizure_no');
         $seizure = HpSeizure::create([
             'seizure_no' => $seizureNo,
@@ -407,8 +407,8 @@ class HpSeizureService
             'customer_name' => $agreement->customer_name,
             'order_date' => $data['order_date'],
             'reason' => $data['reason'] ?? null,
-            'collector_id' => $collector?->id,
-            'collector_name' => $collector?->name ?? ($data['collector_name'] ?? null),
+            'seizer_id' => $seizer?->id,
+            'seizer_name' => $seizer?->name ?? ($data['seizer_name'] ?? null),
             'status' => HpSeizure::STATUS_ORDERED,
             'outstanding_at_order' => $outstanding,
             'BC' => $user->BC,

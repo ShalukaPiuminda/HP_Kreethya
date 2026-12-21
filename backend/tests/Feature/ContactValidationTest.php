@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\MCollector;
+use App\Models\MSeizer;
 use App\Models\MSalesman;
 use App\Models\Role;
 use App\Models\User;
@@ -46,7 +46,7 @@ class ContactValidationTest extends TestCase
 
     public function test_person_phone_fields_must_be_mobile_numbers(): void
     {
-        foreach (['/api/v1/salesmen', '/api/v1/collectors'] as $endpoint) {
+        foreach (['/api/v1/salesmen', '/api/v1/seizers'] as $endpoint) {
             $this->postJson($endpoint, ['name' => 'Landline', 'phone' => '0112345678'])
                 ->assertUnprocessable()->assertJsonValidationErrors('phone');
             $this->postJson($endpoint, ['name' => 'Short', 'phone' => '077123'])
@@ -78,27 +78,27 @@ class ContactValidationTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('phone');
     }
 
-    public function test_collector_nic_is_validated_and_normalised(): void
+    public function test_seizer_nic_is_validated_and_normalised(): void
     {
-        $this->postJson('/api/v1/collectors', ['name' => 'Bad NIC', 'nic' => 'ABC123'])
+        $this->postJson('/api/v1/seizers', ['name' => 'Bad NIC', 'nic' => 'ABC123'])
             ->assertUnprocessable()->assertJsonValidationErrors('nic');
 
-        $this->postJson('/api/v1/collectors', ['name' => 'Good NIC', 'nic' => ' 90 1234567v '])->assertCreated();
-        $this->assertSame('901234567V', MCollector::query()->value('nic'));
+        $this->postJson('/api/v1/seizers', ['name' => 'Good NIC', 'nic' => ' 90 1234567v '])->assertCreated();
+        $this->assertSame('901234567V', MSeizer::query()->value('nic'));
 
-        $this->postJson('/api/v1/collectors', ['name' => 'No NIC'])->assertCreated();
+        $this->postJson('/api/v1/seizers', ['name' => 'No NIC'])->assertCreated();
     }
 
     public function test_unchanged_legacy_values_do_not_block_editing(): void
     {
-        $collector = MCollector::create(['name' => 'Old', 'phone' => '12-34', 'nic' => 'OLD-NIC', 'BC' => 'HQ', 'UID' => 'admin']);
+        $seizer = MSeizer::create(['name' => 'Old', 'phone' => '12-34', 'nic' => 'OLD-NIC', 'BC' => 'HQ', 'UID' => 'admin']);
 
-        $this->putJson("/api/v1/collectors/{$collector->id}", ['name' => 'Renamed', 'phone' => '12-34', 'nic' => 'OLD-NIC'])
+        $this->putJson("/api/v1/seizers/{$seizer->id}", ['name' => 'Renamed', 'phone' => '12-34', 'nic' => 'OLD-NIC'])
             ->assertOk();
-        $this->assertSame('Renamed', $collector->fresh()->name);
-        $this->assertSame('12-34', $collector->fresh()->phone);
+        $this->assertSame('Renamed', $seizer->fresh()->name);
+        $this->assertSame('12-34', $seizer->fresh()->phone);
 
-        $this->putJson("/api/v1/collectors/{$collector->id}", ['name' => 'Renamed', 'phone' => '99-99'])
+        $this->putJson("/api/v1/seizers/{$seizer->id}", ['name' => 'Renamed', 'phone' => '99-99'])
             ->assertUnprocessable()->assertJsonValidationErrors('phone');
     }
 }
