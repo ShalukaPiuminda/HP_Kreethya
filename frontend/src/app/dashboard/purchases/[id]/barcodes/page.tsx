@@ -8,6 +8,7 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import type { PurchaseReceipt } from '@/lib/purchases';
 import { BarcodeLabel } from '@/components/barcode-label';
 import { PrintConfirmDialog } from '@/components/print-confirm-dialog';
+import { printWithAnimation } from '@/components/print-animation';
 import {
   buildLabels,
   DEFAULT_LABEL_PRESET_ID,
@@ -71,16 +72,15 @@ export default function GrnBarcodeLabelsPage() {
     if (new URLSearchParams(window.location.search).get('auto') !== '1') return;
 
     const timer = window.setTimeout(() => {
-      window.print();
       hasPrinted.current = true;
-      setConfirmingPrint(true);
+      void printWithAnimation().then(() => setConfirmingPrint(true));
     }, 350);
 
     return () => window.clearTimeout(timer);
   }, [labels]);
 
-  const printLabels = () => {
-    window.print();
+  const printLabels = async () => {
+    await printWithAnimation();
     setPrintError(null);
     setConfirmingPrint(true);
   };

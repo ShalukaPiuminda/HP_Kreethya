@@ -29,6 +29,7 @@ import {
 } from '@/lib/barcode-labels';
 import { BarcodeLabel } from '@/components/barcode-label';
 import { PrintConfirmDialog } from '@/components/print-confirm-dialog';
+import { printWithAnimation } from '@/components/print-animation';
 import { LoadingTableRow, OperationHeader, OperationNotice } from '@/components/operation-ui';
 
 type StatusTab = 'pending' | 'printed' | 'all';
@@ -180,8 +181,8 @@ export default function BarcodePrintingPage() {
     setNotice(null);
   };
 
-  const printLabels = () => {
-    window.print();
+  const printLabels = async () => {
+    await printWithAnimation();
     setPrintError(null);
     setConfirmingPrint(true);
   };

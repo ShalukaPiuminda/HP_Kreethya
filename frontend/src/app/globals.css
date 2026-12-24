@@ -334,3 +334,281 @@ a {
   .nav-beam::after,
   .nav-beam-hover:hover::after { animation: none; opacity: 1; }
 }
+
+/* ── Print animation ───────────────────────────────────────────────────────
+   Shown by <PrintAnimation /> when a Print button calls window.print(). A
+   printer feeds out a sheet, then the real print dialog opens. */
+.print-anim {
+  /* --pw: sheet width as a fraction of the printer; --ratio: sheet height / width. */
+  --pw: 0.55;
+  --ratio: 1.414;
+  /* Space kept for the status line under the printer. */
+  --reserve: 170px;
+  --bw: min(720px, 90vw, calc((100dvh - var(--reserve)) / (0.342 + var(--pw) * var(--ratio))));
+  --sheet-w: calc(var(--bw) * var(--pw));
+  --sheet-h: calc(var(--sheet-w) * var(--ratio));
+  --sheet-left: calc((1 - var(--pw)) * 50%);
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 2.5vh, 22px);
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgb(255 255 255 / 0.75), transparent 70%),
+    radial-gradient(#cddade 0.8px, transparent 1px) center / 20px 20px,
+    rgb(237 243 245 / 0.94);
+  backdrop-filter: blur(4px);
+  animation: print-anim-in 200ms ease-out both;
+}
+:root.dark .print-anim {
+  background:
+    radial-gradient(ellipse at 50% 35%, rgb(51 65 85 / 0.55), transparent 70%),
+    radial-gradient(rgb(71 85 105 / 0.6) 0.8px, transparent 1px) center / 20px 20px,
+    rgb(15 23 42 / 0.94);
+}
+.print-anim.is-leaving { animation: print-anim-out 200ms ease-in both; }
+@keyframes print-anim-in { from { opacity: 0; } }
+@keyframes print-anim-out { to { opacity: 0; } }
+
+.print-anim__scene {
+  position: relative;
+  width: var(--bw);
+  height: calc(var(--bw) * 0.342 + var(--sheet-h));
+  pointer-events: none;
+  transform-origin: 0 0;
+  transition: transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.print-anim__footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+/* Crisp text once the sheet is zoomed. */
+.print-anim.is-zoomed .print-anim__page { will-change: auto; }
+.print-anim.is-zoomed .print-anim__frame { pointer-events: none; }
+/* Wide screens: put the footer beside the sheet so the sheet can use the full height. */
+@media (min-aspect-ratio: 5/4) and (min-width: 900px) {
+  .print-anim.is-zoomed .print-anim__footer {
+    position: fixed;
+    right: max(28px, env(safe-area-inset-right));
+    bottom: max(28px, env(safe-area-inset-bottom));
+    align-items: stretch;
+    padding: 16px;
+    border-radius: 16px;
+    background: rgb(255 255 255 / 0.9);
+    box-shadow: 0 10px 30px rgb(15 23 42 / 0.12);
+    animation: print-anim-in 300ms ease-out both;
+  }
+  :root.dark .print-anim.is-zoomed .print-anim__footer { background: rgb(30 41 59 / 0.92); }
+  .print-anim.is-zoomed .print-anim__actions { flex-direction: column; }
+}
+/* Finished: the sheet comes forward to a readable size, the printer recedes. */
+.print-anim__status,
+.print-anim__actions { position: relative; z-index: 1; }
+.print-anim__body,
+.print-anim__scene::before,
+.print-anim__scene::after { transition: opacity 500ms ease; }
+.print-anim.is-zoomed .print-anim__body,
+.print-anim.is-zoomed .print-anim__scene::before,
+.print-anim.is-zoomed .print-anim__scene::after { opacity: 0; }
+.print-anim.is-zoomed .print-anim__shade,
+.print-anim.is-zoomed .print-anim__beam { opacity: 0 !important; }
+.print-anim.is-zoomed .print-anim__scene { pointer-events: none; }
+.print-anim.is-zoomed .print-anim__page { pointer-events: auto; cursor: zoom-in; }
+.print-anim.is-zoomed .print-anim__page.is-magnified { cursor: zoom-out; }
+.print-anim__frame { transition: transform 250ms ease-out; }
+.print-anim__page.is-magnified .print-anim__frame { transition: transform 80ms linear; }
+.print-anim__hint--after { margin-top: 0; }
+.print-anim.is-zoomed .print-anim__page {
+  box-shadow: 0 1px 2px #0c172320, 0 4px 10px #10243018, 0 12px 24px -6px #16263330;
+}
+.print-anim__scene::before,
+.print-anim__scene::after {
+  content: "";
+  position: absolute;
+  left: 3%;
+  width: 94%;
+  height: calc(var(--bw) * 0.09);
+  top: calc(var(--bw) * 0.443);
+  border-radius: 42%;
+  background: #14232e60;
+  filter: blur(14px);
+  transform: translateY(-48%);
+}
+.print-anim__scene::after {
+  z-index: -1;
+  top: calc(var(--bw) * 0.45);
+  width: 90%;
+  left: 5%;
+  height: calc(var(--bw) * 0.04);
+  background: #1a2c3585;
+  filter: blur(8px);
+}
+.print-anim__body {
+  position: absolute;
+  inset: 0 0 auto 0;
+}
+.print-anim__body .pa-printer {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 2px 2px #1d2c3a20);
+}
+.print-anim.is-running .print-anim__body { animation: print-anim-hum 120ms steps(2) infinite; }
+@keyframes print-anim-hum { 50% { transform: translateY(0.6px); } }
+.print-anim #pa-led,
+.print-anim #pa-power { filter: drop-shadow(0 0 4px #00ae9c); }
+.print-anim.is-running #pa-led { animation: print-anim-blink 0.75s ease-in-out infinite alternate; }
+@keyframes print-anim-blink { to { opacity: 0.42; } }
+
+.print-anim__exit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--bw) * 0.342);
+  height: calc(var(--sheet-h) + 30px);
+  overflow: hidden;
+}
+.print-anim__page {
+  position: absolute;
+  left: var(--sheet-left);
+  width: var(--sheet-w);
+  height: var(--sheet-h);
+  overflow: hidden;
+  background: #fff;
+  transform: translate3d(0, -100%, 0);
+  will-change: transform;
+  box-shadow: 0 1px 2px #0c172338, 0 7px 14px #10243020, 0 24px 39px -9px #16263340;
+}
+.print-anim__page::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #58616a0b, transparent 8%, transparent 92%, #6674840b);
+}
+.print-anim__shade {
+  position: absolute;
+  top: 0;
+  left: var(--sheet-left);
+  width: var(--sheet-w);
+  height: calc(var(--sheet-w) * 0.105);
+  opacity: 0;
+  background: linear-gradient(#000b, #161e2655 15%, #27394415 45%, transparent);
+}
+.print-anim__beam {
+  position: absolute;
+  top: 0;
+  left: var(--sheet-left);
+  width: var(--sheet-w);
+  height: 1px;
+  background: #fff4;
+}
+
+/* The real document, laid out at paper size and scaled onto the sheet. */
+.print-anim__frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  background: #fff;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.print-anim__status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(13px, 1.4vw + 8px, 16px);
+  font-weight: 600;
+  color: #192c36;
+  white-space: nowrap;
+}
+:root.dark .print-anim__status { color: #e2e8f0; }
+.print-anim__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #0dac87;
+  box-shadow: 0 0 0 4px #0dac871a;
+}
+.print-anim__percent {
+  min-width: 3.2em;
+  color: #007e74;
+  font-variant-numeric: tabular-nums;
+}
+:root.dark .print-anim__percent { color: #5eead4; }
+.print-anim__hint {
+  font-size: 12px;
+  color: #60707e;
+  text-align: center;
+}
+.print-anim__hint-touch { display: none; }
+.print-anim__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  cursor: default;
+  animation: print-anim-in 250ms ease-out both;
+}
+.print-anim__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
+  transition: background 150ms, transform 100ms;
+}
+.print-anim__btn:hover { background: #f1f5f9; }
+.print-anim__btn:active { transform: translateY(1px); }
+.print-anim__btn:focus-visible { outline: 3px solid #a5b4fc; outline-offset: 2px; }
+.print-anim__btn--primary {
+  border-color: #4f46e5;
+  background: #4f46e5;
+  color: #fff;
+}
+.print-anim__btn--primary:hover { background: #4338ca; }
+:root.dark .print-anim__btn { background: #1e293b; border-color: #334155; color: #e2e8f0; }
+:root.dark .print-anim__btn:hover { background: #273449; }
+:root.dark .print-anim__btn--primary { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+:root.dark .print-anim__btn--primary:hover { background: #4338ca; }
+@media (hover: none) and (pointer: coarse) {
+  .print-anim__hint-pointer { display: none; }
+  .print-anim__hint-touch { display: inline; }
+}
+/* Phones and small windows. */
+@media (max-width: 640px) {
+  .print-anim { --reserve: 140px; }
+  .print-anim__scene::before { filter: blur(9px); }
+}
+/* Short screens such as phones held sideways: drop the hint, keep the printer large. */
+@media (max-height: 520px) {
+  .print-anim { --reserve: 100px; gap: 6px; }
+  .print-anim__btn { height: 36px; }
+  .print-anim__hint { display: none; }
+}
+:root.dark .print-anim__hint { color: #94a3b8; }
+
+@media print {
+  .print-anim { display: none !important; }
+}
