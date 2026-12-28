@@ -85,6 +85,7 @@ export interface SalesInvoice {
   /** Branch of the invoice (shown when several branches are listed). */
   BC?: string;
   reference_no: string | null;
+  invoice_note?: string | null;
   Invoice_date: string;
   customer_code: string;
   store_id: number;

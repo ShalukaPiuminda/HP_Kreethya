@@ -343,6 +343,7 @@ class SalesService
         $header = [
             'Invoice_no' => $invoiceNo,
             'reference_no' => $data['reference_no'] ?? null,
+            'invoice_note' => array_key_exists('invoice_note', $data) ? $data['invoice_note'] : $existing?->invoice_note,
             'Invoice_date' => $data['invoice_date'],
             'customer_code' => $customer->Code,
             'store_id' => $data['store_id'],

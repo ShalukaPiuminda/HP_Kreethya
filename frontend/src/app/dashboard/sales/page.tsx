@@ -131,6 +131,7 @@ interface SaleLineForm {
 interface SaleForm {
   invoice_date: string;
   reference_no: string;
+  invoice_note: string;
   customer_code: string;
   store_id: string;
   salesman_id: string;
@@ -190,6 +191,7 @@ function blankForm(): SaleForm {
   return {
     invoice_date: dateInputValue(),
     reference_no: '',
+    invoice_note: '',
     customer_code: '',
     store_id: '',
     salesman_id: '',
@@ -819,6 +821,7 @@ export default function SalesPage() {
         ...blankForm(),
         invoice_date: invoice.Invoice_date.slice(0, 10),
         reference_no: invoice.reference_no ?? '',
+        invoice_note: invoice.invoice_note ?? '',
         customer_code: invoice.customer_code,
         store_id: String(invoice.store_id),
         salesman_id: invoice.salesman_id ? String(invoice.salesman_id) : '',
@@ -1177,6 +1180,7 @@ export default function SalesPage() {
   const invoicePayload = () => ({
     invoice_date: form.invoice_date,
     reference_no: form.reference_no || null,
+    invoice_note: form.invoice_note.trim() || null,
     customer_code: form.customer_code,
     store_id: Number(form.store_id),
     salesman_id: form.salesman_id ? Number(form.salesman_id) : null,
@@ -1792,6 +1796,7 @@ export default function SalesPage() {
             </FormSection>
 
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+              <div className="min-w-0 space-y-6">
               <FormSection icon={CreditCard} title="Payment" subtitle="Leave a method at 0 if it is not used. Any unpaid amount goes on credit.">
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <Field label="Invoice Discount">
@@ -1855,6 +1860,10 @@ export default function SalesPage() {
                   </div>
                 )}
               </FormSection>
+              <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+                <textarea value={form.invoice_note} onChange={(event) => setForm({ ...form, invoice_note: event.target.value })} rows={1} maxLength={500} placeholder="Note (optional) - prints on the invoice" aria-label="Invoice note" className="block min-h-[2.5rem] w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" />
+              </div>
+              </div>
 
               <SummaryCard
                 icon={Calculator}

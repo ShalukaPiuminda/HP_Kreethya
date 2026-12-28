@@ -2093,9 +2093,6 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
               }}
             />
           )}
-          <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-            <textarea value={form.agreement_note} onChange={(event) => setForm({ ...form, agreement_note: event.target.value })} rows={1} maxLength={500} placeholder="Note (optional) - prints on the agreement and invoice" aria-label="Agreement note" className="block min-h-[2.5rem] w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" />
-          </div>
           <FormSection
             icon={CreditCard}
             title="Payment at Sale"
@@ -2279,6 +2276,9 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
               </div>
             )}
           </FormSection>
+          <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+            <textarea value={form.agreement_note} onChange={(event) => setForm({ ...form, agreement_note: event.target.value })} rows={1} maxLength={500} placeholder="Note (optional) - prints on the agreement and invoice" aria-label="Agreement note" className="block min-h-[2.5rem] w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" />
+          </div>
           </div>
 
           <SummaryCard

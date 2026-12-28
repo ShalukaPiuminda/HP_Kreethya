@@ -148,6 +148,7 @@ class SalesInvoiceController extends BaseController
         return $request->validate([
             'invoice_date' => ['required', 'date'],
             'reference_no' => ['nullable', 'string', 'max:50'],
+            'invoice_note' => ['nullable', 'string', 'max:500'],
             'customer_code' => [
                 'required',
                 'string',

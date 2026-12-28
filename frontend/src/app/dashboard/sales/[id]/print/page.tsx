@@ -244,6 +244,11 @@ export default function SalesInvoicePrintPage() {
           </table>
         </section>
 
+        {invoice.invoice_note && <section className="mt-2 break-inside-avoid rounded border border-slate-300 px-3 py-2 text-[11px]">
+          <div className="text-[10px] font-black uppercase tracking-wide">Note</div>
+          <p className="mt-0.5 whitespace-pre-wrap break-words">{invoice.invoice_note}</p>
+        </section>}
+
         <div className="invoice-closing">
         <section className="mt-2 grid grid-cols-2 gap-4">
           <div className={compact ? undefined : 'py-1.5'}>

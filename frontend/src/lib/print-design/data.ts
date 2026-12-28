@@ -21,6 +21,7 @@ export function salesData(invoice: SalesInvoice): DocData {
       invoice_no: invoice.Invoice_no,
       invoice_date: displayDate(invoice.Invoice_date),
       reference_no: text(invoice.reference_no),
+      note: text(invoice.invoice_note),
       'customer.name': invoice.Customer_Name || invoice.customer?.name || invoice.customer_code,
       'customer.nic': text(invoice.Customer_NIC),
       'customer.phone': text(invoice.Customer_Phone || invoice.customer?.phone),

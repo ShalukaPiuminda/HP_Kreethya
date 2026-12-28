@@ -51,6 +51,7 @@ const SALES_COMMON: FieldInfo[] = [
   f('invoice_no', 'Invoice number', 'INV-000123'),
   f('invoice_date', 'Invoice date', 'Nov 25, 2026'),
   f('reference_no', 'Reference', 'PO-77'),
+  f('note', 'Invoice note (empty if none)', 'Deliver after 5 pm.'),
   ...CUSTOMER,
   f('customer.address', 'Customer address', '12, Temple Road, Kandy'),
   f('store', 'Store', 'Main Store'),
