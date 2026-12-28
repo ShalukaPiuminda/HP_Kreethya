@@ -98,6 +98,7 @@ class DatabaseSeeder extends Seeder
             'stock-adjustments',
             'warranty-claims',
             'warranty-lookup',
+            'business-day-close',
         ];
 
         foreach ($modules as $module) {
@@ -127,7 +128,7 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        foreach (['customers', 'items', 'sales', 'installments'] as $module) {
+        foreach (['customers', 'items', 'sales', 'installments', 'cashier-sessions', 'business-day-close'] as $module) {
             RolePermission::updateOrCreate(
                 ['role_id' => $cashierRole->id, 'module' => $module],
                 [
@@ -140,6 +141,34 @@ class DatabaseSeeder extends Seeder
                 ]
             );
         }
+
+        // Lookups the sales invoice screen needs: view only.
+        foreach (['stores', 'salesmen', 'sales-return-reasons'] as $module) {
+            RolePermission::updateOrCreate(
+                ['role_id' => $cashierRole->id, 'module' => $module],
+                [
+                    'can_create' => false,
+                    'can_read' => true,
+                    'can_update' => false,
+                    'can_delete' => false,
+                    'BC' => 'HQ',
+                    'UID' => 'system',
+                ]
+            );
+        }
+
+        // Managers review cashier sessions and can force-close one (update), but do not take cash in a session.
+        RolePermission::updateOrCreate(
+            ['role_id' => $managerRole->id, 'module' => 'cashier-sessions'],
+            [
+                'can_create' => false,
+                'can_read' => true,
+                'can_update' => true,
+                'can_delete' => false,
+                'BC' => 'HQ',
+                'UID' => 'system',
+            ]
+        );
 
         $this->upsertUser('admin', 'admin@erp.com', $adminRole->id);
         $this->upsertUser('manager', 'manager@erp.com', $managerRole->id);

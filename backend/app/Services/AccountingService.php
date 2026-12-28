@@ -59,6 +59,10 @@ class AccountingService
             return;
         }
 
+        // Resolve (and enforce) the cashier session before writing either line.
+        $debitSession = CashierSessionService::sessionIdForLedgerLine($user, $debitCode);
+        $creditSession = CashierSessionService::sessionIdForLedgerLine($user, $creditCode);
+
         TAccountTran::create([
             'trance_type' => $type,
             'Ddate' => $date,
@@ -69,6 +73,7 @@ class AccountingService
             'no' => $number,
             'BC' => $user->BC,
             'UID' => $user->username,
+            'cashier_session_id' => $debitSession,
         ]);
 
         TAccountTran::create([
@@ -81,6 +86,7 @@ class AccountingService
             'no' => $number,
             'BC' => $user->BC,
             'UID' => $user->username,
+            'cashier_session_id' => $creditSession,
         ]);
     }
 
@@ -118,6 +124,12 @@ class AccountingService
             ]);
         }
 
+        // Resolve (and enforce) the cashier session before writing any line.
+        $sessions = [];
+        foreach ($codes as $code) {
+            $sessions[(string) $code] = CashierSessionService::sessionIdForLedgerLine($user, (string) $code);
+        }
+
         foreach ($lines as $line) {
             $debit = round((float) ($line['debit'] ?? 0), 2);
             $credit = round((float) ($line['credit'] ?? 0), 2);
@@ -135,6 +147,7 @@ class AccountingService
                 'no' => $line['reference'] ?? $number,
                 'BC' => $user->BC,
                 'UID' => $user->username,
+                'cashier_session_id' => $sessions[(string) $line['account']] ?? null,
             ]);
         }
     }

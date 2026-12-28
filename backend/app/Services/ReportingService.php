@@ -1638,6 +1638,27 @@ class ReportingService
             'closed_record' => $closed,
             'sections' => $sections,
             'cash_entries' => $cashEntries,
+            ...$this->cashierSessionSummary($user, $date),
+        ];
+    }
+
+    /** Cashier sessions of the day and any still-open sessions that block the close. */
+    private function cashierSessionSummary(User $user, string $date): array
+    {
+        $sessions = app(CashierSessionService::class);
+        $open = $sessions->openSessionsUpTo($user->BC, $date);
+        $handover = $sessions->pendingHandover($user->BC);
+
+        return [
+            'cashier_sessions' => $sessions->sessionsForDate($user->BC, $date),
+            'open_sessions' => $open->map(fn ($s) => [
+                'id' => $s->id,
+                'session_no' => $s->session_no,
+                'username' => $s->user?->username,
+                'business_date' => $s->business_date?->format('Y-m-d'),
+                'opened_at' => $s->opened_at?->toIso8601String(),
+            ])->values()->all(),
+            'drawer_cash' => $handover ? round((float) $handover->counted_cash, 2) : null,
         ];
     }
 
@@ -1661,6 +1682,10 @@ class ReportingService
                 throw ValidationException::withMessages(['ledger' => 'The ledger is not balanced for this date.']);
             }
             $counted = round((float) $data['counted_cash'], 2);
+
+            $cashierSessions = app(CashierSessionService::class);
+            $cashierSessions->assertCanCloseDay($user->BC, $date);
+            $cashierSessions->settleHandovers($user->BC);
 
             return DayEndBalance::create([
                 'BC' => $user->BC,

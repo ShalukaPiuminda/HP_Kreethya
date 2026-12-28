@@ -100,6 +100,7 @@ class SystemBackupService
         'finance' => [
             't_account_trans',
             'day_end_balances',
+            'cashier_sessions',
             't_payment_vouchers',
             't_petty_cashes',
             't_expenses',
@@ -165,6 +166,7 @@ class SystemBackupService
         'bank_reconciliations',
         't_bank_entry_revisions',
         't_bank_entries',
+        'cashier_sessions',
         'day_end_balances',
         't_account_trans',
     ];

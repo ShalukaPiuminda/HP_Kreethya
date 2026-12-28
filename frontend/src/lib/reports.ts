@@ -163,6 +163,12 @@ export interface DayEndSummary extends DayEndPreview {
   closed_record: DayEndRecord | null;
   sections: DayEndSection[];
   cash_entries: DayEndCashEntry[];
+  /** Cashier sessions opened on this business date. */
+  cashier_sessions?: import('./cashier-sessions').CashierSessionDetail[];
+  /** Sessions on or before this date that are still open; they block the close. */
+  open_sessions?: { id: number; session_no: string; username: string | null; business_date: string; opened_at: string }[];
+  /** Counted cash of the last closed session still awaiting handover. */
+  drawer_cash?: number | null;
 }
 
 export interface ReportOptionItem {

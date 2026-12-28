@@ -103,10 +103,13 @@ export function GreetingHero({
   name,
   badges,
   actions,
+  topSlot,
 }: {
   name?: string;
   badges?: string[];
   actions?: React.ReactNode;
+  /** Shown above the greeting, on top of the sky (e.g. the open cashier session banner). */
+  topSlot?: React.ReactNode;
 }) {
   const [now, setNow] = useState<Date | null>(null);
   const [preview, setPreview] = useState<DayPart | null>(null);
@@ -199,6 +202,14 @@ export function GreetingHero({
         )}
       </div>
 
+      {topSlot && (
+        <div
+          className={`relative z-20 pt-4 empty:hidden sm:pt-5 ${bleed ? '' : 'px-4 sm:px-6 lg:px-8'}`}
+          style={bleed ? { paddingLeft: bleed.left, paddingRight: bleed.right } : undefined}
+        >
+          {topSlot}
+        </div>
+      )}
       <div
         className={`relative flex flex-col gap-4 pb-10 pt-6 lg:flex-row lg:items-start lg:justify-between lg:pb-12 lg:pt-7 ${bleed ? '' : 'px-4 sm:px-6 lg:px-8'}`}
         style={bleed ? { paddingLeft: bleed.left, paddingRight: bleed.right } : undefined}

@@ -33,6 +33,7 @@ import { GreetingHero } from '@/components/dashboard/greeting-hero';
 import { HPDashboardPanel } from '@/components/dashboard/hp/hp-dashboard';
 import { OutstandingStructure } from '@/components/dashboard/outstanding-structure';
 import { AlertsCard } from '@/components/dashboard/alerts-card';
+import { CashierSessionBanner } from '@/components/cashier-session-provider';
 import { CashFlowCard } from '@/components/dashboard/cash-flow-card';
 import { MonthlySnapshotPanel } from '@/components/dashboard/monthly-snapshot-panel';
 
@@ -255,11 +256,12 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <GreetingHero
+        topSlot={<CashierSessionBanner />}
         name={user?.username}
         badges={[user?.role?.name, user?.BC ? `Branch ${user.BC}` : undefined].filter((badge): badge is string => !!badge)}
         actions={
           <>
-          {canReports && (
+          {hasPermission('business-day-close', 'can_read') && (
             <Link
               href="/dashboard/day-close"
               className="inline-flex items-center gap-2 self-start rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-[#fff] shadow-sm transition hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-200"

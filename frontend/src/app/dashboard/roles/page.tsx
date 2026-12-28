@@ -246,6 +246,18 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Update = Edit', 'Not possible after returns or customer payments', 'Closed day-end dates need Super Admin', 'Read / Create / Delete are not used'],
       },
       {
+        module: 'cashier-sessions',
+        label: 'Cashier Sessions',
+        description: 'Cashier shifts: open with the handed-over float, take cash inside the session, and close with a counted total for the next cashier.',
+        coverage: ['Create = Works as a cashier (must open a session to take cash)', 'Read = Own session history', 'Update = See all sessions and force-close another cashier', 'Delete is not used'],
+      },
+      {
+        module: 'business-day-close',
+        label: 'Business Day Close',
+        description: 'Review the day and close the business day once every cashier session is closed.',
+        coverage: ['Read = View day close summary', 'Create = Close the business day', 'Update / Delete are not used'],
+      },
+      {
         module: 'purchases',
         label: 'Purchases',
         description: 'Procurement flow from PO to supplier settlement.',

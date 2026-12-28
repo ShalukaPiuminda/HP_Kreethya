@@ -589,11 +589,26 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/reports/cash-flow', [App\Http\Controllers\Api\V1\ReportingController::class, 'cashFlow'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/day-end-preview', [App\Http\Controllers\Api\V1\ReportingController::class, 'dayEndPreview'])
-        ->middleware('role.permission:reports');
+        ->middleware('role.permission:business-day-close');
+
+    // Cashier sessions (shift open, close and handover). Closing someone else's session needs
+    // can_update, which the service checks; the owner only needs read access.
+    Route::get('/v1/cashier-sessions/current', [App\Http\Controllers\Api\V1\CashierSessionController::class, 'current'])
+        ->middleware('role.permission:cashier-sessions,can_read');
+    Route::post('/v1/cashier-sessions/open', [App\Http\Controllers\Api\V1\CashierSessionController::class, 'open'])
+        ->middleware('role.permission:cashier-sessions,can_create');
+    Route::post('/v1/cashier-sessions/{id}/close', [App\Http\Controllers\Api\V1\CashierSessionController::class, 'close'])
+        ->whereNumber('id')
+        ->middleware('role.permission:cashier-sessions,can_read');
+    Route::get('/v1/cashier-sessions', [App\Http\Controllers\Api\V1\CashierSessionController::class, 'index'])
+        ->middleware('role.permission:cashier-sessions,can_read');
+    Route::get('/v1/cashier-sessions/{id}', [App\Http\Controllers\Api\V1\CashierSessionController::class, 'show'])
+        ->whereNumber('id')
+        ->middleware('role.permission:cashier-sessions,can_read');
     Route::get('/v1/hp-api/dashboard-overview', [App\Http\Controllers\Api\HpApi\DashboardChartsController::class, 'overview'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/day-end-summary', [App\Http\Controllers\Api\V1\ReportingController::class, 'dayEndSummary'])
-        ->middleware('role.permission:reports');
+        ->middleware('role.permission:business-day-close');
     Route::get('/v1/hp-api/dashboard-charts', [App\Http\Controllers\Api\HpApi\DashboardChartsController::class, 'index'])
         ->middleware('role.permission:reports');
     Route::get('/v1/hp-api/report-rows', [App\Http\Controllers\Api\HpApi\ReportRowsController::class, 'index'])
@@ -603,7 +618,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/hp-api/recent-transactions', [App\Http\Controllers\Api\HpApi\ReportRowsController::class, 'recent'])
         ->middleware('role.permission:reports');
     Route::post('/v1/reports/day-end-close', [App\Http\Controllers\Api\V1\ReportingController::class, 'closeDay'])
-        ->middleware('role.permission:reports,can_create');
+        ->middleware('role.permission:business-day-close,can_create');
     Route::get('/v1/reports/custom', [App\Http\Controllers\Api\V1\CustomReportController::class, 'published'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/filter-options', [App\Http\Controllers\Api\V1\CustomReportController::class, 'filterOptions'])

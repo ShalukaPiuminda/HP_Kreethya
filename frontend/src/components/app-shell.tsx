@@ -10,6 +10,8 @@ import {
   BadgeCheck,
   BadgePercent,
   Banknote,
+  CalendarCheck2,
+  Wallet,
   Barcode,
   BookOpen,
   Boxes,
@@ -81,6 +83,8 @@ import type { FeatureKey } from '@/lib/auth-types';
 import { FEATURE_INFO } from '@/components/feature-gate';
 import { HelpDeskRobotCompanion } from '@/components/helpdesk-robot-companion';
 import { ThemeSegmented, ThemeToggleButton } from '@/components/theme-toggle';
+import { CashierSessionBanner, useCashierSession } from '@/components/cashier-session-provider';
+import { useConfirm } from '@/components/confirm-dialog';
 
 interface NavItem {
   label: string;
@@ -89,7 +93,7 @@ interface NavItem {
   module?: string;
   superAdminOnly?: boolean;
   developerOnly?: boolean;
-  action?: 'can_read' | 'can_update';
+  action?: 'can_read' | 'can_create' | 'can_update';
   /** Paid feature: shown to everyone with a lock badge until the developer enables it. */
   feature?: FeatureKey;
   /** Only shown when the developer allows client users to open the SMS setup page. */
@@ -225,6 +229,15 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: 'Cashier',
+    icon: Wallet,
+    items: [
+      { label: 'Cashier Close', href: '/dashboard/cashier-close', icon: Wallet, module: 'cashier-sessions', action: 'can_create' },
+      { label: 'Cashier Sessions', href: '/dashboard/cashier-sessions', icon: History, module: 'cashier-sessions' },
+      { label: 'Business Day Close', href: '/dashboard/day-close', icon: CalendarCheck2, module: 'business-day-close' },
+    ],
+  },
+  {
     label: 'Banking',
     icon: Landmark,
     items: [
@@ -304,6 +317,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const cashier = useCashierSession();
+  const confirm = useConfirm();
+
+  // A cashier who signs out with an open session leaves the drawer unreconciled; warn first.
+  const signOut = async () => {
+    if (cashier.session) {
+      const leave = await confirm({
+        title: 'Your cashier session is still open',
+        message:
+          'Close your cashier session before signing out so the next cashier can take over the cash. Sign out anyway? You can close it when you sign in again.',
+        confirmLabel: 'Sign out anyway',
+        tone: 'warning',
+      });
+      if (!leave) {
+        router.push('/dashboard/cashier-close');
+        return;
+      }
+    }
+    logout();
+  };
   const navGroups = useMemo(
     () =>
       NAV_GROUPS.map((group) => ({
@@ -575,7 +608,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-rose-600 transition hover:bg-rose-50"
                     onClick={() => {
                       setUserMenuOpen(false);
-                      logout();
+                      void signOut();
                     }}
                   >
                     <LogOut className="h-4 w-4" /> Sign out
@@ -662,6 +695,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 : 'lg:pl-[296px]'
             }`}
           >
+            {/* The dashboard shows this banner inside its greeting sky instead (GreetingHero topSlot). */}
+            {cashier.session && !isPrintDesigner && pathname !== '/dashboard/cashier-close' && pathname !== '/dashboard' && (
+              <div className="relative z-20 mx-auto w-full max-w-[1600px] px-4 pt-3 sm:px-6 lg:px-8 print:hidden">
+                <CashierSessionBanner />
+              </div>
+            )}
             <div
               className={
                 isPrintDesigner

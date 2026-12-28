@@ -7,6 +7,7 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { financeMoney } from '@/lib/finance';
 import { type DayEndSection, type DayEndSummary, reportToday } from '@/lib/reports';
+import { formatTime, toNumber, type CashierSessionDetail } from '@/lib/cashier-sessions';
 import { useConfirm } from '@/components/confirm-dialog';
 import {
   OperationField,
@@ -21,8 +22,8 @@ const CARD = 'rounded-2xl border border-slate-200 bg-white shadow-sm';
 export default function DayClosePage() {
   const { user, hasPermission } = useAuth();
   const confirm = useConfirm();
-  const canRead = hasPermission('reports', 'can_read');
-  const canClose = hasPermission('reports', 'can_create');
+  const canRead = hasPermission('business-day-close', 'can_read');
+  const canClose = hasPermission('business-day-close', 'can_create');
 
   const [date, setDate] = useState(reportToday());
   const [summary, setSummary] = useState<DayEndSummary | null>(null);
@@ -71,6 +72,16 @@ export default function DayClosePage() {
   const beforeLastClose = Boolean(day && !closed && day.last_closed_date && date < day.last_closed_date);
   const unbalanced = Boolean(day && Math.abs(day.trial_balance_difference) > 0.009);
   const variance = day && counted !== '' ? Number(counted) - day.expected_closing : null;
+  const openSessions = day?.open_sessions ?? [];
+  const cashierSessions = day?.cashier_sessions ?? [];
+  const drawerCash = day?.drawer_cash ?? null;
+
+  // Pre-fill the count with what the last cashier counted and handed over.
+  useEffect(() => {
+    if (drawerCash === null || closed) return;
+    const timer = window.setTimeout(() => setCounted((value) => (value === '' ? String(drawerCash) : value)), 0);
+    return () => window.clearTimeout(timer);
+  }, [drawerCash, closed]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -100,7 +111,7 @@ export default function DayClosePage() {
   }
 
   if (user && !canRead) {
-    return <OperationNotice type="error">Your role doesn&apos;t include report access.</OperationNotice>;
+    return <OperationNotice type="error">Your role doesn&apos;t include business day close access.</OperationNotice>;
   }
 
   return (
@@ -157,6 +168,21 @@ export default function DayClosePage() {
               included in the opening balance. Close earlier days first, oldest first.
             </OperationNotice>
           )}
+
+          {!closed && openSessions.length > 0 && (
+            <OperationNotice
+              type="error"
+              details={openSessions.map(
+                (s) => `${s.username ?? 'Cashier'} — ${s.session_no} (opened ${formatTime(s.opened_at)})`
+              )}
+              detailLimit={10}
+            >
+              {openSessions.length} cashier session{openSessions.length === 1 ? ' is' : 's are'} still open. Every cashier must
+              close their session before the business day can be closed.
+            </OperationNotice>
+          )}
+
+          <CashierSessionsTable sessions={cashierSessions} />
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {day.sections.map((section) => (
@@ -259,7 +285,7 @@ export default function DayClosePage() {
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={saving || unbalanced || counted === ''}
+                  disabled={saving || unbalanced || counted === '' || openSessions.length > 0}
                   className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                 >
                   <CalendarCheck2 className="h-4 w-4" aria-hidden />
@@ -271,6 +297,65 @@ export default function DayClosePage() {
         </>
       )}
     </div>
+  );
+}
+
+function CashierSessionsTable({ sessions }: { sessions: CashierSessionDetail[] }) {
+  if (sessions.length === 0) return null;
+  return (
+    <section className={`${CARD} overflow-hidden`}>
+      <h2 className="border-b border-slate-200 px-5 py-3 text-sm font-bold text-slate-950">
+        Cashier sessions ({sessions.length})
+      </h2>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-slate-50 text-xs font-semibold text-slate-500">
+            <tr>
+              <th className="px-5 py-2.5">Cashier</th>
+              <th className="px-5 py-2.5">Opened / closed</th>
+              <th className="px-5 py-2.5 text-right">Opening float</th>
+              <th className="px-5 py-2.5 text-right">Expected</th>
+              <th className="px-5 py-2.5 text-right">Counted</th>
+              <th className="px-5 py-2.5 text-right">Variance</th>
+              <th className="px-5 py-2.5">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {sessions.map((s) => {
+              const variance = toNumber(s.variance);
+              return (
+                <tr key={s.id}>
+                  <td className="px-5 py-2.5 font-medium">
+                    {s.user?.username ?? `#${s.user_id}`}
+                    <span className="block text-xs font-normal text-slate-500">{s.session_no}</span>
+                  </td>
+                  <td className="px-5 py-2.5 text-xs text-slate-500">
+                    {formatTime(s.opened_at)}
+                    <br />
+                    {s.closed_at ? formatTime(s.closed_at) : '—'}
+                  </td>
+                  <td className="px-5 py-2.5 text-right tabular-nums">{financeMoney(s.opening_float_counted)}</td>
+                  <td className="px-5 py-2.5 text-right tabular-nums">{financeMoney(s.live_expected_cash)}</td>
+                  <td className="px-5 py-2.5 text-right tabular-nums">{s.counted_cash === null ? '—' : financeMoney(s.counted_cash)}</td>
+                  <td className={`px-5 py-2.5 text-right tabular-nums ${Math.abs(variance) > 0.009 ? 'font-semibold text-rose-600' : ''}`}>
+                    {s.variance === null ? '—' : financeMoney(variance)}
+                  </td>
+                  <td className="px-5 py-2.5">
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                        s.status === 'open' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {s.status === 'open' ? 'Open' : 'Closed'}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
