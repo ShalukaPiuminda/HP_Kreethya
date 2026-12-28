@@ -103,6 +103,7 @@ import {
   SummaryRow,
 } from '@/components/invoice-form-ui';
 import { confirmFromText, useConfirm } from '@/components/confirm-dialog';
+import { type Collector } from '@/lib/collectors';
 
 type LineForm = {
   item_code: string;
@@ -148,6 +149,7 @@ type AgreementForm = {
   discount: string;
   discount_type: 'amount' | 'percent';
   instalment_due_date: string;
+  collector_id: string;
   cheque_bank_id: string;
   cheque_bank_branch_id: string;
   cheque_no: string;
@@ -208,6 +210,7 @@ const emptyForm = (): AgreementForm => ({
   discount: '0',
   discount_type: 'amount',
   instalment_due_date: dueDayFromDate(today()),
+  collector_id: '',
   cheque_bank_id: '',
   cheque_bank_branch_id: '',
   cheque_no: '',
@@ -1304,6 +1307,10 @@ function AgreementModal({
     useState<PersonQuickAddForm>(emptyPersonQuickAdd);
   const [quickAddSaving, setQuickAddSaving] = useState(false);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
+  const [collectors, setCollectors] = useState<Collector[]>([]);
+  const [recommendedCollectorId, setRecommendedCollectorId] = useState<
+    string | null
+  >(null);
 
   useEffect(() => {
     if (quickAddTarget !== 'customer' || routes.length) return;
@@ -1312,6 +1319,51 @@ function AgreementModal({
       .then((res) => setRoutes(res.data || []))
       .catch(() => {});
   }, [quickAddTarget, routes.length]);
+
+  useEffect(() => {
+    api
+      .getAll<Collector>('/v1/collectors')
+      .then((res) => setCollectors(res.data || []))
+      .catch(() => {});
+  }, []);
+
+  // When a customer with prior agreement history is picked, recommend
+  // whichever collector was exception-assigned to their most recent one —
+  // they already know this customer, so they're the natural first pick.
+  useEffect(() => {
+    let cancelled = false;
+    const lookup = form.customer_code
+      ? api.get<{ collector_id: number | null }>(
+          `/v1/hp/customers/${encodeURIComponent(form.customer_code)}/last-collector`,
+        )
+      : Promise.resolve({ data: { collector_id: null } });
+    lookup
+      .then((res) => {
+        if (cancelled) return;
+        setRecommendedCollectorId(
+          res.data?.collector_id ? String(res.data.collector_id) : null,
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [form.customer_code]);
+
+  const collectorOptions = useMemo(() => {
+    const sorted = [...collectors].sort((a, b) => {
+      if (a.id.toString() === recommendedCollectorId) return -1;
+      if (b.id.toString() === recommendedCollectorId) return 1;
+      return a.name.localeCompare(b.name);
+    });
+    return sorted.map((collector) => ({
+      value: String(collector.id),
+      label:
+        collector.id.toString() === recommendedCollectorId
+          ? `${collector.name} — Recommended (handled this customer before)`
+          : `${collector.name} — ${collector.agreements_count ?? 0} agreements`,
+    }));
+  }, [collectors, recommendedCollectorId]);
   const [calculation, setCalculation] = useState<HpCalculation | null>(null);
   // Until the user edits it, the 1st installment field follows the monthly installment.
   const [firstInstallmentTouched, setFirstInstallmentTouched] = useState(false);
@@ -1573,6 +1625,7 @@ function AgreementModal({
         discount: Number(form.discount || 0),
         discount_type: form.discount_type,
         instalment_due_date: Number(form.instalment_due_date),
+        collector_id: form.collector_id ? Number(form.collector_id) : null,
         items: lines.map((line) => ({
           item_code: line.item_code,
           qty: Number(line.qty),
@@ -2555,6 +2608,23 @@ function AgreementModal({
                     </IconSlot>
                   </Field>
                 )}
+                <Field
+                  label="Assign Collector"
+                  hint="Optional — hand this one agreement to a specific collector regardless of route"
+                >
+                  <IconSlot icon={UserRound}>
+                    <SearchSelect
+                      value={form.collector_id}
+                      onChange={(value) =>
+                        setForm({ ...form, collector_id: value })
+                      }
+                      options={collectorOptions}
+                      placeholder="Resolve by route/area (default)"
+                      searchPlaceholder="Search collectors..."
+                      className={iconInputClass}
+                    />
+                  </IconSlot>
+                </Field>
               </div>
 
               {showPaymentMethod &&
@@ -2883,12 +2953,29 @@ function AgreementDetail({
     >
       <div className="space-y-6 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <StatusPill status={agreement.status} />
-          {agreement.is_opening && (
-            <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-              Opening HP
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill status={agreement.status} />
+            {agreement.is_opening && (
+              <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+                Opening HP
+              </span>
+            )}
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                agreement.collector
+                  ? 'bg-indigo-50 text-indigo-700'
+                  : 'bg-slate-100 text-slate-500'
+              }`}
+              title={
+                agreement.collector
+                  ? 'This agreement is exception-assigned directly to this collector, regardless of route/area.'
+                  : 'No collector exception assigned — resolved by route/area as usual.'
+              }
+            >
+              <UserRound className="h-3.5 w-3.5" />
+              {agreement.collector ? `Collector: ${agreement.collector.name}` : 'Collector: Route-based'}
             </span>
-          )}
+          </div>
           <div className="flex flex-wrap gap-2">
             <Link
               href={`/dashboard/hire-purchase/${agreement.id}/print/agreement`}

@@ -58,7 +58,7 @@ class RecoverySummaryController extends BaseController
         $visits = RecoveryVisit::where('user_id', $user->id)
             ->where('BC', $bc)
             ->whereBetween('created_at', [$from, $to])
-            ->with(['customer:id,name', 'hpAgreement:id,agreement_no', 'paymentSubmission'])
+            ->with(['customer:id,name', 'hpAgreement:id,agreement_no', 'paymentSubmission.hpAgreement:id,agreement_no'])
             ->orderByDesc('created_at')
             ->get();
 
@@ -69,10 +69,16 @@ class RecoverySummaryController extends BaseController
             $submission = $visit->paymentSubmission;
             $collected = $submission && $submission->status === 'approved';
 
+            // The visit's own hp_agreement_id is optional (a collector can mark
+            // arrival without picking one) and is very often blank, but a
+            // payment submission always has one — fall back to that so a
+            // "visited & collected" row still shows which agreement it was.
+            $agreementNo = $visit->hpAgreement?->agreement_no ?? $submission?->hpAgreement?->agreement_no;
+
             return [
                 'visit_id' => $visit->id,
                 'customer_name' => $visit->customer?->name,
-                'agreement_no' => $visit->hpAgreement?->agreement_no,
+                'agreement_no' => $agreementNo,
                 'visit_status' => $visit->visit_status,
                 'visited_at' => $visit->created_at?->toIso8601String(),
                 'collected' => $collected,

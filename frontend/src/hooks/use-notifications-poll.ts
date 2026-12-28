@@ -8,6 +8,24 @@ import {
 } from '@/lib/notifications';
 
 const POLL_INTERVAL_MS = 30_000;
+const TOASTED_IDS_STORAGE_KEY = 'hp.notifications.toastedIds';
+const TOASTED_IDS_CAP = 200;
+
+function loadToastedIds(): Set<number> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(TOASTED_IDS_STORAGE_KEY);
+    return raw ? new Set(JSON.parse(raw)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveToastedIds(ids: Set<number>) {
+  if (typeof window === 'undefined') return;
+  const trimmed = Array.from(ids).slice(-TOASTED_IDS_CAP);
+  window.localStorage.setItem(TOASTED_IDS_STORAGE_KEY, JSON.stringify(trimmed));
+}
 
 /**
  * Polls the shared notification feed (same backend table/endpoints the
@@ -21,6 +39,10 @@ export function useNotificationsPoll() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [toastQueue, setToastQueue] = useState<AppNotificationRow[]>([]);
   const seenIds = useRef<Set<number> | null>(null);
+  // Survives a page refresh (unlike seenIds, which is reset on every mount) so
+  // an unread notification that's already been popped up once isn't shown
+  // again just because the admin reloaded the page.
+  const toastedIds = useRef<Set<number>>(loadToastedIds());
 
   const load = useCallback(() => {
     fetchNotifications()
@@ -31,16 +53,25 @@ export function useNotificationsPoll() {
         if (seenIds.current === null) {
           // First load this session: only surface a toast for the single
           // most recent unread item, not every unread row that already
-          // existed before this page was opened.
+          // existed before this page was opened — and never one already
+          // toasted in a previous page load.
           seenIds.current = new Set(rows.map((row) => row.id));
-          const latestUnread = rows.find((row) => !row.read_at);
-          if (latestUnread) setToastQueue((queue) => [...queue, latestUnread]);
+          const latestUnread = rows.find((row) => !row.read_at && !toastedIds.current.has(row.id));
+          if (latestUnread) {
+            setToastQueue((queue) => [...queue, latestUnread]);
+            toastedIds.current.add(latestUnread.id);
+            saveToastedIds(toastedIds.current);
+          }
           return;
         }
 
         const freshRows = rows.filter((row) => !seenIds.current!.has(row.id));
         if (freshRows.length > 0) {
-          freshRows.forEach((row) => seenIds.current!.add(row.id));
+          freshRows.forEach((row) => {
+            seenIds.current!.add(row.id);
+            toastedIds.current.add(row.id);
+          });
+          saveToastedIds(toastedIds.current);
           setToastQueue((queue) => [...queue, ...freshRows]);
         }
       })
@@ -81,7 +112,11 @@ export function useNotificationsPoll() {
 
   const dismissToast = useCallback((id: number) => {
     setToastQueue((queue) => queue.filter((row) => row.id !== id));
-  }, []);
+    // Seeing the toast (whether closed by hand or left to auto-dismiss) is
+    // itself an acknowledgment — don't make the admin separately open the
+    // bell dropdown to stop it from being counted unread.
+    markRead(id);
+  }, [markRead]);
 
   return {
     notifications,

@@ -39,7 +39,7 @@ class RecoveryAgreementController extends BaseController
             ])
             ->firstOrFail();
 
-        $this->authorizedCustomer($agreement->customer->id, $request->user());
+        $this->authorizedAgreement($agreement->id, $request->user());
 
         $agreement->setAttribute('item', $agreement->details->pluck('item_description')->filter()->implode(', '));
 

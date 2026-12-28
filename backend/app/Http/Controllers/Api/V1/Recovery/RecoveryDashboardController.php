@@ -9,6 +9,7 @@ use App\Models\RecoveryPaymentSubmission;
 use App\Models\RecoveryVisit;
 use App\Models\CollectorTarget;
 use App\Models\SalesTarget;
+use App\Models\THirePurchaseSum;
 use App\Models\TInstalment;
 use Illuminate\Http\Request;
 
@@ -23,6 +24,14 @@ class RecoveryDashboardController extends BaseController
         $user = $request->user();
         $routeIds = $this->resolveRouteIdsOrEmpty($user);
         $today = today();
+
+        // Independent of route/area coverage — a collector with no standing
+        // assignment today (e.g. temporarily replaced) can still have an
+        // individual agreement exception-assigned directly to them.
+        $hasExceptionAgreements = $user->collector_id && THirePurchaseSum::where('BC', $user->BC)
+            ->where('collector_id', $user->collector_id)
+            ->where('status', 'active')
+            ->exists();
 
         $customers = Customer::where('BC', $user->BC)->whereIn('route_id', $routeIds)->get(['id', 'Code']);
         $customerCodes = $customers->pluck('Code');
@@ -98,6 +107,7 @@ class RecoveryDashboardController extends BaseController
         return $this->successResponse([
             'cards' => [
                 'has_assignment' => $routeIds->isNotEmpty(),
+                'has_exception_agreements' => (bool) $hasExceptionAgreements,
                 'todays_collection' => $todaysCollection,
                 'todays_submitted' => $todaysSubmitted,
                 'todays_pending' => $todaysPending,

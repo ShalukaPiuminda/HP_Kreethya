@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Recovery;
 
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Http\Controllers\Api\V1\Recovery\Concerns\ResolvesCollectorAssignments;
+use App\Models\Customer;
 use App\Models\RecoveryPaymentSubmission;
 use App\Models\RecoveryVisit;
 use App\Models\THirePurchaseSum;
@@ -35,13 +36,18 @@ class RecoveryPaymentController extends BaseController
         ]);
 
         $user = $request->user();
-        $customer = $this->authorizedCustomer($validated['customer_id'], $user);
 
-        $agreement = THirePurchaseSum::query()
-            ->whereKey($validated['hp_agreement_id'])
-            ->where('customer_code', $customer->Code)
-            ->where('BC', $user->BC)
-            ->firstOrFail();
+        // An agreement exception-assigned to this collector authorizes the
+        // payment on its own — the customer can legitimately sit outside the
+        // collector's normal route, so it skips the route-based check below.
+        $agreement = $this->authorizedAgreement($validated['hp_agreement_id'], $user);
+        $customer = $agreement->collector_id !== null
+            ? Customer::where('BC', $user->BC)->findOrFail($validated['customer_id'])
+            : $this->authorizedCustomer($validated['customer_id'], $user);
+
+        if ($agreement->customer_code !== $customer->Code) {
+            abort(404);
+        }
 
         $visit = RecoveryVisit::query()
             ->whereKey($validated['visit_id'])

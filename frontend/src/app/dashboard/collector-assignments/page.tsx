@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarClock } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Ban, CalendarClock, Pencil, Repeat } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationField,
@@ -110,6 +110,37 @@ function statusInfo(a: Assignment) {
   return { label: 'active', className: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200' };
 }
 
+/**
+ * A normal assignment can look "active" in its own row while actually being
+ * covered by someone else right now — find the active replacement targeting
+ * it, if any, so the table can make that connection obvious instead of
+ * leaving the admin to notice two separate rows line up.
+ */
+function activeReplacementFor(assignment: Assignment, all: Assignment[]): Assignment | null {
+  if (assignment.source !== 'normal') return null;
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    all.find(
+      (r) =>
+        r.source === 'replacement' &&
+        r.replaces_assignment_id === assignment.id &&
+        r.status === 'active' &&
+        r.start_date <= today &&
+        (!r.end_date || r.end_date >= today),
+    ) ?? null
+  );
+}
+
+/** "ended 3 months ago" style label for a past end_date, so an ended row doesn't read the same whether it ended yesterday or last year. */
+function endedAgo(endDate: string): string {
+  const days = Math.round((Date.now() - new Date(endDate).getTime()) / 86_400_000);
+  if (days <= 0) return 'ended today';
+  if (days === 1) return 'ended yesterday';
+  if (days < 30) return `ended ${days} days ago`;
+  if (days < 365) return `ended ${Math.round(days / 30)} month${Math.round(days / 30) === 1 ? '' : 's'} ago`;
+  return `ended ${Math.round(days / 365)} year${Math.round(days / 365) === 1 ? '' : 's'} ago`;
+}
+
 function formatWeekdays(weekdays: number[] | null) {
   if (!weekdays || weekdays.length === 0) return 'Every day';
   return weekdays
@@ -146,6 +177,22 @@ export default function CollectorAssignmentsPage() {
   const [replaceForm, setReplaceForm] = useState({ collector_id: '', start_date: '', end_date: '', reason: '', notes: '' });
 
   const pagination = usePagination(assignments);
+  const rowRefs = useRef(new Map<number, HTMLTableRowElement>());
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
+
+  const jumpToAssignment = (id: number) => {
+    const index = assignments.findIndex((a) => a.id === id);
+    if (index === -1) {
+      setNotice({ type: 'error', message: 'That assignment isn’t visible under the current filters.' });
+      return;
+    }
+    pagination.setPage(Math.floor(index / pagination.pageSize) + 1);
+    setHighlightedId(id);
+    window.setTimeout(() => {
+      rowRefs.current.get(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 0);
+    window.setTimeout(() => setHighlightedId((current) => (current === id ? null : current)), 2000);
+  };
 
   const fetchLookups = useCallback(async () => {
     const [cRes, aRes, rRes] = await Promise.all([
@@ -168,9 +215,17 @@ export default function CollectorAssignmentsPage() {
       const query = new URLSearchParams();
       if (filterCollector) query.set('collector_id', filterCollector);
       if (filterArea) query.set('area_id', filterArea);
-      if (filterStatus) query.set('status', filterStatus);
+      // "ended" isn't a status the backend knows about — it's a currently-active
+      // assignment whose end_date has passed, so ask for "active" and split the
+      // two apart client-side below.
+      if (filterStatus) query.set('status', filterStatus === 'ended' ? 'active' : filterStatus);
       const res = await api.getAll<Assignment>(`/v1/recovery/admin/assignments?${query}`);
-      setAssignments(res.data || []);
+      const rows = res.data || [];
+      setAssignments(
+        filterStatus === 'ended' ? rows.filter((a) => a.has_ended)
+          : filterStatus === 'active' ? rows.filter((a) => !a.has_ended)
+          : rows
+      );
     } catch (error) {
       setNotice({ type: 'error', message: getApiErrorMessage(error) });
     } finally {
@@ -299,9 +354,21 @@ export default function CollectorAssignmentsPage() {
     setReplaceForm({ collector_id: '', start_date: assignment.start_date, end_date: assignment.end_date ?? '', reason: '', notes: '' });
   };
 
+  // The replacement silently inherits the original assignment's weekday
+  // restriction (see backend replace()) — warn if the chosen dates would
+  // never actually land on one of those days, so a replacement meant to
+  // cover "starting now" doesn't silently fail to apply today.
+  const replaceWeekdaysNeverMatch = Boolean(
+    replacing?.weekdays?.length && weekdaysMissRange(replaceForm.start_date, replaceForm.end_date, replacing.weekdays),
+  );
+
   const handleReplace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!replacing) return;
+    if (replaceWeekdaysNeverMatch) {
+      setNotice({ type: 'error', message: 'This replacement inherits the original’s weekday restriction, which never falls within the chosen dates.' });
+      return;
+    }
     setSaving(true);
     setNotice(null);
     try {
@@ -397,6 +464,7 @@ export default function CollectorAssignmentsPage() {
             className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
           >
             <option value="active">Active</option>
+            <option value="ended">Ended</option>
             <option value="cancelled">Cancelled</option>
             <option value="">All statuses</option>
           </select>
@@ -426,16 +494,30 @@ export default function CollectorAssignmentsPage() {
                 </tr>
               ) : (
                 pagination.pageItems.map((a) => (
-                  <tr key={a.id} className={a.status === 'cancelled' ? 'opacity-50' : a.has_ended ? 'opacity-70' : ''}>
+                  <tr
+                    key={a.id}
+                    ref={(el) => {
+                      if (el) rowRefs.current.set(a.id, el);
+                      else rowRefs.current.delete(a.id);
+                    }}
+                    className={`transition-colors ${highlightedId === a.id ? 'bg-indigo-50 ring-1 ring-inset ring-indigo-300' : ''} ${
+                      a.status === 'cancelled' ? 'opacity-50' : a.has_ended ? 'opacity-70' : ''
+                    }`}
+                  >
                     <td className="px-4 py-3 font-semibold text-slate-900">{a.collector?.name}</td>
                     <td className="px-4 py-3 text-slate-600">
                       {a.scope === 'area' ? `${a.area?.name} (whole area)` : `${a.route?.name} — ${a.area?.name}`}
                     </td>
                     <td className="px-4 py-3">
                       {a.source === 'replacement' ? (
-                        <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200">
+                        <button
+                          type="button"
+                          onClick={() => a.replaces && jumpToAssignment(a.replaces.id)}
+                          title="Jump to the original assignment"
+                          className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200 hover:bg-amber-100"
+                        >
                           Replacing {a.replaces?.collector?.name ?? '—'}
-                        </span>
+                        </button>
                       ) : (
                         <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
                           Normal
@@ -448,20 +530,44 @@ export default function CollectorAssignmentsPage() {
                       <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${statusInfo(a).className}`}>
                         {statusInfo(a).label}
                       </span>
+                      {a.status === 'active' && a.has_ended && a.end_date && (
+                        <div className="mt-1 text-[11px] text-slate-400">{endedAgo(a.end_date)}</div>
+                      )}
+                      {(() => {
+                        const coveredBy = activeReplacementFor(a, assignments);
+                        return coveredBy ? (
+                          <div className="mt-1 text-[11px] font-medium text-amber-600">
+                            Currently covered by {coveredBy.collector?.name ?? 'another collector'}
+                            {coveredBy.end_date ? ` until ${coveredBy.end_date}` : ''}
+                          </div>
+                        ) : null;
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-right">
                       {canUpdate && a.status === 'active' && (
-                        <div className="flex justify-end gap-3 text-xs font-medium">
-                          <button onClick={() => openEdit(a)} className="text-indigo-600 hover:text-indigo-800">
-                            Edit
+                        <div className="flex justify-end gap-2 text-xs font-medium">
+                          <button
+                            onClick={() => openEdit(a)}
+                            title="Edit assignment"
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-indigo-600 hover:bg-indigo-50"
+                          >
+                            <Pencil className="h-4 w-4" />
                           </button>
                           {a.source === 'normal' && (
-                            <button onClick={() => openReplace(a)} className="text-amber-600 hover:text-amber-800">
-                              Replace
+                            <button
+                              onClick={() => openReplace(a)}
+                              title="Create temporary replacement"
+                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-amber-600 hover:bg-amber-50"
+                            >
+                              <Repeat className="h-4 w-4" />
                             </button>
                           )}
-                          <button onClick={() => handleCancelAssignment(a)} className="text-rose-600 hover:text-rose-800">
-                            Cancel
+                          <button
+                            onClick={() => handleCancelAssignment(a)}
+                            title="Cancel assignment"
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-rose-600 hover:bg-rose-50"
+                          >
+                            <Ban className="h-4 w-4" />
                           </button>
                         </div>
                       )}
@@ -730,7 +836,11 @@ export default function CollectorAssignmentsPage() {
                   required
                 />
               </OperationField>
-              <OperationField label="End date" required>
+              <OperationField
+                label="End date"
+                required={Boolean(replacing.end_date)}
+                help={!replacing.end_date ? 'Leave blank for an open-ended replacement.' : undefined}
+              >
                 <input
                   type="date"
                   value={replaceForm.end_date}
@@ -738,10 +848,19 @@ export default function CollectorAssignmentsPage() {
                   max={replacing.end_date ?? undefined}
                   onChange={(e) => setReplaceForm({ ...replaceForm, end_date: e.target.value })}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                  required
+                  required={Boolean(replacing.end_date)}
                 />
               </OperationField>
             </div>
+            <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+              Applies on: <span className="font-semibold text-slate-700">{formatWeekdays(replacing.weekdays)}</span> — inherited from the original assignment.
+            </p>
+            {replaceWeekdaysNeverMatch && (
+              <p className="rounded-xl bg-rose-50 px-3 py-2.5 text-xs text-rose-700 ring-1 ring-inset ring-rose-200">
+                None of the inherited day(s) fall between {replaceForm.start_date} and {replaceForm.end_date} — this replacement would never
+                actually apply. Pick dates that include one of those days.
+              </p>
+            )}
             <OperationField label="Reason" required>
               <select
                 value={replaceForm.reason}
@@ -775,7 +894,7 @@ export default function CollectorAssignmentsPage() {
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || replaceWeekdaysNeverMatch}
                 className="rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
                 {saving ? 'Saving...' : 'Create replacement'}

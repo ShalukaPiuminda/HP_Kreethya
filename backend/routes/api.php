@@ -460,6 +460,10 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:hire-purchase,can_update');
     Route::get('/v1/hp/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'show'])
         ->middleware('role.permission:hire-purchase');
+    Route::get('/v1/hp/customers/{code}/last-collector', [App\Http\Controllers\Api\V1\HPController::class, 'lastCollectorForCustomer'])
+        ->middleware('role.permission:hire-purchase');
+    Route::patch('/v1/hp/{invoiceNo}/collector', [App\Http\Controllers\Api\V1\HPController::class, 'assignCollector'])
+        ->middleware('role.permission:installments,can_update');
 
     // ─── HP Recovering App (field collection) ──────────────────
     // Auth reuses /v1/login, /v1/logout, /v1/user above — no separate login.
@@ -475,6 +479,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/routes', [App\Http\Controllers\Api\V1\Recovery\RecoveryRouteController::class, 'index']);
 
         Route::get('/customers', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'index']);
+        Route::get('/exception-agreements', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'exceptionAgreements']);
         Route::get('/customers/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'show'])->whereNumber('id');
         Route::get('/customers/{id}/agreements', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'agreements'])->whereNumber('id');
         Route::put('/customers/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'update'])
@@ -507,6 +512,13 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::get('/collector-targets/list', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'list']);
         Route::get('/collector-targets', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'index']);
+        Route::post('/collector-targets/calculate', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'calculate'])
+            ->middleware('role.permission:hp-recovery,can_update');
+        Route::post('/collector-targets/bulk-calculate', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'bulkCalculate'])
+            ->middleware('role.permission:hp-recovery,can_create');
+        Route::post('/collector-targets/resume-auto', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'resumeAuto'])
+            ->middleware('role.permission:hp-recovery,can_update');
+        Route::get('/collector-targets/breakdown', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'breakdown']);
         Route::put('/collector-targets', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'update'])
             ->middleware('role.permission:hp-recovery,can_update');
         Route::delete('/collector-targets', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'destroy'])

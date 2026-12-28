@@ -37,6 +37,13 @@ class RecoveryCustomerController extends BaseController
         $user = $request->user();
         $routeIds = $this->resolveRouteIds($user);
 
+        // An agreement exception-assigned to a different collector (via
+        // t_hire_purchase_sums.collector_id) must never surface here, even
+        // though the customer's route is covered by this collector today.
+        $visibleToCollector = fn ($hp) => $hp->where(function ($q) use ($user) {
+            $q->whereNull('collector_id')->orWhere('collector_id', $user->collector_id);
+        });
+
         $query = Customer::query()
             ->where('BC', $user->BC)
             ->whereIn('route_id', $routeIds)
@@ -49,9 +56,16 @@ class RecoveryCustomerController extends BaseController
                         ->orWhere('phone', 'like', "%{$search}%");
                 });
             })
+            // Drop a customer entirely if every one of their active agreements
+            // has been exception-assigned to someone else — nothing here is
+            // this collector's to see or collect.
+            ->where(function ($q) use ($user, $visibleToCollector) {
+                $q->whereDoesntHave('hpAgreements', fn ($hp) => $hp->where('BC', $user->BC)->where('status', 'active'))
+                    ->orWhereHas('hpAgreements', fn ($hp) => $visibleToCollector($hp->where('BC', $user->BC)->where('status', 'active')));
+            })
             ->with([
                 'route.area:id,name',
-                'hpAgreements' => fn ($q) => $q->where('BC', $user->BC)->where('status', 'active')->with([
+                'hpAgreements' => fn ($q) => $visibleToCollector($q->where('BC', $user->BC)->where('status', 'active'))->with([
                     'instalments' => fn ($i) => $i->where('BC', $user->BC)->whereIn('status', self::UNPAID_STATUSES)->orderBy('instalment_no'),
                 ]),
             ]);
@@ -108,6 +122,70 @@ class RecoveryCustomerController extends BaseController
                 'total' => $customers->total(),
             ],
         ]);
+    }
+
+    /**
+     * Agreements exception-assigned directly to this collector (via
+     * t_hire_purchase_sums.collector_id), independent of route/area coverage
+     * — the "Exception Agreements" list in the mobile app. Same per-customer
+     * shape as index() so the client can reuse its existing list rendering.
+     */
+    public function exceptionAgreements(Request $request)
+    {
+        $user = $request->user();
+
+        if (! $user->collector_id) {
+            return $this->successResponse([]);
+        }
+
+        $today = today();
+        $customerIds = THirePurchaseSum::where('BC', $user->BC)
+            ->where('collector_id', $user->collector_id)
+            ->where('status', 'active')
+            ->pluck('customer_code');
+
+        $customers = Customer::where('BC', $user->BC)
+            ->whereIn('Code', $customerIds)
+            ->with([
+                'route.area:id,name',
+                'hpAgreements' => fn ($q) => $q->where('BC', $user->BC)
+                    ->where('status', 'active')
+                    ->where('collector_id', $user->collector_id)
+                    ->with(['instalments' => fn ($i) => $i->where('BC', $user->BC)->whereIn('status', self::UNPAID_STATUSES)->orderBy('instalment_no')]),
+            ])
+            ->get();
+
+        $visitedToday = RecoveryVisit::where('user_id', $user->id)
+            ->where('BC', $user->BC)->whereDate('created_at', $today)
+            ->whereIn('customer_id', $customers->pluck('id'))->pluck('customer_id')->flip();
+
+        // Same "collected today" rule as index(): only a fully approved
+        // submission counts, so the mobile card reads "Visited" rather than
+        // "Collected" for a still-pending one.
+        $collectedToday = RecoveryPaymentSubmission::where('user_id', $user->id)
+            ->where('BC', $user->BC)->whereDate('submitted_at', $today)
+            ->where('status', 'approved')->whereIn('customer_id', $customers->pluck('id'))
+            ->pluck('customer_id')->flip();
+
+        $rows = $customers->map(function (Customer $customer) use ($today, $visitedToday, $collectedToday) {
+            $visited = $visitedToday->has($customer->id);
+            $summary = $this->summarise($customer, $today, $visited);
+            $arrears = $summary['arrears_amount'];
+            $dueToday = $summary['dueToday'];
+
+            return $summary + [
+                'route_id' => $customer->route_id,
+                'area' => $customer->route?->area?->name,
+                'landmark' => $customer->location_note,
+                'lat' => $customer->latitude, 'lng' => $customer->longitude,
+                'status' => $arrears > 0 ? 'overdue' : ($dueToday > 0 ? 'due_today' : 'upcoming'),
+                'hasDueToday' => $dueToday > 0,
+                'dueNow' => round($arrears + $dueToday, 2), 'arrears' => round($arrears, 2),
+                'visitedToday' => $visited, 'collectedToday' => $collectedToday->has($customer->id),
+            ];
+        })->values();
+
+        return $this->successResponse($rows);
     }
 
     public function show(Request $request, int $id)
@@ -211,6 +289,9 @@ class RecoveryCustomerController extends BaseController
             ->where('customer_code', $customer->Code)
             ->where('BC', $user->BC)
             ->where('status', 'active')
+            ->where(function ($q) use ($user) {
+                $q->whereNull('collector_id')->orWhere('collector_id', $user->collector_id);
+            })
             ->with([
                 'schema:id,SchemaType,PanaltyCharage,GracePeriodDays',
                 'details:id,invoice_no,item_description',

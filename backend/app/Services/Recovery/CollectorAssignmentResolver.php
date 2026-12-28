@@ -28,11 +28,24 @@ class CollectorAssignmentResolver
             return collect();
         }
 
+        return $this->effectiveAssignmentsForCollector($user->collector_id, $user->BC, $date);
+    }
+
+    /**
+     * Same as effectiveAssignments(), keyed directly off a collector id and
+     * branch instead of a logged-in User — needed anywhere that reasons about
+     * a Collector record which may have no linked login account at all (e.g.
+     * target calculation).
+     *
+     * @return Collection<int, CollectorAssignment>
+     */
+    public function effectiveAssignmentsForCollector(int $collectorId, string $bc, ?Carbon $date = null): Collection
+    {
         $date ??= today();
 
         $candidates = CollectorAssignment::active()
-            ->where('BC', $user->BC)
-            ->where('collector_id', $user->collector_id)
+            ->where('BC', $bc)
+            ->where('collector_id', $collectorId)
             ->whereDate('start_date', '<=', $date)
             ->where(fn ($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', $date))
             ->with(['area', 'route'])
@@ -49,7 +62,7 @@ class CollectorAssignmentResolver
         // fetched — look up any active replacement targeting these ids,
         // branch-wide, regardless of which collector it belongs to.
         $supersededIds = CollectorAssignment::active()
-            ->where('BC', $user->BC)
+            ->where('BC', $bc)
             ->where('source', 'replacement')
             ->whereIn('replaces_assignment_id', $normalIds)
             ->whereDate('start_date', '<=', $date)
@@ -72,18 +85,88 @@ class CollectorAssignmentResolver
      */
     public function effectiveRouteIds(User $user, ?Carbon $date = null): Collection
     {
-        $assignments = $this->effectiveAssignments($user, $date);
+        if (! $user->collector_id) {
+            return collect();
+        }
+
+        return $this->effectiveRouteIdsForCollector($user->collector_id, $user->BC, $date);
+    }
+
+    /**
+     * Same as effectiveRouteIds(), keyed directly off a collector id and
+     * branch instead of a logged-in User.
+     *
+     * @return Collection<int, int>
+     */
+    public function effectiveRouteIdsForCollector(int $collectorId, string $bc, ?Carbon $date = null): Collection
+    {
+        $assignments = $this->effectiveAssignmentsForCollector($collectorId, $bc, $date);
 
         $routeIds = $assignments->where('scope', 'route')->pluck('route_id');
 
         $areaIds = $assignments->where('scope', 'area')->pluck('area_id');
         if ($areaIds->isNotEmpty()) {
             $routeIds = $routeIds->merge(
-                MRoute::whereIn('area_id', $areaIds)->where('BC', $user->BC)->pluck('id')
+                MRoute::whereIn('area_id', $areaIds)->where('BC', $bc)->pluck('id')
             );
         }
 
         return $routeIds->unique()->values();
+    }
+
+    /**
+     * Every route this collector has ever had an assignment row for — any
+     * status period, normal or replacement, past/current/future — regardless
+     * of whether it's superseded or in effect right now. Used to bound the
+     * search for installments that might belong to this collector under
+     * per-due-date resolution (target calculation), without scanning every
+     * route in the branch.
+     *
+     * @return Collection<int, int>
+     */
+    public function candidateRouteIdsForCollector(int $collectorId, string $bc): Collection
+    {
+        $assignments = CollectorAssignment::active()
+            ->where('BC', $bc)
+            ->where('collector_id', $collectorId)
+            ->get(['scope', 'area_id', 'route_id']);
+
+        $routeIds = $assignments->where('scope', 'route')->pluck('route_id');
+
+        $areaIds = $assignments->where('scope', 'area')->pluck('area_id');
+        if ($areaIds->isNotEmpty()) {
+            $routeIds = $routeIds->merge(
+                MRoute::whereIn('area_id', $areaIds)->where('BC', $bc)->pluck('id')
+            );
+        }
+
+        return $routeIds->unique()->values();
+    }
+
+    /**
+     * The earliest-starting active normal assignment (route- or area-scoped)
+     * ever recorded for this route, branch-wide — i.e. whoever has "always"
+     * had it as far as this system's records go. Used by target calculation
+     * to attribute installments due before any assignment history exists for
+     * a route (e.g. the collector-assignment system itself is newer than the
+     * agreement) to that earliest-known owner, rather than leaving them
+     * uncredited to anyone.
+     */
+    public function earliestNormalAssignmentForRoute(int $routeId, string $bc): ?CollectorAssignment
+    {
+        $route = MRoute::find($routeId);
+        if (! $route) {
+            return null;
+        }
+
+        return CollectorAssignment::where('BC', $bc)
+            ->where('source', 'normal')
+            ->where('status', 'active')
+            ->where(fn ($q) => $q
+                ->where(fn ($r) => $r->where('scope', 'route')->where('route_id', $routeId))
+                ->orWhere(fn ($r) => $r->where('scope', 'area')->where('area_id', $route->area_id)))
+            ->orderBy('start_date')
+            ->first();
     }
 
     /**

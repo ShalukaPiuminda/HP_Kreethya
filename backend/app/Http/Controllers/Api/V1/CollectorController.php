@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\Collector;
+use App\Models\THirePurchaseSum;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,7 @@ class CollectorController extends BaseController
     public function index()
     {
         $collectors = Collector::with('user:id,username,email,role_id,collector_id', 'user.role:id,name')
+            ->withCount(['exceptionAgreements as agreements_count' => fn ($q) => $q->whereNotIn('status', ['completed', 'returned'])])
             ->where('BC', auth()->user()->BC)
             ->orderBy('name')
             ->get();

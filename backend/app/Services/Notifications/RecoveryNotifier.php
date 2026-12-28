@@ -124,6 +124,36 @@ class RecoveryNotifier
             ['type' => 'target_updated', 'year' => $year]);
     }
 
+    /**
+     * Fired by the daily auto-recalculation job (CollectorTargetRecalculationService)
+     * when a collector's live-calculated target actually changed — goes to every
+     * admin user in the branch, web-bell only (no device push): targets are
+     * admin-managed from the web app, not something that should buzz a phone.
+     */
+    public function targetAutoAdjusted(string $bc, int $collectorId, string $collectorName, int $year, int $latestChangedMonth, int $monthsChanged): void
+    {
+        $userIds = User::where('BC', $bc)->pluck('id');
+        if ($userIds->isEmpty()) {
+            return;
+        }
+
+        $title = 'Target adjusted';
+        $body = $monthsChanged === 1
+            ? "{$collectorName}'s {$year} target was recalculated from their assigned agreements."
+            : "{$collectorName}'s {$year} target was recalculated — {$monthsChanged} months adjusted.";
+        $data = [
+            'screen' => 'targets',
+            'type' => 'target_auto_adjusted',
+            'collector_id' => $collectorId,
+            'year' => $year,
+            'month' => $latestChangedMonth,
+        ];
+
+        foreach ($userIds as $userId) {
+            AppNotification::create(['user_id' => $userId, 'title' => $title, 'body' => $body, 'data' => $data]);
+        }
+    }
+
     private function userFor(int $collectorId, string $bc): ?User
     {
         return User::where('collector_id', $collectorId)->where('BC', $bc)->first();

@@ -9,7 +9,7 @@ class THirePurchaseSum extends Model
     use \App\Models\Concerns\LogsActivity;
 
     protected $table = 't_hire_purchase_sums';
-    protected $fillable = ['invoice_no', 'reference_no', 'opening_reference_no', 'opening_note', 'agreement_no', 'invoice_date', 'customer_code', 'customer_name', 'customer_nic', 'customer_phone', 'customer_address', 'guarantor_1_code', 'guarantor_2_code', 'schema_type', 'store_id', 'document_charge_type', 'document_charge_rate', 'document_charge', 'down_payment_rate', 'down_payment', 'advance_applied', 'down_payment_outstanding', 'transport', 'instalment_rate', 'instalment_amount', 'no_of_instalment', 'instalment_due_date', 'instalment', 'due_amount', 'gross_amount', 'discount', 'discount_type', 'discount_value', 'net_amount', 'contract_amount', 'paid_amount', 'outstanding_amount', 'returned_amount', 'is_cash_converted', 'is_opening', 'document_charge_in_capital', 'first_installment_collected', 'status', 'converted_at', 'completed_at', 'BC', 'UID'];
+    protected $fillable = ['invoice_no', 'reference_no', 'opening_reference_no', 'opening_note', 'agreement_no', 'invoice_date', 'customer_code', 'customer_name', 'customer_nic', 'customer_phone', 'customer_address', 'guarantor_1_code', 'guarantor_2_code', 'schema_type', 'store_id', 'document_charge_type', 'document_charge_rate', 'document_charge', 'down_payment_rate', 'down_payment', 'advance_applied', 'down_payment_outstanding', 'transport', 'instalment_rate', 'instalment_amount', 'no_of_instalment', 'instalment_due_date', 'instalment', 'due_amount', 'gross_amount', 'discount', 'discount_type', 'discount_value', 'net_amount', 'contract_amount', 'paid_amount', 'outstanding_amount', 'returned_amount', 'is_cash_converted', 'is_opening', 'document_charge_in_capital', 'first_installment_collected', 'status', 'collector_id', 'converted_at', 'completed_at', 'BC', 'UID'];
     public $timestamps = false;
 
     protected $casts = [
@@ -69,6 +69,12 @@ class THirePurchaseSum extends Model
     public function store()
     {
         return $this->belongsTo(Store::class);
+    }
+
+    /** Per-agreement collector override — see 2026_12_21_000001_add_collector_id_to_hire_purchase_sums migration. */
+    public function collector()
+    {
+        return $this->belongsTo(Collector::class, 'collector_id');
     }
 
     public function histories()

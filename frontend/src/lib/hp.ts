@@ -129,6 +129,8 @@ export interface HpCollectionAgreement {
   customer_phone?: string | null;
   schema_type: string;
   status: string;
+  collector_id: number | null;
+  collector_name: string | null;
   instalment_count: number;
   paid_count: number;
   outstanding_total: number;
@@ -250,6 +252,8 @@ export interface HpAgreement {
   outstanding_amount: string | number;
   returned_amount: string | number;
   status: string;
+  collector_id?: number | null;
+  collector?: { id: number; name: string } | null;
   is_cash_converted: boolean;
   is_opening: boolean;
   details: HpDetail[];

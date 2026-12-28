@@ -14,6 +14,14 @@ function notificationHref(notification: AppNotificationRow): string | null {
   ) {
     return `/dashboard/hire-purchase?agreement=${notification.data.agreementId}`;
   }
+  if (
+    notification.data?.screen === 'targets' &&
+    notification.data?.collector_id &&
+    notification.data?.year &&
+    notification.data?.month
+  ) {
+    return `/dashboard/recovery-targets?collector_id=${notification.data.collector_id}&year=${notification.data.year}&month=${notification.data.month}`;
+  }
   return null;
 }
 

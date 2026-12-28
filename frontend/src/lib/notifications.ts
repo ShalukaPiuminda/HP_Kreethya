@@ -14,12 +14,13 @@ export interface AppNotificationRow {
 /**
  * The shared /v1/notifications feed carries every admin-app notification
  * type (e.g. the Day-End Summary), but this web dashboard should only
- * surface HP collection activity in its bell/toast — so this filters down
- * to rows whose payload was built by RecoveryNotifier::collectionSubmitted()
- * (`data.screen === 'collections'`), not the raw unfiltered feed.
+ * surface HP recovery activity in its bell/toast — so this filters down to
+ * rows tagged `data.screen` by RecoveryNotifier (`'collections'` from
+ * collectionSubmitted(), `'targets'` from targetAutoAdjusted()), not the raw
+ * unfiltered feed.
  */
 function isCollectionNotification(notification: AppNotificationRow) {
-  return notification.data?.screen === 'collections';
+  return notification.data?.screen === 'collections' || notification.data?.screen === 'targets';
 }
 
 export async function fetchNotifications() {

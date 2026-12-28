@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Recovery\Concerns;
 
 use App\Models\Customer;
+use App\Models\THirePurchaseSum;
 use App\Models\User;
 use App\Services\Recovery\CollectorAssignmentResolver;
 use Illuminate\Support\Collection;
@@ -53,15 +54,42 @@ trait ResolvesCollectorAssignments
         return app(CollectorAssignmentResolver::class)->effectiveRouteIds($user);
     }
 
+    /**
+     * A customer is reachable either through the usual route/area coverage,
+     * or — independent of that — if they have an active agreement
+     * exception-assigned directly to this collector (see authorizedAgreement()).
+     * The exception path is checked first so it also works for a collector
+     * whose normal route was temporarily taken over by a replacement, or who
+     * has no standing route assignment at all.
+     */
     private function authorizedCustomer(int $customerId, User $user): Customer
     {
-        $routeIds = $this->resolveRouteIds($user);
-
-        return Customer::query()
+        $customer = Customer::query()
             ->whereKey($customerId)
             ->where('BC', $user->BC)
-            ->whereIn('route_id', $routeIds)
             ->firstOrFail();
+
+        if ($this->hasExceptionAgreement($customer, $user)) {
+            return $customer;
+        }
+
+        $routeIds = $this->resolveRouteIds($user);
+        abort_unless($routeIds->contains($customer->route_id), 404);
+
+        return $customer;
+    }
+
+    private function hasExceptionAgreement(Customer $customer, User $user): bool
+    {
+        if (! $user->collector_id) {
+            return false;
+        }
+
+        return THirePurchaseSum::where('BC', $user->BC)
+            ->where('customer_code', $customer->Code)
+            ->where('status', 'active')
+            ->where('collector_id', $user->collector_id)
+            ->exists();
     }
 
     /**
@@ -79,5 +107,27 @@ trait ResolvesCollectorAssignments
         return app(CollectorAssignmentResolver::class)
             ->assignmentForRoute($user, $customer->route_id)
             ?->id;
+    }
+
+    /**
+     * An HP agreement exception-assigned to a specific collector (via
+     * t_hire_purchase_sums.collector_id) is only visible/actionable by that
+     * collector, regardless of route — it bypasses resolveRouteIds() entirely.
+     * Agreements with no override fall back to the usual route-based check.
+     */
+    private function authorizedAgreement(int $agreementId, User $user): THirePurchaseSum
+    {
+        $agreement = THirePurchaseSum::where('BC', $user->BC)->findOrFail($agreementId);
+
+        if ($agreement->collector_id !== null) {
+            abort_unless($agreement->collector_id === $user->collector_id, 404);
+
+            return $agreement;
+        }
+
+        $customer = $agreement->customer()->firstOrFail();
+        $this->authorizedCustomer($customer->id, $user);
+
+        return $agreement;
     }
 }

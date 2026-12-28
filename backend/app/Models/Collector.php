@@ -22,4 +22,10 @@ class Collector extends Model
     {
         return $this->hasMany(CollectorAssignment::class, 'collector_id');
     }
+
+    /** Agreements exception-assigned to this collector — see 2026_12_21_000001 migration. */
+    public function exceptionAgreements()
+    {
+        return $this->hasMany(THirePurchaseSum::class, 'collector_id');
+    }
 }

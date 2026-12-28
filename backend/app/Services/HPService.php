@@ -266,6 +266,7 @@ class HPService
                 'document_charge_in_capital' => $calc['document_charge_in_capital'],
                 'first_installment_collected' => $firstInstallment,
                 'status' => 'active',
+                'collector_id' => $data['collector_id'] ?? null,
                 'BC' => $user->BC,
                 'UID' => $user->username,
             ]);
@@ -1172,6 +1173,7 @@ class HPService
                 'customer',
                 'store',
                 'schema',
+                'collector:id,name',
                 'details.item',
                 'details.store',
                 'instalments.payments.bankAccount',
