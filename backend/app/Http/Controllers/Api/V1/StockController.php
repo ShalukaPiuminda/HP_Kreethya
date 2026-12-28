@@ -7,6 +7,7 @@ use App\Models\ItemBatch;
 use App\Models\TItemMovement;
 use App\Models\TItemSerialMovement;
 use App\Services\AccountingService;
+use App\Services\BranchTransferService;
 use App\Services\InventoryLedgerService;
 use App\Services\StockService;
 use Illuminate\Http\Request;
@@ -30,6 +31,20 @@ class StockController extends BaseController
                 $request->query('search')
             ),
             'Stock levels retrieved successfully.'
+        );
+    }
+
+    /**
+     * Stock of this item in the other branches (and what is on the way to them), so staff can
+     * send the customer to a branch that has it, or ask that branch for a transfer.
+     */
+    public function otherBranches(string $itemCode, BranchTransferService $transfers)
+    {
+        Item::query()->where('item_code', $itemCode)->firstOrFail();
+
+        return $this->successResponse(
+            $transfers->stockInOtherBranches($itemCode, auth()->user()->BC),
+            'Stock in other branches retrieved successfully.'
         );
     }
 
@@ -62,7 +77,6 @@ class StockController extends BaseController
         $openingDate = $validated['opening_date'] ?? today()->toDateString();
 
         $item = Item::where('item_code', $validated['item_code'])
-            ->where('BC', auth()->user()->BC)
             ->firstOrFail();
 
         if (!$item->is_batch) {
@@ -180,7 +194,7 @@ class StockController extends BaseController
             'item_code' => [
                 'required',
                 'string',
-                Rule::exists('items', 'item_code')->where('BC', $branchCode),
+                Rule::exists('items', 'item_code'),
             ],
             'store_id' => [
                 'required',

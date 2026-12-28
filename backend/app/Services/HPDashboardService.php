@@ -19,8 +19,9 @@ class HPDashboardService
         ['key' => '90_plus', 'label' => 'Over 90 days', 'min' => 91, 'max' => null],
     ];
 
-    public function build(string $branch, string $from, string $to): array
+    public function build(string|array $branch, string $from, string $to): array
     {
+        $branch = (array) $branch;
         $today = Carbon::today();
 
         return [
@@ -35,10 +36,10 @@ class HPDashboardService
         ];
     }
 
-    private function portfolio(string $branch): array
+    private function portfolio(array $branch): array
     {
         $byStatus = DB::table('t_hire_purchase_sums')
-            ->where('BC', $branch)
+            ->whereIn('BC', $branch)
             ->selectRaw('status, COUNT(*) as agreements, SUM(contract_amount) as contract, SUM(paid_amount) as paid, SUM(outstanding_amount) as outstanding')
             ->groupBy('status')
             ->get()
@@ -61,11 +62,11 @@ class HPDashboardService
         ];
     }
 
-    private function arrears(string $branch, Carbon $today): array
+    private function arrears(array $branch, Carbon $today): array
     {
         $overdue = DB::table('t_instalments as i')
-            ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
-            ->where('i.BC', $branch)
+            ->join('t_hire_purchase_sums as h', fn ($join) => $join->on('h.invoice_no', '=', 'i.invoice_no')->on('h.BC', '=', 'i.BC'))
+            ->whereIn('i.BC', $branch)
             ->where('h.status', 'active')
             ->whereIn('i.status', ['pending', 'partial'])
             ->where('i.balance_amount', '>', 0)
@@ -82,7 +83,8 @@ class HPDashboardService
                 'h.outstanding_amount',
                 'h.schema_type',
             ])
-            ->groupBy('invoice_no');
+            // By agreement id: invoice numbers repeat across branches.
+            ->groupBy('id');
 
         $agreements = $overdue->map(function (Collection $rows) use ($today) {
             $first = $rows->first();
@@ -117,7 +119,7 @@ class HPDashboardService
         })->values();
 
         $activeOutstanding = (float) DB::table('t_hire_purchase_sums')
-            ->where('BC', $branch)->where('status', 'active')->sum('outstanding_amount');
+            ->whereIn('BC', $branch)->where('status', 'active')->sum('outstanding_amount');
         $atRisk = (float) $agreements->sum('outstanding_amount');
 
         return [
@@ -132,11 +134,11 @@ class HPDashboardService
         ];
     }
 
-    private function upcoming(string $branch, Carbon $today): array
+    private function upcoming(array $branch, Carbon $today): array
     {
         $window = fn (string $start, string $end) => DB::table('t_instalments as i')
-            ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
-            ->where('i.BC', $branch)
+            ->join('t_hire_purchase_sums as h', fn ($join) => $join->on('h.invoice_no', '=', 'i.invoice_no')->on('h.BC', '=', 'i.BC'))
+            ->whereIn('i.BC', $branch)
             ->where('h.status', 'active')
             ->whereIn('i.status', ['pending', 'partial'])
             ->where('i.balance_amount', '>', 0)
@@ -161,24 +163,24 @@ class HPDashboardService
         ];
     }
 
-    private function activity(string $branch, string $from, string $to): array
+    private function activity(array $branch, string $from, string $to): array
     {
         $agreements = DB::table('t_hire_purchase_sums')
-            ->where('BC', $branch)
+            ->whereIn('BC', $branch)
             ->whereBetween('invoice_date', [$from, $to])
             ->selectRaw('COUNT(*) as agreements, COALESCE(SUM(net_amount), 0) as value, COALESCE(SUM(down_payment), 0) as down_payments, COALESCE(SUM(document_charge), 0) as document_charges')
             ->first();
 
         $payments = DB::table('t_hp_installment_payments')
-            ->where('BC', $branch)
+            ->whereIn('BC', $branch)
             ->where('status', 'posted')
             ->whereBetween('payment_date', [$from, $to])
             ->selectRaw('COUNT(*) as payments, COALESCE(SUM(total_amount), 0) as total, COALESCE(SUM(principal_amount), 0) as principal, COALESCE(SUM(penalty_amount), 0) as penalty, COALESCE(SUM(discount_amount), 0) as discount')
             ->first();
 
         $dueInPeriod = (float) DB::table('t_instalments as i')
-            ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
-            ->where('i.BC', $branch)
+            ->join('t_hire_purchase_sums as h', fn ($join) => $join->on('h.invoice_no', '=', 'i.invoice_no')->on('h.BC', '=', 'i.BC'))
+            ->whereIn('i.BC', $branch)
             ->whereNotIn('h.status', ['returned', 'seized', 'rescheduled'])
             ->whereDateIndexed('i.instalment_date', '>=', $from)
             ->whereDateIndexed('i.instalment_date', '<=', $to)
@@ -201,11 +203,11 @@ class HPDashboardService
         ];
     }
 
-    private function daily(string $branch, string $from, string $to): array
+    private function daily(array $branch, string $from, string $to): array
     {
         $due = DB::table('t_instalments as i')
-            ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
-            ->where('i.BC', $branch)
+            ->join('t_hire_purchase_sums as h', fn ($join) => $join->on('h.invoice_no', '=', 'i.invoice_no')->on('h.BC', '=', 'i.BC'))
+            ->whereIn('i.BC', $branch)
             ->whereNotIn('h.status', ['returned', 'seized', 'rescheduled'])
             ->whereDateIndexed('i.instalment_date', '>=', $from)
             ->whereDateIndexed('i.instalment_date', '<=', $to)
@@ -214,7 +216,7 @@ class HPDashboardService
             ->get();
 
         $collected = DB::table('t_hp_installment_payments')
-            ->where('BC', $branch)
+            ->whereIn('BC', $branch)
             ->where('status', 'posted')
             ->whereBetween('payment_date', [$from, $to])
             ->selectRaw('payment_date as day, SUM(total_amount) as total')
@@ -232,10 +234,10 @@ class HPDashboardService
         ];
     }
 
-    private function schemes(string $branch): array
+    private function schemes(array $branch): array
     {
         return DB::table('t_hire_purchase_sums')
-            ->where('BC', $branch)
+            ->whereIn('BC', $branch)
             ->where('status', 'active')
             ->selectRaw('schema_type, COUNT(*) as agreements, SUM(outstanding_amount) as outstanding')
             ->groupBy('schema_type')

@@ -12,6 +12,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { useBranchScope } from '@/lib/branch-scope';
 import { financeMoney } from '@/lib/finance';
 import type { HPDashboard } from '@/lib/hp-dashboard';
 import { KpiStrip, type KpiCellProps } from '../kpi-strip';
@@ -20,6 +21,7 @@ import { ArrearsAgeingCard, DueSoonCard, PortfolioCard, TopArrearsTable } from '
 
 /** The HP tab: portfolio health, arrears, upcoming dues and period activity. */
 export function HPDashboardPanel({ from, to }: { from: string; to: string }) {
+  const { withBranches } = useBranchScope();
   const [data, setData] = useState<HPDashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,7 +30,7 @@ export function HPDashboardPanel({ from, to }: { from: string; to: string }) {
     const timer = window.setTimeout(() => {
       setData(null);
       api
-        .get<HPDashboard>(`/v1/hp/dashboard?from=${from}&to=${to}`)
+        .get<HPDashboard>(withBranches(`/v1/hp/dashboard?from=${from}&to=${to}`))
         .then((response) => {
           if (cancelled) return;
           setData(response.data ?? null);
@@ -42,7 +44,7 @@ export function HPDashboardPanel({ from, to }: { from: string; to: string }) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [from, to]);
+  }, [from, to, withBranches]);
 
   const loading = !data && !error;
   const arrears = data?.arrears;

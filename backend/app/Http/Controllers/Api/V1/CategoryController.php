@@ -20,6 +20,11 @@ class CategoryController extends BranchScopedCrudController
         return 'category';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         $parentId = request()->input(
@@ -33,7 +38,6 @@ class CategoryController extends BranchScopedCrudController
                 'string',
                 'max:50',
                 Rule::unique('categories', 'name')
-                    ->where('BC', $this->branchCode())
                     ->where(function ($query) use ($parentId) {
                         if ($parentId === null || $parentId === '') {
                             $query->whereNull('parent_id');
@@ -46,8 +50,7 @@ class CategoryController extends BranchScopedCrudController
             'parent_id' => [
                 'nullable',
                 'integer',
-                Rule::exists('categories', 'id')
-                    ->where('BC', $this->branchCode()),
+                Rule::exists('categories', 'id'),
                 Rule::notIn(array_filter([$model?->getKey()])),
             ],
         ];
@@ -115,7 +118,6 @@ class CategoryController extends BranchScopedCrudController
         }
 
         $parent = Category::query()
-            ->where('BC', $this->branchCode())
             ->find($parentId);
 
         while ($parent) {
@@ -127,7 +129,6 @@ class CategoryController extends BranchScopedCrudController
 
             $parent = $parent->parent_id
                 ? Category::query()
-                    ->where('BC', $this->branchCode())
                     ->find($parent->parent_id)
                 : null;
         }

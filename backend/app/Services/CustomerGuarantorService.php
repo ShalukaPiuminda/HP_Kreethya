@@ -55,7 +55,7 @@ class CustomerGuarantorService
         if (! $guarantor) {
             $guarantor = MGuarantor::query()->where('NIC', $customer->NIC)->first();
 
-            if ($guarantor && ($guarantor->BC !== $customer->BC || filled($guarantor->customer_code))) {
+            if ($guarantor && filled($guarantor->customer_code)) {
                 throw ValidationException::withMessages([
                     'is_guarantor' => "Guarantor {$guarantor->Code} already uses this NIC, so this customer cannot be added as a guarantor.",
                 ]);

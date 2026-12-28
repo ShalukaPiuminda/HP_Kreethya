@@ -33,15 +33,18 @@ class FinancialController extends BaseController
         $system = $this->financialService->systemAccountCodes();
 
         $accounts = MChartofAccount::query()
-            ->where('BC', $bc)
             ->with('type.category')
             ->withSum(['transactions as debit_total' => $branchRows], 'dr_amount')
             ->withSum(['transactions as credit_total' => $branchRows], 'cr_amount')
             ->orderBy('code')
             ->get();
-        $locks = $this->financialService->openingBalanceLockReasons($accounts->pluck('code')->all());
+        $codes = $accounts->pluck('code')->all();
+        $locks = $this->financialService->openingBalanceLockReasons($codes, $bc);
+        // The chart is shared by every branch; each branch has its own opening balances.
+        $openings = $this->financialService->branchOpeningBalances($codes, $bc);
 
-        $accounts->each(function (MChartofAccount $account) use ($system, $locks) {
+        $accounts->each(function (MChartofAccount $account) use ($system, $locks, $openings) {
+            $account->setAttribute('opening_balance', number_format($openings[$account->code] ?? 0, 2, '.', ''));
             // Opening balances are ledger postings (OPENING_BALANCE), so the ledger alone gives the balance.
             $balance = round((float) $account->debit_total - (float) $account->credit_total, 2);
             $nature = $account->nature();
@@ -75,7 +78,7 @@ class FinancialController extends BaseController
 
     public function updateAccount(Request $request, int $id)
     {
-        $account = MChartofAccount::query()->whereKey($id)->where('BC', $request->user()->BC)->firstOrFail();
+        $account = MChartofAccount::query()->whereKey($id)->firstOrFail();
         $validated = $request->validate([
             'description' => ['required', 'string', 'max:150'],
             'type_id' => ['required', 'integer', 'exists:m_main_account_types,id'],
@@ -87,7 +90,7 @@ class FinancialController extends BaseController
 
     public function deleteAccount(Request $request, int $id)
     {
-        $account = MChartofAccount::query()->whereKey($id)->where('BC', $request->user()->BC)->firstOrFail();
+        $account = MChartofAccount::query()->whereKey($id)->firstOrFail();
         $this->financialService->deleteAccount($account);
         return $this->successResponse(null, 'Account deleted.');
     }

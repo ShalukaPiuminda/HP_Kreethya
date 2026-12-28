@@ -10,7 +10,7 @@ class MobileDashboardService
     public const METRICS = ['sales', 'advances', 'credit_receipts', 'hp_collections', 'purchases', 'expenses', 'net_cash_flow'];
 
     // Details and charts aggregate the same branch-scoped source rows.
-    private function rows(string $metric, string $branch, string $from, string $to): Builder
+    private function rows(string $metric, string|array $branch, string $from, string $to): Builder
     {
         $settled = 'COALESCE(Cash_Pay,0) + COALESCE(card_payment,0) + COALESCE(Cheque,0) + COALESCE(bank_transfer,0) + COALESCE(advance_applied,0)';
         [$table, $date, $ref, $label, $amount] = match ($metric) {
@@ -22,7 +22,7 @@ class MobileDashboardService
             'expenses' => ['t_expenses', 'Expense_date', 'Expense_no', 'COALESCE(Expense_note, ExpenseType)', 'Expense_Amount'],
             'net_cash_flow' => ['t_account_trans', 'Ddate', 'trance_no', 'AccCode', 'dr_amount - cr_amount'],
         };
-        $query = DB::table($table)->where("$table.BC", $branch)->whereBetween($date, [$from, $to])
+        $query = DB::table($table)->whereIn("$table.BC", (array) $branch)->whereBetween($date, [$from, $to])
             ->selectRaw("$table.id as id, $date as day, $ref as reference, $label as label, $amount as amount");
         if ($metric === 'expenses') {
             $query->where("$table.status", 'posted');
@@ -61,7 +61,7 @@ class MobileDashboardService
         return $query;
     }
 
-    public function details(string $metric, string $branch, string $from, string $to)
+    public function details(string $metric, string|array $branch, string $from, string $to)
     {
         $rows = $this->rows($metric, $branch, $from, $to);
         $page = (clone $rows)->orderByDesc('day')->orderByDesc('id')->simplePaginate(50);
@@ -76,7 +76,7 @@ class MobileDashboardService
         return $page;
     }
 
-    public function overview(string $branch, string $from, string $to): array
+    public function overview(string|array $branch, string $from, string $to): array
     {
         $result = [];
         foreach (self::METRICS as $metric) {

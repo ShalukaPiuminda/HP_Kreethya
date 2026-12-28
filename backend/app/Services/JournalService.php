@@ -237,7 +237,7 @@ class JournalService
         if (count($codes) < 2) {
             throw ValidationException::withMessages(['lines' => 'A journal entry must move value between at least two different accounts.']);
         }
-        $accounts = MChartofAccount::query()->whereIn('code', $codes)->where('BC', $user->BC)->get()->keyBy('code');
+        $accounts = MChartofAccount::query()->whereIn('code', $codes)->get()->keyBy('code');
         foreach ($lines as $i => $line) {
             $account = $accounts->get($line['account_code']);
             if (! $account) {

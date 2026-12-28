@@ -20,6 +20,10 @@ class AccountingService
     public const CUSTOMER_ADVANCES = '2101';
     public const OPENING_BALANCE_EQUITY = '3001';
     public const INVENTORY = '1201';
+    // Stock sent to another branch and not yet received there (see BranchTransferService).
+    public const STOCK_IN_TRANSIT = '1205';
+    // What branches owe each other for stock sent between them; nets to zero across all branches.
+    public const INTER_BRANCH = '1206';
     public const HP_RECEIVABLE = '1301';
     public const SERVICE_INCOME = '4001';
     public const SALES_INCOME = '4002';
@@ -166,6 +170,8 @@ class AccountingService
         self::CHEQUES_PAYABLE => 'Cheques',
         self::BANK => 'Banking (bank entries)',
         self::INVENTORY => 'Purchases, sales and stock adjustments',
+        self::STOCK_IN_TRANSIT => 'Branch transfers',
+        self::INTER_BRANCH => 'Branch transfers',
     ];
 
     /** Codes created by ensureSystemAccounts(); keep in sync with the list below. */
@@ -177,6 +183,7 @@ class AccountingService
         self::TRANSPORT_INCOME, self::PENALTY_INCOME, self::SERVICE_EXPENSE,
         self::GENERAL_EXPENSE, self::BANK_CHARGES, self::SALES_DISCOUNT,
         self::COST_OF_SALES, self::STOCK_ADJUSTMENT, self::WARRANTY_EXPENSE,
+        self::STOCK_IN_TRANSIT, self::INTER_BRANCH,
     ];
 
     public function ensureSystemAccounts(User $user): void
@@ -248,6 +255,8 @@ class AccountingService
             [self::ACCOUNTS_RECEIVABLE, 'Accounts Receivable', $receivableType->id],
             [self::CHEQUES_IN_HAND, 'Cheques In Hand', $receivableType->id],
             [self::INVENTORY, 'Inventory - Stock', $inventoryType->id],
+            [self::STOCK_IN_TRANSIT, 'Stock in Transit (Branch Transfers)', $inventoryType->id],
+            [self::INTER_BRANCH, 'Inter-branch Account', $receivableType->id],
             [self::HP_RECEIVABLE, 'HP Receivables', $hpReceivableType->id],
             [self::ACCOUNTS_PAYABLE, 'Accounts Payable', $payableType->id],
             [self::CHEQUES_PAYABLE, 'Cheques Payable', $payableType->id],

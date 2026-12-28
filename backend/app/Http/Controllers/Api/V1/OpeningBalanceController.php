@@ -59,7 +59,7 @@ class OpeningBalanceController extends BaseController
     {
         $branch = $request->user()->BC;
         $validated = $request->validate([
-            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')->where('BC', $branch)],
+            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')],
             'reference_no' => ['nullable', 'string', 'max:100'],
             'invoice_date' => ['required', 'date', 'before_or_equal:today'],
             'due_date' => ['nullable', 'date', 'after_or_equal:invoice_date'],
@@ -105,7 +105,7 @@ class OpeningBalanceController extends BaseController
     {
         $branch = $request->user()->BC;
         $validated = $request->validate([
-            'supplier_code' => ['required', 'string', Rule::exists('suppliers', 'Code')->where('BC', $branch)],
+            'supplier_code' => ['required', 'string', Rule::exists('suppliers', 'Code')],
             'reference_no' => ['nullable', 'string', 'max:100'],
             'invoice_date' => ['required', 'date', 'before_or_equal:today'],
             'due_date' => ['nullable', 'date', 'after_or_equal:invoice_date'],
@@ -329,14 +329,14 @@ class OpeningBalanceController extends BaseController
         $branch = $request->user()->BC;
         $validated = $request->validate([
             'agreement_no' => ['required', 'string', 'max:50'],
-            'customer_code' => ['nullable', 'string', Rule::exists('customers', 'Code')->where('BC', $branch)],
+            'customer_code' => ['nullable', 'string', Rule::exists('customers', 'Code')],
             'customer_name' => ['nullable', 'string', 'max:255'],
             'seized_date' => ['required', 'date', 'before_or_equal:today'],
             'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('BC', $branch)],
             'outstanding_at_seizure' => ['nullable', 'numeric', 'min:0'],
             'note' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1', 'max:50'],
-            'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')->where('BC', $branch)],
+            'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.purchase_value' => ['required', 'numeric', 'min:0'],
             'items.*.resale_price' => ['required', 'numeric', 'min:0'],
@@ -400,7 +400,6 @@ class OpeningBalanceController extends BaseController
             ->paginate(min(max((int) $request->integer('per_page', 25), 1), 100));
 
         $names = Customer::query()
-            ->where('BC', $request->user()->BC)
             ->whereIn('Code', $rows->getCollection()->pluck('customer_code')->filter()->unique())
             ->pluck('name', 'Code');
         $rows->getCollection()->each(fn (TCusCheque $cheque) => $cheque->setAttribute('customer_name', $names[$cheque->customer_code] ?? null));
@@ -412,7 +411,7 @@ class OpeningBalanceController extends BaseController
     {
         $branch = $request->user()->BC;
         $validated = $request->validate([
-            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')->where('BC', $branch)],
+            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')],
             'bank_id' => ['required', 'integer'],
             'bank_branch_id' => ['required', 'integer'],
             'cheque_no' => ['required', 'string', 'max:50'],
@@ -460,7 +459,7 @@ class OpeningBalanceController extends BaseController
     {
         $branch = $request->user()->BC;
         $validated = $request->validate([
-            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')->where('BC', $branch)],
+            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')],
             'payment_date' => ['required', 'date', 'before_or_equal:today'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'reference_no' => ['nullable', 'string', 'max:100'],

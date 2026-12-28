@@ -34,6 +34,8 @@ import { HPDashboardPanel } from '@/components/dashboard/hp/hp-dashboard';
 import { OutstandingStructure } from '@/components/dashboard/outstanding-structure';
 import { AlertsCard } from '@/components/dashboard/alerts-card';
 import { CashierSessionBanner } from '@/components/cashier-session-provider';
+import { BranchBar } from '@/components/branch-switcher';
+import { useBranchScope } from '@/lib/branch-scope';
 import { CashFlowCard } from '@/components/dashboard/cash-flow-card';
 import { MonthlySnapshotPanel } from '@/components/dashboard/monthly-snapshot-panel';
 
@@ -88,6 +90,7 @@ const formatDay = (value: string) => shortDate.format(new Date(`${value}T00:00:0
 
 export default function DashboardPage() {
   const { user, hasPermission, isSuperAdmin } = useAuth();
+  const { withBranches } = useBranchScope();
   const [preset, setPreset] = useState<Preset>('this-month');
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(reportToday());
@@ -129,7 +132,7 @@ export default function DashboardPage() {
     async function fetchStats() {
       const { api } = await import('@/lib/api');
       const [reportResult] = await Promise.allSettled([
-        canReports ? api.get<OverviewReport>(`/v1/reports/overview?from=${from}&to=${to}`) : null,
+        canReports ? api.get<OverviewReport>(withBranches(`/v1/reports/overview?from=${from}&to=${to}`)) : null,
       ]);
       if (cancelled) return;
 
@@ -145,7 +148,7 @@ export default function DashboardPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [canReports, from, to, user]);
+  }, [canReports, from, to, user, withBranches]);
 
   function choosePreset(value: Preset) {
     setPreset(value);
@@ -256,7 +259,14 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <GreetingHero
-        topSlot={<CashierSessionBanner />}
+        topSlot={
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <BranchBar />
+            </div>
+            <CashierSessionBanner />
+          </div>
+        }
         name={user?.username}
         badges={[user?.role?.name, user?.BC ? `Branch ${user.BC}` : undefined].filter((badge): badge is string => !!badge)}
         actions={

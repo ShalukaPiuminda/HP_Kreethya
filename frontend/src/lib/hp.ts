@@ -350,6 +350,10 @@ export interface HpReturn {
 
 export interface HpAgreement {
   id: number;
+  /** Branch of the agreement (shown when several branches are listed). */
+  BC?: string;
+  /** Set when the agreement was opened from another branch: view only. */
+  read_only_other_branch?: boolean;
   warranties?: SerialWarranty[];
   invoice_no: string;
   agreement_no: string;

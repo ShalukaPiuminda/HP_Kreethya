@@ -33,6 +33,11 @@ class ItemController extends GeneratedCodeCrudController
         return 'ITM';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         return [
@@ -53,26 +58,22 @@ class ItemController extends GeneratedCodeCrudController
             'category_id' => [
                 'nullable',
                 'integer',
-                Rule::exists('categories', 'id')
-                    ->where('BC', $this->branchCode()),
+                Rule::exists('categories', 'id'),
             ],
             'brand_id' => [
                 'nullable',
                 'integer',
-                Rule::exists('m_brands', 'id')
-                    ->where('BC', $this->branchCode()),
+                Rule::exists('m_brands', 'id'),
             ],
             'make_id' => [
                 'nullable',
                 'integer',
-                Rule::exists('m__makes', 'id')
-                    ->where('BC', $this->branchCode()),
+                Rule::exists('m__makes', 'id'),
             ],
             'color_id' => [
                 'nullable',
                 'integer',
-                Rule::exists('m_colors', 'id')
-                    ->where('BC', $this->branchCode()),
+                Rule::exists('m_colors', 'id'),
             ],
             'is_batch' => ['sometimes', 'boolean'],
             'default_batch_price_mode' => ['nullable', Rule::in(['batch', 'average', 'last'])],
@@ -169,7 +170,6 @@ class ItemController extends GeneratedCodeCrudController
         }
 
         $existing = Item::query()
-            ->where('BC', $this->branchCode())
             ->whereIn('barcode', $this->barcodeVariants($barcode))
             ->when($model, fn ($query) => $query->whereKeyNot($model->getKey()))
             ->first(['item_code', 'item_description']);
@@ -181,7 +181,6 @@ class ItemController extends GeneratedCodeCrudController
         }
 
         $codeClash = Item::query()
-            ->where('BC', $this->branchCode())
             ->where('item_code', $barcode)
             ->when($model, fn ($query) => $query->whereKeyNot($model->getKey()))
             ->exists();

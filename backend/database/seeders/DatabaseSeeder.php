@@ -96,6 +96,8 @@ class DatabaseSeeder extends Seeder
             'supplier-payment-corrections',
             'help-desk',
             'stock-adjustments',
+            'branch-transfers',
+            'branch-view-all',
             'warranty-claims',
             'warranty-lookup',
             'business-day-close',

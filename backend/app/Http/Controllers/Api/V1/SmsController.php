@@ -126,7 +126,6 @@ class SmsController extends BaseController
         $search = trim((string) $request->query('search', ''));
 
         $customers = Customer::query()
-            ->where('BC', $request->user()->BC)
             ->whereNotNull('phone')
             ->where('phone', '!=', '')
             ->when($search !== '', function ($query) use ($search) {
@@ -159,7 +158,6 @@ class SmsController extends BaseController
         ]);
 
         $customers = Customer::query()
-            ->where('BC', $request->user()->BC)
             ->whereIn('Code', $validated['customer_codes'] ?? [])
             ->get(['Code', 'name', 'phone']);
         $phones = collect($validated['phones'] ?? [])->map(fn ($phone) => trim($phone))->filter()->unique();

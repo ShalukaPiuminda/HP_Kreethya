@@ -20,7 +20,8 @@ class CustomerPaymentController extends BaseController
     public function index(Request $request)
     {
         $payments = TCustomerPayment::query()
-            ->where('BC', $request->user()->BC)
+            // One branch by default; managers may list several (read-only).
+            ->whereIn('BC', \App\Support\BranchScope::codes($request))
             ->with(['customer', 'allocations.invoice', 'bankAccount'])
             ->when($request->query('search'), function ($query, string $search) {
                 $query->where(function ($nested) use ($search) {
@@ -42,7 +43,7 @@ class CustomerPaymentController extends BaseController
             'customer_code' => [
                 'required',
                 'string',
-                Rule::exists('customers', 'Code')->where('BC', $request->user()->BC),
+                Rule::exists('customers', 'Code'),
             ],
         ]);
 
@@ -58,7 +59,7 @@ class CustomerPaymentController extends BaseController
     public function creditCustomers(Request $request)
     {
         return $this->successResponse(
-            $this->salesService->creditCustomers($request->user()->BC),
+            $this->salesService->creditCustomers(\App\Support\BranchScope::codes($request)),
             'Credit customers retrieved successfully.'
         );
     }
@@ -83,9 +84,10 @@ class CustomerPaymentController extends BaseController
     {
         $payment = TCustomerPayment::query()
             ->whereKey($customerPayment)
-            ->where('BC', $request->user()->BC)
+            ->whereIn('BC', \App\Support\BranchScope::readable($request->user()))
             ->with(['customer', 'allocations.invoice', 'bankAccount'])
             ->firstOrFail();
+        $payment->setAttribute('read_only_other_branch', $payment->BC !== $request->user()->BC);
 
         return $this->successResponse($payment);
     }
@@ -112,7 +114,7 @@ class CustomerPaymentController extends BaseController
             'customer_code' => [
                 'required',
                 'string',
-                Rule::exists('customers', 'Code')->where('BC', $branchCode),
+                Rule::exists('customers', 'Code'),
             ],
             'payment_note' => ['nullable', 'string', 'max:2000'],
             'payment_amount' => ['required', 'numeric', 'min:0.01'],

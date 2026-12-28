@@ -150,7 +150,7 @@ class MasterRegistryCrudTest extends TestCase
             ->assertJsonPath('data.0.children_count', 1);
     }
 
-    public function test_route_must_reference_an_area_in_the_same_branch(): void
+    public function test_route_can_reference_an_area_of_any_branch(): void
     {
         $otherBranchArea = MArea::create([
             'name' => 'Remote Area',
@@ -160,11 +160,12 @@ class MasterRegistryCrudTest extends TestCase
 
         Sanctum::actingAs($this->hqAdmin);
 
+        // Areas and routes are shared by all branches.
         $this->postJson('/api/v1/routes', [
-            'name' => 'Invalid Route',
+            'name' => 'Remote Route',
             'area_id' => $otherBranchArea->id,
-        ])->assertUnprocessable()
-            ->assertJsonValidationErrors('area_id');
+        ])->assertCreated()
+            ->assertJsonPath('data.area.name', 'Remote Area');
 
         $hqArea = MArea::create([
             'name' => 'Colombo',

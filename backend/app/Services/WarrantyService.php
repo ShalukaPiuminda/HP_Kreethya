@@ -11,6 +11,7 @@ use App\Models\THirePurchaseReturnSum;
 use App\Models\THirePurchaseSum;
 use App\Models\TInvoiceDeil;
 use App\Models\TInvoiceSum;
+use App\Models\TItemMovement;
 use App\Models\TItemSerialMovement;
 use App\Models\TPurchasesDetail;
 use App\Models\TPurchasesSum;
@@ -489,16 +490,24 @@ class WarrantyService
     {
         $items = Item::query()
             ->where('has_warranty', true)
-            ->when($BC, fn ($query) => $query->where('BC', $BC))
             ->get();
         $records = 0;
 
+        // Items are shared by all branches; warranties are rebuilt per branch that moved the item.
         foreach ($items as $item) {
-            DB::transaction(function () use ($item, &$records) {
-                $records += $item->is_serialized
-                    ? $this->backfillSerialItem($item)
-                    : $this->backfillNonSerialItem($item);
-            });
+            $branches = TItemMovement::query()
+                ->where('item_code', $item->item_code)
+                ->when($BC, fn ($query) => $query->where('BC', $BC))
+                ->distinct()
+                ->pluck('BC');
+
+            foreach ($branches as $branch) {
+                DB::transaction(function () use ($item, $branch, &$records) {
+                    $records += $item->is_serialized
+                        ? $this->backfillSerialItem($item, (string) $branch)
+                        : $this->backfillNonSerialItem($item, (string) $branch);
+                });
+            }
         }
 
         return $records;
@@ -609,7 +618,7 @@ class WarrantyService
             ->get(['id', 'ticket_no', 'return_date', 'status', 'is_warranty', 'problem_description']);
 
         $supplierName = $warranty?->supplier_code
-            ? Supplier::query()->where('BC', $BC)->where('Code', $warranty->supplier_code)->value('name')
+            ? Supplier::query()->where('Code', $warranty->supplier_code)->value('name')
             : null;
 
         return [
@@ -646,10 +655,9 @@ class WarrantyService
         ];
     }
 
-    private function backfillSerialItem(Item $item): int
+    private function backfillSerialItem(Item $item, string $BC): int
     {
         $records = 0;
-        $BC = $item->BC;
 
         // Replaying the ledger resets each unit, so remember cancellations and re-apply them.
         $cancelled = SerialWarranty::query()
@@ -734,9 +742,8 @@ class WarrantyService
         return $records;
     }
 
-    private function backfillNonSerialItem(Item $item): int
+    private function backfillNonSerialItem(Item $item, string $BC): int
     {
-        $BC = $item->BC;
 
         // Rebuild from scratch, but keep lines that have claims attached or were cancelled.
         $claimedIds = WarrantyClaim::query()->where('BC', $BC)->whereNotNull('serial_warranty_id')->pluck('serial_warranty_id')
@@ -863,7 +870,6 @@ class WarrantyService
     private function itemsByCode(Collection $itemCodes, string $BC): Collection
     {
         return Item::query()
-            ->where('BC', $BC)
             ->whereIn('item_code', $itemCodes)
             ->get()
             ->keyBy('item_code');

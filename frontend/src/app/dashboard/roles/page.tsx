@@ -146,6 +146,18 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
       description: 'Correct stock to a physical count with a required reason and note.',
       coverage: ['Stock adjustments', 'Adjustment log'],
     },
+    {
+      module: 'branch-transfers',
+      label: 'Branch Transfers',
+      description: 'Send stock to another branch and receive stock sent to this branch.',
+      coverage: ['Transfer list (read)', 'Send stock (create)', 'Receive, reject or cancel (update)'],
+    },
+    {
+      module: 'branch-view-all',
+      label: 'All-branch View',
+      description: 'See reports, the dashboard, financial statements and lists for all assigned branches, or chosen ones, at once. Read only: work is still done in the active branch.',
+      coverage: ['Branch selector on reports, dashboard, statements and lists (read)'],
+    },
       {
         module: 'suppliers',
         label: 'Suppliers',

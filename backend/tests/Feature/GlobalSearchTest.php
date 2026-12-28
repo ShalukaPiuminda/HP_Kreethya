@@ -102,16 +102,16 @@ class GlobalSearchTest extends TestCase
         $this->assertSame('/dashboard/warranty-lookup?serial=SN-ABC-1', $serials[0]['href']);
     }
 
-    public function test_other_branch_records_are_excluded(): void
+    public function test_other_branch_documents_are_excluded_but_customers_are_shared(): void
     {
         $this->actingAsAdmin();
         $this->customer('CUS-0201', 'Local Person', '911111111V', '0711111111');
         $this->customer('CUS-0202', 'Remote Person', '922222222V', '0722222222', 'BR02');
         $this->invoice('INV-R-1', 'Remote', 'BR02');
 
+        // Customers are shared by all branches; invoices belong to the branch that made them.
         $results = $this->search('Person');
-        $this->assertCount(1, $results['customers']);
-        $this->assertSame('Local Person', $results['customers'][0]['title']);
+        $this->assertCount(2, $results['customers']);
         $this->assertArrayNotHasKey('sales', $this->search('INV-R'));
     }
 

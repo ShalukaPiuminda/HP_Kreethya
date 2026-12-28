@@ -201,7 +201,7 @@ class WarrantyClaimController extends BaseController
         $branchCode = $request->user()->BC;
         $validated = $request->validate([
             'claim_date' => ['required', 'date'],
-            'item_code' => ['required', 'string', Rule::exists('items', 'item_code')->where('BC', $branchCode)],
+            'item_code' => ['required', 'string', Rule::exists('items', 'item_code')],
             'item_serial_no' => ['nullable', 'required_without:serial_warranty_id', 'string', 'max:100'],
             'serial_warranty_id' => ['nullable', 'required_without:item_serial_no', 'integer'],
             'qty' => ['nullable', 'integer', 'min:1'],
@@ -293,7 +293,7 @@ class WarrantyClaimController extends BaseController
         }
 
         $validated = $request->validate([
-            'customer_code' => ['nullable', 'string', Rule::exists('customers', 'Code')->where('BC', $user->BC)],
+            'customer_code' => ['nullable', 'string', Rule::exists('customers', 'Code')],
             'action_date' => ['nullable', 'date'],
             'expected_completion_date' => ['nullable', 'date'],
             'note' => ['nullable', 'string', 'max:1000'],

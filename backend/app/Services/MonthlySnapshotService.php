@@ -35,7 +35,10 @@ class MonthlySnapshotService
     /** Branch codes that have a chart of accounts (i.e. are set up for trading). */
     public function branches(): array
     {
-        return DB::table('m_chartof_accounts')->distinct()->orderBy('BC')->pluck('BC')->filter()->values()->all();
+        // The chart is shared, so branches come from the branch list plus any branch with ledger postings.
+        return DB::table('branch_dels')->pluck('bccode')
+            ->merge(DB::table('t_account_trans')->distinct()->pluck('BC'))
+            ->filter()->unique()->sort()->values()->all();
     }
 
     public function snapshot(string $bc, Carbon $period, ?User $user = null): MonthlySnapshot

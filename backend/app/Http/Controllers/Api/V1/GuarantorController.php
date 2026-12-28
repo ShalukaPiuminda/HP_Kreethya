@@ -28,6 +28,11 @@ class GuarantorController extends GeneratedCodeCrudController
         return 'GUA';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         return [

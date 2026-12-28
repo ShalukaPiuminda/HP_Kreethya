@@ -40,10 +40,17 @@ class BalanceSheetService
     private const BALANCE_SHEET_CATEGORIES = ['Assets', 'Liabilities', 'Equity'];
     private const PROFIT_CATEGORIES = ['Income', 'Expenses'];
 
-    public function build(User $user, string $asOf, ?string $compareTo, int $yearStartMonth): array
+    /** Branches the statement combines (set per build). */
+    private array $branches = [];
+
+    /**
+     * @param  array<int, string>|null  $branches  branches to combine; the user's active branch when null
+     */
+    public function build(User $user, string $asOf, ?string $compareTo, int $yearStartMonth, ?array $branches = null): array
     {
+        // The chart is shared, so several branches add up account by account.
+        $this->branches = $branches ?: [$user->BC];
         $accounts = MChartofAccount::query()
-            ->where('BC', $user->BC)
             ->with('type.category')
             ->orderBy('code')
             ->get();
@@ -73,6 +80,7 @@ class BalanceSheetService
             'totals' => $this->totals($sections, 'total'),
             'compare_totals' => $compare ? $this->totals($sections, 'compare_total') : null,
             'unclassified' => $current['unclassified'],
+            'branches' => $this->branches,
         ];
     }
 
@@ -135,7 +143,7 @@ class BalanceSheetService
     private function netByAccount(User $user, string $date): array
     {
         return TAccountTran::query()
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->branches)
             ->whereDateIndexed('Ddate', '<=', $date)
             ->selectRaw('AccCode, SUM(dr_amount) - SUM(cr_amount) as net')
             ->groupBy('AccCode')

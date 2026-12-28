@@ -82,6 +82,8 @@ export interface SalesInvoice {
   id: number;
   warranties?: SerialWarranty[];
   Invoice_no: string;
+  /** Branch of the invoice (shown when several branches are listed). */
+  BC?: string;
   reference_no: string | null;
   Invoice_date: string;
   customer_code: string;
@@ -138,6 +140,14 @@ export interface CustomerOutstanding {
   hp_outstanding: number;
   total_account_outstanding: number;
   net_balance: number;
+  /** Dues this customer owes to other branches (customers are shared; their dues stay per branch). */
+  other_branches?: Array<{
+    BC: string;
+    branch_name: string | null;
+    sales_outstanding: number;
+    hp_outstanding: number;
+    total_outstanding: number;
+  }>;
   invoices: CustomerOutstandingInvoice[];
   hp_agreements: Array<{
     invoice_no: string;
@@ -181,6 +191,8 @@ export interface CustomerPaymentAllocation {
 export interface CustomerPayment {
   id: number;
   Payment_no: string;
+  /** Branch of the receipt (shown when several branches are listed). */
+  BC?: string;
   Payment_date: string;
   Customer_NIC: string | null;
   Customer_Name: string | null;

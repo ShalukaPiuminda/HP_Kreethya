@@ -43,6 +43,8 @@ import { builtInReport, type BuiltInReportKey } from '@/lib/report-catalog';
 import { SearchSelect } from '@/components/search-select';
 import { BalanceSheetReport } from '@/components/balance-sheet-report';
 import { useConfirm } from '@/components/confirm-dialog';
+import { BranchBadge } from '@/components/branch-switcher';
+import { useBranchScope } from '@/lib/branch-scope';
 
 type Tab = BuiltInReportKey;
 
@@ -86,6 +88,7 @@ function BuiltInReportRoute() {
 
 function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; initialTo: string }) {
   const { hasPermission } = useAuth();
+  const { withBranches } = useBranchScope();
   const params = useParams<{ report: string }>();
   const meta = builtInReport(params.report);
   const tab: Tab = meta?.key ?? 'overview';
@@ -116,7 +119,7 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
 
   const loadOptions = useCallback(async () => {
     try {
-      const response = await api.get<ReportOptions>('/v1/reports/options');
+      const response = await api.get<ReportOptions>(withBranches('/v1/reports/options'));
       const nextOptions = response.data || null;
       setOptions(nextOptions);
       setFilters((current) => ({
@@ -129,15 +132,15 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
     } catch (error) {
       setNotice({ type: 'error', text: getApiErrorMessage(error) });
     }
-  }, []);
+  }, [withBranches]);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       if (tab === 'overview' || tab === 'trial' || tab === 'day-end') {
         const [overviewResponse, trialResponse, dayEndResponse] = await Promise.all([
-          api.get<OverviewReport>(`/v1/reports/overview?from=${filters.from}&to=${filters.to}`),
-          api.get<TrialBalance>(`/v1/reports/trial-balance?to=${filters.to}`),
+          api.get<OverviewReport>(withBranches(`/v1/reports/overview?from=${filters.from}&to=${filters.to}`)),
+          api.get<TrialBalance>(withBranches(`/v1/reports/trial-balance?to=${filters.to}`)),
           api.getAll<DayEndRecord>('/v1/reports/day-ends'),
         ]);
         setOverview(overviewResponse.data || null);
@@ -149,7 +152,7 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
           item_code: filters.item_code,
           store_id: filters.store_id,
         });
-        const response = await api.get<StockInHandReport>(`/v1/reports/stock-in-hand?${params}`);
+        const response = await api.get<StockInHandReport>(withBranches(`/v1/reports/stock-in-hand?${params}`));
         setStockReport(response.data || null);
       } else if (tab === 'bin-card') {
         if (!filters.item_code) {
@@ -162,7 +165,7 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
           from: filters.from,
           to: filters.to,
         });
-        const response = await api.get<BinCardReport>(`/v1/reports/bin-card?${params}`);
+        const response = await api.get<BinCardReport>(withBranches(`/v1/reports/bin-card?${params}`));
         setBinCardReport(response.data || null);
       } else if (tab === 'grn') {
         const params = buildQuery({
@@ -174,7 +177,7 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
           item_code: filters.item_code,
           store_id: filters.store_id,
         });
-        const response = await api.get<TransactionReport<PurchaseSummaryRow, PurchaseDetailRow>>(`/v1/reports/purchases?${params}`);
+        const response = await api.get<TransactionReport<PurchaseSummaryRow, PurchaseDetailRow>>(withBranches(`/v1/reports/purchases?${params}`));
         setPurchaseReport(response.data || null);
       } else if (tab === 'sales') {
         const params = buildQuery({
@@ -186,7 +189,7 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
           item_code: filters.item_code,
           store_id: filters.store_id,
         });
-        const response = await api.get<TransactionReport<SalesSummaryRow, SalesDetailRow>>(`/v1/reports/sales?${params}`);
+        const response = await api.get<TransactionReport<SalesSummaryRow, SalesDetailRow>>(withBranches(`/v1/reports/sales?${params}`));
         setSalesReport(response.data || null);
       } else if (tab === 'hire-purchase') {
         const params = buildQuery({
@@ -199,7 +202,7 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
           store_id: filters.store_id,
           status: filters.status,
         });
-        const response = await api.get<TransactionReport<HirePurchaseSummaryRow, HirePurchaseDetailRow>>(`/v1/reports/hire-purchase?${params}`);
+        const response = await api.get<TransactionReport<HirePurchaseSummaryRow, HirePurchaseDetailRow>>(withBranches(`/v1/reports/hire-purchase?${params}`));
         setHirePurchaseReport(response.data || null);
       } else if (tab === 'cash-in-out') {
         const params = buildQuery({
@@ -207,7 +210,7 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
           to: filters.to,
           account_code: filters.account_code,
         });
-        const response = await api.get<CashFlowReport>(`/v1/reports/cash-flow?${params}`);
+        const response = await api.get<CashFlowReport>(withBranches(`/v1/reports/cash-flow?${params}`));
         setCashFlowReport(response.data || null);
       }
     } catch (error) {
@@ -215,7 +218,7 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
     } finally {
       setLoading(false);
     }
-  }, [filters, tab]);
+  }, [filters, tab, withBranches]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -254,15 +257,17 @@ function BuiltInReportView({ initialFrom, initialTo }: { initialFrom: string; in
         description={meta.description}
         icon={ChartNoAxesCombined}
         actions={
-          hasPermission('reports', 'can_create') ? (
-            <button
-              onClick={() => setCloseOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white"
-            >
-              <CalendarCheck2 className="h-4 w-4" />
-              Close business day
-            </button>
-          ) : null
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {hasPermission('reports', 'can_create') ? (
+              <button
+                onClick={() => setCloseOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white"
+              >
+                <CalendarCheck2 className="h-4 w-4" />
+                Close business day
+              </button>
+            ) : null}
+          </div>
         }
       />
 
@@ -979,7 +984,7 @@ function PurchasesView({ report }: { report: TransactionReport<PurchaseSummaryRo
         title={`Goods Received Notes · ${report.mode === 'summary' ? 'Summary' : 'Detail'}`}
         subtitle="Supplier receipts with batch, free-issue, and serial visibility."
         rows={report.rows as Array<PurchaseSummaryRow | PurchaseDetailRow>}
-        columns={(report.mode === 'summary' ? summaryColumns : detailColumns) as Array<ReportColumn<PurchaseSummaryRow | PurchaseDetailRow>>}
+        columns={withBranchColumn((report.mode === 'summary' ? summaryColumns : detailColumns) as Array<ReportColumn<PurchaseSummaryRow | PurchaseDetailRow>>, report.rows as Array<{ BC?: string }>)}
         emptyLabel="No purchase receipts found."
         exportName={`grn-${report.mode}`}
         initialSortKey="invoice_no"
@@ -1039,7 +1044,7 @@ function SalesView({ report }: { report: TransactionReport<SalesSummaryRow, Sale
         title={`Sales report · ${report.mode === 'summary' ? 'Summary' : 'Detail'}`}
         subtitle="Sortable sales output with batch pricing, serial traceability, and payment breakdowns."
         rows={report.rows as Array<SalesSummaryRow | SalesDetailRow>}
-        columns={(report.mode === 'summary' ? summaryColumns : detailColumns) as Array<ReportColumn<SalesSummaryRow | SalesDetailRow>>}
+        columns={withBranchColumn((report.mode === 'summary' ? summaryColumns : detailColumns) as Array<ReportColumn<SalesSummaryRow | SalesDetailRow>>, report.rows as Array<{ BC?: string }>)}
         emptyLabel="No sales found."
         exportName={`sales-${report.mode}`}
         initialSortKey="invoice_no"
@@ -1100,7 +1105,7 @@ function HirePurchaseView({ report }: { report: TransactionReport<HirePurchaseSu
         title={`Hire purchase report · ${report.mode === 'summary' ? 'Summary' : 'Detail'}`}
         subtitle="Agreement-level and line-level reporting with status, batch, serial, and outstanding balances."
         rows={report.rows as Array<HirePurchaseSummaryRow | HirePurchaseDetailRow>}
-        columns={(report.mode === 'summary' ? summaryColumns : detailColumns) as Array<ReportColumn<HirePurchaseSummaryRow | HirePurchaseDetailRow>>}
+        columns={withBranchColumn((report.mode === 'summary' ? summaryColumns : detailColumns) as Array<ReportColumn<HirePurchaseSummaryRow | HirePurchaseDetailRow>>, report.rows as Array<{ BC?: string }>)}
         emptyLabel="No hire purchase records found."
         exportName={`hire-purchase-${report.mode}`}
         initialSortKey={report.mode === 'summary' ? 'agreement_no' : 'invoice_no'}
@@ -1363,6 +1368,28 @@ function numberColumn<T = unknown>(key: string, label: string, accessor: (row: T
     exportValue: accessor,
     render: (row) => <span className="font-semibold">{accessor(row)}</span>,
   };
+}
+
+/**
+ * Combined branches: put a Branch column first. Rows carry their branch code (BC) from the API;
+ * with one branch the table is unchanged.
+ */
+function withBranchColumn<T>(columns: ReportColumn<T>[], rows: Array<{ BC?: string }>): ReportColumn<T>[] {
+  const branches = new Set(rows.map((row) => row.BC).filter(Boolean));
+  if (branches.size < 2) return columns;
+  const branchOf = (row: T) => (row as { BC?: string }).BC ?? '';
+
+  return [
+    {
+      key: 'BC',
+      label: 'Branch',
+      sortable: true,
+      sortValue: branchOf,
+      exportValue: branchOf,
+      render: (row) => <BranchBadge code={branchOf(row)} />,
+    },
+    ...columns,
+  ];
 }
 
 function textColumn<T = unknown>(key: string, label: string, accessor: (row: T) => string): ReportColumn<T> {

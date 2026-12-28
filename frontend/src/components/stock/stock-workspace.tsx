@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { OtherBranchStock } from '@/components/stock/other-branch-stock';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -714,7 +715,7 @@ function StockRow({
               onClick={onToggle}
               className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
             >
-              {expanded ? 'Hide Details' : 'View Details'}
+              {expanded ? 'Hide Details' : item.total_qty <= 0 ? 'Other Branches' : 'View Details'}
             </button>
           </div>
         </td>
@@ -737,6 +738,11 @@ function StockRow({
                       <div className="text-lg font-bold text-slate-900">{store.qty_in_hand}</div>
                     </div>
                   ))}
+                </div>
+
+                <h3 className="mt-5 text-sm font-bold text-slate-800">Other Branches</h3>
+                <div className="mt-3">
+                  <OtherBranchStock itemCode={item.item_code} />
                 </div>
 
                 {item.is_batch && (

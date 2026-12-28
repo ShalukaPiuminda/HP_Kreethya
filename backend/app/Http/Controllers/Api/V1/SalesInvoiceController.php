@@ -21,7 +21,8 @@ class SalesInvoiceController extends BaseController
     public function index(Request $request)
     {
         $filtered = TInvoiceSum::query()
-            ->where('BC', $request->user()->BC)
+            // One branch by default; managers may list several (read-only).
+            ->whereIn('BC', \App\Support\BranchScope::codes($request))
             ->where('is_opening', false)
             ->when($request->query('search'), function ($query, string $search) {
                 $query->where(function ($nested) use ($search) {
@@ -74,7 +75,7 @@ class SalesInvoiceController extends BaseController
     {
         $invoice = TInvoiceSum::query()
             ->whereKey($salesInvoice)
-            ->where('BC', $request->user()->BC)
+            ->whereIn('BC', \App\Support\BranchScope::readable($request->user()))
             ->with([
                 'customer',
                 'store',
@@ -87,6 +88,7 @@ class SalesInvoiceController extends BaseController
                 'advanceAllocations.advance',
             ])
             ->firstOrFail();
+        $invoice->setAttribute('read_only_other_branch', $invoice->BC !== $request->user()->BC);
 
         return $this->successResponse($invoice);
     }
@@ -116,7 +118,7 @@ class SalesInvoiceController extends BaseController
     {
         $invoice = TInvoiceSum::query()
             ->whereKey($salesInvoice)
-            ->where('BC', $request->user()->BC)
+            ->whereIn('BC', \App\Support\BranchScope::readable($request->user()))
             ->with([
                 'customer',
                 'store',
@@ -149,7 +151,7 @@ class SalesInvoiceController extends BaseController
             'customer_code' => [
                 'required',
                 'string',
-                Rule::exists('customers', 'Code')->where('BC', $branchCode),
+                Rule::exists('customers', 'Code'),
             ],
             'store_id' => [
                 'required',
@@ -173,7 +175,7 @@ class SalesInvoiceController extends BaseController
             'items.*.item_code' => [
                 'required',
                 'string',
-                Rule::exists('items', 'item_code')->where('BC', $branchCode),
+                Rule::exists('items', 'item_code'),
             ],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],

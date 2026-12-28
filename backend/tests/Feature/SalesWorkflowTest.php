@@ -345,7 +345,7 @@ class SalesWorkflowTest extends TestCase
             ->assertJsonValidationErrors('items.0.unit_price');
     }
 
-    public function test_sales_workflow_rejects_other_branch_customer_and_store(): void
+    public function test_customer_registered_in_another_branch_pays_an_advance_held_by_this_branch(): void
     {
         $otherCustomer = Customer::create([
             'Code' => 'CUST-BR02',
@@ -356,13 +356,23 @@ class SalesWorkflowTest extends TestCase
             'UID' => 'branch-admin',
         ]);
 
+        // Customers are shared by all branches.
         $this->postJson('/api/v1/customer-advances', [
             'payment_date' => '2026-06-14',
             'customer_code' => $otherCustomer->Code,
             'amount' => 100,
             'cash_payment' => 100,
-        ])->assertUnprocessable()
-            ->assertJsonValidationErrors('customer_code');
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('t_advanc_cus_payments', ['customer_code' => 'CUST-BR02', 'BC' => 'HQ', 'remaining_amount' => 100]);
+        $this->getJson("/api/v1/customers/{$otherCustomer->id}")
+            ->assertOk()
+            ->assertJsonPath('data.advance_balance', '100.00')
+            ->assertJsonPath('data.advance_balance_all_branches', '100.00');
+
+        // The advance is cash held by HQ: BR02 cannot spend it.
+        $this->assertSame(0.0, $otherCustomer->fresh()->advanceBalanceIn('BR02'));
+        $this->assertSame(100.0, $otherCustomer->fresh()->advanceBalanceIn('HQ'));
     }
 
     public function test_paid_sales_return_restores_stock_and_records_refund(): void

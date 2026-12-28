@@ -14,6 +14,7 @@ import { useAuth } from '@/lib/auth-context';
 import { formatCurrency } from '@/lib/inventory';
 import { displayDate } from '@/lib/purchases';
 import type { CreditCustomer, CustomerOutstanding } from '@/lib/sales';
+import { useBranchScope } from '@/lib/branch-scope';
 
 type AgeFilter = 'all' | '0-30' | '31-60' | '61-90' | '90+';
 
@@ -45,6 +46,7 @@ function ageTone(days: number) {
 export default function CreditCustomersPage() {
   const { hasPermission } = useAuth();
   const canRead = hasPermission('sales', 'can_read');
+  const { withBranches } = useBranchScope();
 
   const [rows, setRows] = useState<CreditCustomer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,7 +64,7 @@ export default function CreditCustomersPage() {
     setLoading(true);
     setError(null);
     try {
-      const response = await api.get<CreditCustomer[]>('/v1/customer-payments/credit-customers');
+      const response = await api.get<CreditCustomer[]>(withBranches('/v1/customer-payments/credit-customers'));
       setRows(response.data ?? []);
       setDetails({});
     } catch (err) {
@@ -70,7 +72,7 @@ export default function CreditCustomersPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead]);
+  }, [canRead, withBranches]);
 
   useEffect(() => {
     const timer = window.setTimeout(loadData, 0);
@@ -126,9 +128,11 @@ export default function CreditCustomersPage() {
         description="Customers with unpaid balances on credit sales invoices, oldest debt age and last payment. HP balances are tracked in the Hire Purchase module."
         icon={UserRoundCheck}
         actions={
+          <div className="flex flex-wrap items-center justify-end gap-2">
           <Link href="/dashboard/customer-payments" className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-200 transition hover:bg-indigo-700">
             Receive Payment
           </Link>
+          </div>
         }
       />
 

@@ -203,7 +203,6 @@ class HpSeizureService
             $values = collect($data['items'] ?? [])->keyBy(fn (array $row) => (int) $row['id']);
             $details = $seizure->details()->get();
             $items = Item::query()
-                ->where('BC', $user->BC)
                 ->whereIn('item_code', $details->pluck('item_code'))
                 ->get()
                 ->keyBy('item_code');
@@ -351,7 +350,6 @@ class HpSeizureService
             ->where('invoice_no', $seizure->invoice_no)
             ->firstOrFail();
         $guarantors = MGuarantor::query()
-            ->where('BC', $user->BC)
             ->whereIn('Code', array_filter([$agreement->guarantor_1_code, $agreement->guarantor_2_code]))
             ->get(['Code', 'name', 'NIC', 'phone', 'address']);
         ['company' => $company, 'branch' => $branch] = $this->reminderLetters->letterhead($user->BC);
@@ -565,7 +563,6 @@ class HpSeizureService
         }
         $codes = $details->pluck('item_code')->unique();
         $items = Item::query()
-            ->where('BC', $user->BC)
             ->whereIn('item_code', $codes)
             ->get(['item_code', 'is_batch', 'is_serialized', 'standard_purchase_price', 'standard_sales_price'])
             ->keyBy('item_code');

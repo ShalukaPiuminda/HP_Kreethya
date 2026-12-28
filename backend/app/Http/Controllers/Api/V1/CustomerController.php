@@ -40,6 +40,11 @@ class CustomerController extends GeneratedCodeCrudController
         return 'CUST';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         return [
@@ -55,8 +60,8 @@ class CustomerController extends GeneratedCodeCrudController
             'phone2' => $this->phoneRules($model, 'phone2'),
             'address' => ['nullable', 'string'],
             // Optional; both must belong to this branch, and the route to the area.
-            'area_id' => ['nullable', 'integer', Rule::exists('m_areas', 'id')->where('BC', $this->branchCode())],
-            'route_id' => ['nullable', 'integer', Rule::exists('m_routes', 'id')->where('BC', $this->branchCode())],
+            'area_id' => ['nullable', 'integer', Rule::exists('m_areas', 'id')],
+            'route_id' => ['nullable', 'integer', Rule::exists('m_routes', 'id')],
             'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
             'location_note' => ['nullable', 'string', 'max:500'],
@@ -85,16 +90,32 @@ class CustomerController extends GeneratedCodeCrudController
     }
 
     /**
+     * advance_balance is sent as the advance this branch can spend (advances are cash held by the
+     * branch that took them); advance_balance_all_branches is the customer's total.
+     */
+    protected function presentRecords(iterable $records): void
+    {
+        $records = collect($records)->filter();
+        if ($records->isEmpty()) {
+            return;
+        }
+
+        $branch = Customer::advanceBalancesIn($this->branchCode(), $records->pluck('Code'));
+        foreach ($records as $record) {
+            $record->setAttribute('advance_balance_all_branches', $record->advance_balance);
+            $record->setAttribute('advance_balance', $branch[$record->Code] ?? 0.0);
+        }
+    }
+
+    /**
      * Areas and their routes for the customer forms. Served under the customers
      * permission, so users without access to the Areas & Routes screen can pick one.
      */
     public function areaOptions(): JsonResponse
     {
         $areas = MArea::query()
-            ->where('BC', $this->branchCode())
             ->with(['routes' => fn ($query) => $query
                 ->select('id', 'name', 'area_id')
-                ->where('BC', $this->branchCode())
                 ->orderBy('name')])
             ->orderBy('name')
             ->get(['id', 'name']);
@@ -163,8 +184,11 @@ class CustomerController extends GeneratedCodeCrudController
             return $record;
         });
 
+        $created = $this->findRecord($record->getKey());
+        $this->presentRecords([$created]);
+
         return $this->successResponse(
-            $this->findRecord($record->getKey()),
+            $created,
             'Customer created successfully.',
             201
         );
@@ -176,6 +200,8 @@ class CustomerController extends GeneratedCodeCrudController
 
         // Re-read so the response carries the fresh is_guarantor / nic_locked flags.
         if ($response->getStatusCode() === 200 && ($record = $this->findRecord($id))) {
+            $this->presentRecords([$record]);
+
             return $this->successResponse($record, 'Customer updated successfully.');
         }
 

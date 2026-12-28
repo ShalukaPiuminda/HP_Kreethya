@@ -20,6 +20,11 @@ class RouteController extends BranchScopedCrudController
         return 'route';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         return [
@@ -27,8 +32,7 @@ class RouteController extends BranchScopedCrudController
             'area_id' => [
                 $model ? 'sometimes' : 'required',
                 'integer',
-                Rule::exists('m_areas', 'id')
-                    ->where('BC', $this->branchCode()),
+                Rule::exists('m_areas', 'id'),
             ],
         ];
     }

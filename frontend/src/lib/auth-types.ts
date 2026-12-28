@@ -43,12 +43,22 @@ export type FeatureMap = Partial<Record<FeatureKey, boolean>> & {
   sms_setup?: boolean;
 };
 
+export interface BranchOption {
+  bccode: string;
+  name: string;
+}
+
 export interface AuthUser {
   id: number;
   username: string;
   email: string;
   role_id: number;
+  /** The branch the user is working in now. Every branch-scoped screen follows it. */
   BC: string;
+  /** Active branches this user may switch to (includes BC). */
+  branches?: BranchOption[];
+  /** May look at several branches at once on reports, dashboards, statements and lists (read only). */
+  can_view_all_branches?: boolean;
   /** Hidden vendor account that switches paid features on and off. */
   is_developer?: boolean;
   role: {

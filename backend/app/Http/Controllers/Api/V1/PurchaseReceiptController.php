@@ -134,7 +134,7 @@ class PurchaseReceiptController extends BaseController
             'supplier_code' => [
                 'required',
                 'string',
-                Rule::exists('suppliers', 'Code')->where('BC', $branchCode),
+                Rule::exists('suppliers', 'Code'),
             ],
             'purchase_order_no' => [
                 'nullable',
@@ -155,7 +155,7 @@ class PurchaseReceiptController extends BaseController
                 'required',
                 'string',
                 'distinct',
-                Rule::exists('items', 'item_code')->where('BC', $branchCode),
+                Rule::exists('items', 'item_code'),
             ],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.free_qty' => ['nullable', 'integer', 'min:0'],

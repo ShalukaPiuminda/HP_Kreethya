@@ -3,7 +3,12 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\BranchDel;
+use App\Models\Store;
+use App\Models\UserBranch;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class BranchController extends BranchScopedCrudController
@@ -52,6 +57,27 @@ class BranchController extends BranchScopedCrudController
         }
 
         return parent::prepareValidatedData($validated, $model);
+    }
+
+    /**
+     * A new branch is usable at once: its creator may switch to it, and it has a store to receive stock into.
+     */
+    public function store(Request $request): JsonResponse
+    {
+        return DB::transaction(function () use ($request) {
+            $response = parent::store($request);
+            $bc = (string) ($response->getData(true)['data']['bccode'] ?? '');
+
+            if ($bc !== '') {
+                UserBranch::firstOrCreate(['user_id' => auth()->id(), 'BC' => $bc]);
+                Store::firstOrCreate(
+                    ['name' => 'Main Store', 'BC' => $bc],
+                    ['location' => null, 'UID' => auth()->user()->username]
+                );
+            }
+
+            return $response;
+        });
     }
 
     protected function searchableColumns(): array

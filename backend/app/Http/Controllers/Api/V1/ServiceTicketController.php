@@ -293,12 +293,12 @@ class ServiceTicketController extends BaseController
             'customer_code' => [
                 $required,
                 'string',
-                Rule::exists('customers', 'Code')->where('BC', $request->user()->BC),
+                Rule::exists('customers', 'Code'),
             ],
             'item_code' => [
                 $required,
                 'string',
-                Rule::exists('items', 'item_code')->where('BC', $request->user()->BC),
+                Rule::exists('items', 'item_code'),
             ],
             'item_serial_no' => ['nullable', 'string', 'max:100'],
             'problem_description' => [$required, 'string', 'max:5000'],

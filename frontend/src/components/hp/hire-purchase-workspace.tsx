@@ -54,6 +54,8 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { BranchBadge } from '@/components/branch-switcher';
+import { useBranchScope } from '@/lib/branch-scope';
 import { useUrlQuery } from '@/lib/url-query';
 import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { parseSerialNumbers, type StockItem } from '@/lib/inventory';
@@ -495,6 +497,8 @@ function discountAmount(baseAmount: number, value: string, type: 'amount' | 'per
  */
 export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: boolean } = {}) {
   const { hasPermission, featureEnabled, isSuperAdmin, isDeveloper } = useAuth();
+  // Managers may list several branches' agreements; another branch's agreement opens read only.
+  const { withBranches } = useBranchScope();
   const [agreements, setAgreements] = useState<HpAgreement[]>([]);
   const [options, setOptions] = useState<HpOptions | null>(null);
   const [summary, setSummary] = useState<HpSummary | null>(null);
@@ -523,14 +527,14 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
       if (status) query.set('status', status);
       if (agreementType) query.set('type', agreementType);
       const listPath = query.toString() ? `/v1/hp?${query}` : '/v1/hp';
-      const list = await api.getAll<HpAgreement>(listPath);
+      const list = await api.getAll<HpAgreement>(withBranches(listPath));
       setAgreements(list.data || []);
     } catch (error) {
       setNotice({ type: 'error', text: getApiErrorMessage(error, 'Unable to load hire purchase agreements.') });
     } finally {
       setLoading(false);
     }
-  }, [search, status, agreementType]);
+  }, [search, status, agreementType, withBranches]);
 
   const loadMeta = useCallback(async () => {
     try {
@@ -616,7 +620,8 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
           : 'Create stock-backed contracts, import opening agreements, review repayment schedules, manage returns, and settle agreements through pay-at-once.'}
         icon={ScrollText}
         actions={
-          hasPermission('hire-purchase', 'can_create') ? (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+          {hasPermission('hire-purchase', 'can_create') ? (
             <div className="flex flex-wrap gap-2">
               <button onClick={() => setOpeningOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
                 <Plus className="h-4 w-4" /> Opening HP
@@ -634,7 +639,8 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
                 <Plus className="h-4 w-4" /> New agreement
               </button>}
             </div>
-          ) : null
+          ) : null}
+          </div>
         }
       />
 
@@ -693,7 +699,7 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
               ) : agreements.map((agreement) => (
                 <tr key={agreement.id} className="hover:bg-slate-50/70">
                   <td className="px-5 py-4">
-                    <div className="font-semibold text-slate-900">{agreement.agreement_no}</div>
+                    <div className="flex items-center gap-1.5 font-semibold text-slate-900">{agreement.agreement_no}<BranchBadge code={agreement.BC} /></div>
                     <div className="text-xs text-slate-500">{shortDate(agreement.invoice_date)} · {agreement.schema_type}</div>
                     {agreement.is_opening && (
                       <div
@@ -771,11 +777,12 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
       {selected && (
         <AgreementDetail
           agreement={selected}
-          canUpdate={hasPermission('hire-purchase', 'can_update')}
-          canEdit={featureEnabled('hp_agreement_edit') && hasPermission(HP_EDIT_MODULE, 'can_update')}
-          canReschedule={hasPermission(HP_RESCHEDULE_MODULE, 'can_create')}
+          // Another branch's agreement is view only: switch branch to work on it.
+          canUpdate={!selected.read_only_other_branch && hasPermission('hire-purchase', 'can_update')}
+          canEdit={!selected.read_only_other_branch && featureEnabled('hp_agreement_edit') && hasPermission(HP_EDIT_MODULE, 'can_update')}
+          canReschedule={!selected.read_only_other_branch && hasPermission(HP_RESCHEDULE_MODULE, 'can_create')}
           // Issuing a seizing order is restricted to the developer and Super Admin accounts.
-          canSeize={isDeveloper || isSuperAdmin}
+          canSeize={!selected.read_only_other_branch && (isDeveloper || isSuperAdmin)}
           editLoading={editLoading}
           onEdit={() => openEdit(selected)}
           onClose={() => setSelected(null)}

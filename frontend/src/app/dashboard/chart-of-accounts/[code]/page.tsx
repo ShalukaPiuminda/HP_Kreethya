@@ -8,6 +8,8 @@ import { LoadingTableRow, OperationHeader, OperationMetric, OperationNotice, Sta
 import { api, getApiErrorMessage } from '@/lib/api';
 import { type AccountLedger, financeDate, financeMoney, financeToday } from '@/lib/finance';
 import { TablePagination, usePagination } from '@/components/table-pagination';
+import { BranchBadge } from '@/components/branch-switcher';
+import { useBranchScope } from '@/lib/branch-scope';
 
 const monthStart = () => `${financeToday().slice(0, 8)}01`;
 
@@ -26,6 +28,7 @@ export default function AccountLedgerPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pagination = usePagination(ledger?.rows || [], 50);
+  const { withBranches } = useBranchScope();
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -33,14 +36,14 @@ export default function AccountLedgerPage() {
       const query = new URLSearchParams();
       if (from) query.set('from', from);
       if (to) query.set('to', to);
-      const response = await api.get<AccountLedger>(`/v1/accounts/${encodeURIComponent(code)}/ledger?${query}`);
+      const response = await api.get<AccountLedger>(withBranches(`/v1/accounts/${encodeURIComponent(code)}/ledger?${query}`));
       setLedger(response.data || null);
     } catch (loadError) {
       setError(getApiErrorMessage(loadError));
     } finally {
       setLoading(false);
     }
-  }, [code, from, to]);
+  }, [code, from, to, withBranches]);
 
   useEffect(() => {
     const timer = window.setTimeout(load, 0);
@@ -58,7 +61,11 @@ export default function AccountLedgerPage() {
         title={account ? `${account.code} · ${account.description}` : code}
         description="Every posting to this account in the period, with the running balance."
         icon={BookText}
-        actions={account && !account.is_active ? <StatusPill status="inactive" /> : null}
+        actions={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {account && !account.is_active ? <StatusPill status="inactive" /> : null}
+          </div>
+        }
       />
       {error && <OperationNotice type="error">{error}</OperationNotice>}
       <div className="flex flex-wrap items-end gap-3">
@@ -81,7 +88,7 @@ export default function AccountLedgerPage() {
               {loading ? <LoadingTableRow columns={7} label="Loading ledger..." /> : !ledger || ledger.rows.length === 0 ? <tr><td colSpan={7} className="px-5 py-14 text-center text-slate-400">No postings in this period.</td></tr> : pagination.pageItems.map((row) => (
                 <tr key={row.id}>
                   <td className="whitespace-nowrap px-4 py-3">{financeDate(row.date)}</td>
-                  <td className="px-4 py-3"><div className="font-mono text-xs font-semibold">{row.trance_no}</div><div className="text-[11px] text-slate-500">{row.trance_type}</div></td>
+                  <td className="px-4 py-3"><div className="flex items-center gap-1.5 font-mono text-xs font-semibold">{row.trance_no}<BranchBadge code={row.BC} /></div><div className="text-[11px] text-slate-500">{row.trance_type}</div></td>
                   <td className="px-4 py-3 text-xs">{row.source}</td>
                   <td className="px-4 py-3 text-xs text-slate-600">{row.counterparts.length ? row.counterparts.join(', ') : '—'}</td>
                   <td className="px-4 py-3 text-right">{row.debit > 0 ? financeMoney(row.debit) : ''}</td>

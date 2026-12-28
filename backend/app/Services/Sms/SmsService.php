@@ -245,7 +245,6 @@ class SmsService
             if (!NotifyLkClient::normalisePhone($phone) && $invoice->customer_code) {
                 $phone = Customer::query()
                     ->where('Code', $invoice->customer_code)
-                    ->where('BC', $invoice->BC)
                     ->value('phone');
             }
 
@@ -277,7 +276,7 @@ class SmsService
                 return 'disabled';
             }
 
-            $customer = Customer::query()->where('Code', $customerCode)->where('BC', $user->BC)->first();
+            $customer = Customer::query()->where('Code', $customerCode)->first();
             $message = $this->render($settings['templates'][$template], [
                 'customer_name' => $customer?->name ?? '',
                 'invoice_no' => $reference,
@@ -384,7 +383,6 @@ class SmsService
 
         return Customer::query()
             ->where('Code', $agreement->customer_code)
-            ->where('BC', $agreement->BC)
             ->value('phone');
     }
 

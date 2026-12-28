@@ -451,7 +451,6 @@ class BankEntryService
         $this->accountingService->ensureSystemAccounts($user);
         $account = MChartofAccount::query()
             ->where('code', $code)
-            ->where('BC', $user->BC)
             ->where('is_active', true)
             ->first();
         if (! $account) {

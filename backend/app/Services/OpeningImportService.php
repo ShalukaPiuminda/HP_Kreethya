@@ -352,7 +352,8 @@ class OpeningImportService
         };
 
         return $query
-            ->where('BC', $user->BC)
+            // Customers, suppliers and items are shared by every branch; stores and banks are not.
+            ->when(! in_array($kind, ['customer', 'supplier', 'item'], true), fn ($q) => $q->where('BC', $user->BC))
             ->when($search !== '', fn ($q) => $q->where(function ($q) use ($columns, $search) {
                 foreach ($columns as $name) {
                     $q->orWhere($name, 'like', "%{$search}%");
@@ -378,11 +379,11 @@ class OpeningImportService
     private function customerCode(array $row, User $user): string
     {
         if (filled($row['customer_code'] ?? null)) {
-            return Customer::query()->where('BC', $user->BC)->where('Code', $row['customer_code'])->value('Code')
+            return Customer::query()->where('Code', $row['customer_code'])->value('Code')
                 ?? $this->unmatched('customer_code', "No customer with code {$row['customer_code']}.");
         }
         if (filled($row['customer_nic'] ?? null)) {
-            return Customer::query()->where('BC', $user->BC)->where('NIC', $row['customer_nic'])->value('Code')
+            return Customer::query()->where('NIC', $row['customer_nic'])->value('Code')
                 ?? $this->unmatched('customer_nic', "No customer with NIC {$row['customer_nic']}. Import customers first or choose the customer.");
         }
 
@@ -392,11 +393,11 @@ class OpeningImportService
     private function supplierCode(array $row, User $user): string
     {
         if (filled($row['supplier_code'] ?? null)) {
-            return Supplier::query()->where('BC', $user->BC)->where('Code', $row['supplier_code'])->value('Code')
+            return Supplier::query()->where('Code', $row['supplier_code'])->value('Code')
                 ?? $this->unmatched('supplier_code', "No supplier with code {$row['supplier_code']}.");
         }
         if (filled($row['supplier_name'] ?? null)) {
-            $matches = Supplier::query()->where('BC', $user->BC)->where('name', $row['supplier_name'])->pluck('Code');
+            $matches = Supplier::query()->where('name', $row['supplier_name'])->pluck('Code');
             if ($matches->count() !== 1) {
                 $this->unmatched('supplier_name', $matches->isEmpty()
                     ? "No supplier named {$row['supplier_name']}. Import suppliers first or choose the supplier."
@@ -416,7 +417,7 @@ class OpeningImportService
             $this->unmatched('item_code', 'Give the item_code.');
         }
 
-        return Item::query()->where('BC', $user->BC)->where('item_code', $value)->value('item_code')
+        return Item::query()->where('item_code', $value)->value('item_code')
             ?? $this->unmatched('item_code', "No item with code {$value}.");
     }
 

@@ -107,7 +107,6 @@ class WarrantyClaimService
     {
         return DB::transaction(function () use ($data, $user) {
             $item = Item::query()
-                ->where('BC', $user->BC)
                 ->where('item_code', $data['item_code'])
                 ->firstOrFail();
 
@@ -350,7 +349,6 @@ class WarrantyClaimService
         }
 
         $item = Item::query()
-            ->where('BC', $user->BC)
             ->where('item_code', $claim->item_code)
             ->firstOrFail();
         $batchNo = $item->is_batch ? ($data['batch_no'] ?? null) : null;

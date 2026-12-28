@@ -28,6 +28,8 @@ Route::middleware('auth:sanctum')->group(function () {
     // Auth
     Route::post('/v1/logout', [App\Http\Controllers\Api\V1\Auth\AuthController::class, 'logout']);
     Route::get('/v1/user', [App\Http\Controllers\Api\V1\Auth\AuthController::class, 'user']);
+    Route::post('/v1/switch-branch', [App\Http\Controllers\Api\V1\Auth\AuthController::class, 'switchBranch'])
+        ->middleware('throttle:30,1');
     Route::get('/v1/features', [App\Http\Controllers\Api\V1\DeveloperController::class, 'enabledFeatures']);
     Route::get('/v1/print-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'printSettings']);
     Route::get('/v1/print-designs/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'active']);
@@ -185,6 +187,30 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:stock-adjustments');
     Route::post('/v1/stock-adjustments', [App\Http\Controllers\Api\V1\StockAdjustmentController::class, 'store'])
         ->middleware('role.permission:stock-adjustments');
+    // Stock sent between branches: send (create), receive / cancel / reject (update).
+    Route::prefix('v1/branch-transfers')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'index'])
+            ->middleware('role.permission:branch-transfers');
+        Route::get('/options', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'options'])
+            ->middleware('role.permission:branch-transfers');
+        Route::get('/{id}', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'show'])
+            ->whereNumber('id')
+            ->middleware('role.permission:branch-transfers');
+        Route::post('/', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'store'])
+            ->middleware('role.permission:branch-transfers,can_create');
+        Route::post('/{id}/receive', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'receive'])
+            ->whereNumber('id')
+            ->middleware('role.permission:branch-transfers,can_update');
+        Route::post('/{id}/cancel', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'cancel'])
+            ->whereNumber('id')
+            ->middleware('role.permission:branch-transfers,can_update');
+        Route::post('/{id}/reject', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'reject'])
+            ->whereNumber('id')
+            ->middleware('role.permission:branch-transfers,can_update');
+    });
+    // Where else an item is in stock, so staff can send the customer there or ask for a transfer.
+    Route::get('/v1/stock/{itemCode}/branches', [App\Http\Controllers\Api\V1\StockController::class, 'otherBranches'])
+        ->middleware('role.permission:items');
     Route::get('/v1/stock/{itemCode}', [App\Http\Controllers\Api\V1\StockController::class, 'stockLevel'])
         ->middleware('role.permission:items');
     Route::get('/v1/stock/{itemCode}/batches', [App\Http\Controllers\Api\V1\StockController::class, 'batches'])

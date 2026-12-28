@@ -30,6 +30,11 @@ class SupplierController extends GeneratedCodeCrudController
         return 'SUP';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         return [
@@ -47,7 +52,6 @@ class SupplierController extends GeneratedCodeCrudController
 
             $pendingPurchaseOrders = TPurchaseOrderSum::query()
                 ->where('supplier_code', $model->Code)
-                ->where('BC', $this->branchCode())
                 ->whereIn('status', ['draft', 'approved', 'partially_received'])
                 ->orderBy('po_no')
                 ->get(['po_no', 'status']);
@@ -62,7 +66,6 @@ class SupplierController extends GeneratedCodeCrudController
 
             $pendingServiceDispatches = TServiceDispatch::query()
                 ->where('supplier_code', $model->Code)
-                ->where('BC', $this->branchCode())
                 ->where('status', 'dispatched')
                 ->orderBy('dispatch_no')
                 ->get(['dispatch_no', 'ticket_no', 'status']);

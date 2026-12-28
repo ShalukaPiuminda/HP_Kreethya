@@ -485,6 +485,7 @@ class PurchaseWorkflowTest extends TestCase
         $this->getJson("/api/v1/purchase-orders/{$otherOrder->id}")
             ->assertNotFound();
 
+        // Suppliers are shared by all branches; their purchase orders are not.
         $this->postJson('/api/v1/purchase-orders', [
             'po_date' => '2026-06-14',
             'supplier_code' => $otherSupplier->Code,
@@ -495,7 +496,7 @@ class PurchaseWorkflowTest extends TestCase
                     'unit_price' => 500,
                 ],
             ],
-        ])->assertUnprocessable()
-            ->assertJsonValidationErrors('supplier_code');
+        ])->assertCreated()
+            ->assertJsonPath('data.BC', 'HQ');
     }
 }

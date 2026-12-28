@@ -20,6 +20,8 @@ interface AuthContextType {
   /** SMS is enabled and the developer has switched on "Show SMS setup to users". */
   smsSetupVisible: boolean;
   refreshFeatures: () => Promise<void>;
+  /** Work in another of the user's branches. Reloads the app so every screen shows that branch. */
+  switchBranch: (bc: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -89,6 +91,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const switchBranch = async (bc: string) => {
+    await api.post('/v1/switch-branch', { bc });
+    // Open screens hold records of the old branch; a full reload (not router.push) drops all of
+    // that client state, and starts again from the dashboard.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign('/dashboard');
+  };
+
   const isDeveloper = !!user?.is_developer;
   const featureEnabled = useCallback(
     (key: FeatureKey) => isDeveloper || !!features[key],
@@ -126,6 +136,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         featureEnabled,
         smsSetupVisible: !!features.sms && !!features.sms_setup,
         refreshFeatures,
+        switchBranch,
       }}
     >
       {children}

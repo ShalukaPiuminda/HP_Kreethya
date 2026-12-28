@@ -86,7 +86,10 @@ class ActivityLogController extends BaseController
             'modules' => $modules,
             'events' => ['created', 'updated', 'cancelled', 'deleted', 'receipt_edited', 'receipt_cancelled'],
             'users' => User::query()->visibleToClients()->orderBy('username')->get(['id', 'username', 'BC']),
-            'branches' => User::query()->visibleToClients()->whereNotNull('BC')->distinct()->orderBy('BC')->pluck('BC')->values(),
+            // Every branch, including new ones nobody has worked in yet, plus older codes found on users.
+            'branches' => \App\Models\BranchDel::query()->pluck('bccode')
+                ->merge(User::query()->visibleToClients()->whereNotNull('BC')->distinct()->pluck('BC'))
+                ->filter()->unique()->sort()->values(),
         ]);
     }
 }

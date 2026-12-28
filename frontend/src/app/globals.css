@@ -612,3 +612,15 @@ a {
 @media print {
   .print-anim { display: none !important; }
 }
+
+/* Branch switcher dropdown: a short drop-and-fade when it opens. */
+@keyframes branch-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.branch-menu {
+  animation: branch-menu-in 140ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .branch-menu { animation: none; }
+}

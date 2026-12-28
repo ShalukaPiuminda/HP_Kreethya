@@ -84,19 +84,14 @@ class FinancialService
                 }
             }
 
-            $opening = round((float) ($data['opening_balance'] ?? $account->opening_balance), 2);
-            if (abs($opening - (float) $account->opening_balance) > 0.009) {
-                $this->assertOpeningBalanceEditable($account);
-                $edit = (int) $account->opening_balance_edits + 1;
-                $this->documentReversalService()->reverseGl(
-                    [$this->openingBalanceNumber($account->code, (int) $account->opening_balance_edits)],
-                    $edit,
-                    now()->format('Y-m-d'),
-                    $user
-                );
-                $account->opening_balance_edits = $edit;
-                $account->opening_balance = $opening;
-                $this->postOpeningBalance($account, $opening, now()->format('Y-m-d'), $user);
+            // Accounts are shared by every branch, but each branch has its own opening balance:
+            // what its ledger already holds under OB postings. A change posts only the difference.
+            $current = $this->branchOpeningBalance($account->code, $user->BC);
+            $opening = round((float) ($data['opening_balance'] ?? $current), 2);
+            if (abs($opening - $current) > 0.009) {
+                $this->assertOpeningBalanceEditable($account, $user->BC);
+                $account->opening_balance_edits = (int) $account->opening_balance_edits + 1;
+                $this->postOpeningBalance($account, $opening - $current, now()->format('Y-m-d'), $user);
             }
 
             $account->fill([
@@ -126,9 +121,34 @@ class FinancialService
     }
 
     /** Why the opening balance can't be changed any more (null when it can). */
-    public function openingBalanceLockReason(MChartofAccount $account): ?string
+    public function openingBalanceLockReason(MChartofAccount $account, ?string $branch = null): ?string
     {
-        return $this->openingBalanceLockReasons([$account->code])[$account->code] ?? null;
+        return $this->openingBalanceLockReasons([$account->code], $branch)[$account->code] ?? null;
+    }
+
+    /**
+     * Opening balance of an account in one branch (Dr - Cr of its OB postings there).
+     */
+    public function branchOpeningBalance(string $code, string $branch): float
+    {
+        return $this->branchOpeningBalances([$code], $branch)[$code] ?? 0.0;
+    }
+
+    /**
+     * @param  array<int, string>  $codes
+     * @return array<string, float> keyed by account code
+     */
+    public function branchOpeningBalances(array $codes, string $branch): array
+    {
+        return TAccountTran::query()
+            ->where('BC', $branch)
+            ->whereIn('AccCode', $codes)
+            ->whereIn('trance_type', [self::OPENING_BALANCE_TYPE, self::OPENING_BALANCE_TYPE.DocumentReversalService::TYPE_SUFFIX])
+            ->groupBy('AccCode')
+            ->selectRaw('AccCode, SUM(dr_amount - cr_amount) as balance')
+            ->pluck('balance', 'AccCode')
+            ->map(fn ($balance) => round((float) $balance, 2))
+            ->all();
     }
 
     /**
@@ -137,7 +157,7 @@ class FinancialService
      * @param  array<int, string>  $codes
      * @return array<string, string>
      */
-    public function openingBalanceLockReasons(array $codes): array
+    public function openingBalanceLockReasons(array $codes, ?string $branch = null): array
     {
         $reasons = [];
         if (in_array(AccountingService::OPENING_BALANCE_EQUITY, $codes, true)) {
@@ -148,6 +168,8 @@ class FinancialService
         foreach (array_chunk($others, 500) as $chunk) {
             TAccountTran::query()
                 ->whereIn('AccCode', $chunk)
+                // Per branch: another branch's trading does not lock this branch's opening balance.
+                ->when($branch, fn ($query) => $query->where('BC', $branch))
                 ->whereNotIn('trance_type', [self::OPENING_BALANCE_TYPE, self::OPENING_BALANCE_TYPE.DocumentReversalService::TYPE_SUFFIX])
                 ->distinct()
                 ->pluck('AccCode')
@@ -168,9 +190,9 @@ class FinancialService
             ->sum(DB::raw('dr_amount - cr_amount')), 2);
     }
 
-    private function assertOpeningBalanceEditable(MChartofAccount $account): void
+    private function assertOpeningBalanceEditable(MChartofAccount $account, string $branch): void
     {
-        if ($reason = $this->openingBalanceLockReason($account)) {
+        if ($reason = $this->openingBalanceLockReason($account, $branch)) {
             throw ValidationException::withMessages(['opening_balance' => $reason]);
         }
     }
@@ -621,7 +643,6 @@ class FinancialService
             'categories' => MMainCategory::query()->with('types')->orderBy('name')->get(),
             'account_types' => MMainAccountType::query()->with('category')->orderBy('name')->get(),
             'accounts' => MChartofAccount::query()
-                ->where('BC', $user->BC)
                 ->with('type.category')
                 ->orderBy('code')
                 ->get(),
@@ -633,7 +654,6 @@ class FinancialService
     {
         return MChartofAccount::query()
             ->where('code', $code)
-            ->where('BC', $user->BC)
             ->when($active, fn ($query) => $query->where('is_active', true))
             ->firstOrFail();
     }

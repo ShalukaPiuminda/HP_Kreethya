@@ -54,7 +54,6 @@ class OpeningBalanceService
         return DB::transaction(function () use ($data, $user) {
             $customer = Customer::query()
                 ->where('Code', $data['customer_code'])
-                ->where('BC', $user->BC)
                 ->lockForUpdate()
                 ->firstOrFail();
             $amount = round((float) $data['amount'], 2);
@@ -117,7 +116,6 @@ class OpeningBalanceService
         return DB::transaction(function () use ($data, $user) {
             $supplier = Supplier::query()
                 ->where('Code', $data['supplier_code'])
-                ->where('BC', $user->BC)
                 ->lockForUpdate()
                 ->firstOrFail();
             $amount = round((float) $data['amount'], 2);
@@ -238,7 +236,6 @@ class OpeningBalanceService
         return DB::transaction(function () use ($data, $user) {
             $customer = Customer::query()
                 ->where('Code', $data['customer_code'])
-                ->where('BC', $user->BC)
                 ->firstOrFail();
             $amount = round((float) $data['amount'], 2);
             $date = $data['received_date'];
@@ -310,7 +307,6 @@ class OpeningBalanceService
     {
         $customer = Customer::query()
             ->where('Code', $cheque->customer_code)
-            ->where('BC', $user->BC)
             ->firstOrFail();
         $amount = round((float) $cheque->amount, 2);
 
@@ -350,7 +346,6 @@ class OpeningBalanceService
         return DB::transaction(function () use ($data, $user) {
             $customer = Customer::query()
                 ->where('Code', $data['customer_code'])
-                ->where('BC', $user->BC)
                 ->lockForUpdate()
                 ->firstOrFail();
             $amount = round((float) $data['amount'], 2);
@@ -425,7 +420,6 @@ class OpeningBalanceService
 
             $customer = Customer::query()
                 ->where('Code', $advance->customer_code)
-                ->where('BC', $user->BC)
                 ->lockForUpdate()
                 ->firstOrFail();
             $customer->advance_balance = max(0, round((float) $customer->advance_balance - (float) $advance->amount, 2));
@@ -541,7 +535,7 @@ class OpeningBalanceService
         return DB::transaction(function () use ($data, $user) {
             $store = Store::query()->whereKey($data['store_id'])->where('BC', $user->BC)->firstOrFail();
             $customer = ! empty($data['customer_code'])
-                ? Customer::query()->where('Code', $data['customer_code'])->where('BC', $user->BC)->first()
+                ? Customer::query()->where('Code', $data['customer_code'])->first()
                 : null;
             $date = $data['seized_date'];
             $number = $this->nextDocumentNumber('OSZ', $user->BC, HpSeizure::class, 'seizure_no');
@@ -572,7 +566,6 @@ class OpeningBalanceService
             ]);
 
             $items = Item::query()
-                ->where('BC', $user->BC)
                 ->whereIn('item_code', collect($data['items'])->pluck('item_code'))
                 ->get()
                 ->keyBy('item_code');

@@ -130,17 +130,18 @@ class LedgerService
             ->all();
     }
 
-    public function accountLedger(User $user, string $code, ?string $from, ?string $to): array
+    public function accountLedger(User $user, string $code, ?string $from, ?string $to, ?array $branches = null): array
     {
+        // Several branches: one ledger over all of them (the chart is shared), each line naming its branch.
+        $branches = $branches ?: [$user->BC];
         $account = MChartofAccount::query()
             ->with('type.category')
-            ->where('BC', $user->BC)
             ->where('code', $code)
             ->firstOrFail();
         $nature = $account->nature();
         $sign = $nature === 'credit' ? -1 : 1;
 
-        $base = TAccountTran::query()->where('BC', $user->BC)->where('AccCode', $code);
+        $base = TAccountTran::query()->whereIn('BC', $branches)->where('AccCode', $code);
         $opening = $from
             ? round((float) (clone $base)->whereDateIndexed('Ddate', '<', $from)->sum(DB::raw('dr_amount - cr_amount')), 2)
             : 0.0;
@@ -154,12 +155,12 @@ class LedgerService
 
         $counterparts = $rows->isEmpty() ? collect() : TAccountTran::query()
             ->join('m_chartof_accounts as coa', 'coa.code', '=', 't_account_trans.AccCode')
-            ->where('t_account_trans.BC', $user->BC)
+            ->whereIn('t_account_trans.BC', $branches)
             ->whereIn('t_account_trans.trance_no', $rows->pluck('trance_no')->unique())
             ->whereIn('t_account_trans.trance_type', $rows->pluck('trance_type')->unique())
             ->where('t_account_trans.AccCode', '!=', $code)
-            ->get(['t_account_trans.trance_no', 't_account_trans.trance_type', 'coa.code', 'coa.description'])
-            ->groupBy(fn ($row) => "{$row->trance_type}|{$row->trance_no}");
+            ->get(['t_account_trans.BC', 't_account_trans.trance_no', 't_account_trans.trance_type', 'coa.code', 'coa.description'])
+            ->groupBy(fn ($row) => "{$row->BC}|{$row->trance_type}|{$row->trance_no}");
 
         $running = $opening;
         $lines = $rows->map(function (TAccountTran $row) use (&$running, $counterparts, $sign) {
@@ -174,13 +175,14 @@ class LedgerService
                 'date' => Carbon::parse($row->Ddate)->format('Y-m-d'),
                 'trance_type' => $type,
                 'trance_no' => $row->trance_no,
+                'BC' => $row->BC,
                 'reference' => $row->no,
                 'source' => $this->source($baseType)[0],
                 'debit' => round((float) $row->dr_amount, 2),
                 'credit' => round((float) $row->cr_amount, 2),
                 'balance' => $running,
                 'display_balance' => round($running * $sign, 2),
-                'counterparts' => $counterparts->get("{$type}|{$row->trance_no}", collect())
+                'counterparts' => $counterparts->get("{$row->BC}|{$type}|{$row->trance_no}", collect())
                     ->map(fn ($a) => "{$a->code} {$a->description}")
                     ->unique()->values()->all(),
                 'uid' => $row->UID,

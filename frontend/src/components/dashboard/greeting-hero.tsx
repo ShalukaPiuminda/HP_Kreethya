@@ -202,9 +202,10 @@ export function GreetingHero({
         )}
       </div>
 
+      {/* Above the actions row (z-20) so menus opened here, e.g. the branch pickers, are not covered by it. */}
       {topSlot && (
         <div
-          className={`relative z-20 pt-4 empty:hidden sm:pt-5 ${bleed ? '' : 'px-4 sm:px-6 lg:px-8'}`}
+          className={`relative z-30 pt-4 empty:hidden sm:pt-5 ${bleed ? '' : 'px-4 sm:px-6 lg:px-8'}`}
           style={bleed ? { paddingLeft: bleed.left, paddingRight: bleed.right } : undefined}
         >
           {topSlot}

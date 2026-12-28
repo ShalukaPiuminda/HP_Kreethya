@@ -133,7 +133,7 @@ class StockService
      */
     public function unitCost(string $itemCode, ?string $batchNo, int $storeId, string $BC): float
     {
-        $item = Item::query()->where('item_code', $itemCode)->where('BC', $BC)->first();
+        $item = Item::query()->where('item_code', $itemCode)->first();
         if (! $item) {
             return 0.0;
         }
@@ -225,8 +225,7 @@ class StockService
     {
         $batchValue = (float) ItemBatch::query()
             ->join('items', function ($join) {
-                $join->on('items.item_code', '=', 'item_batches.item_code')
-                    ->on('items.BC', '=', 'item_batches.BC');
+                $join->on('items.item_code', '=', 'item_batches.item_code');
             })
             ->where('item_batches.BC', $BC)
             ->where('items.is_batch', true)
@@ -234,8 +233,7 @@ class StockService
 
         $nonBatchValue = TItemMovement::query()
             ->join('items', function ($join) {
-                $join->on('items.item_code', '=', 't_item_movements.item_code')
-                    ->on('items.BC', '=', 't_item_movements.BC');
+                $join->on('items.item_code', '=', 't_item_movements.item_code');
             })
             ->where('t_item_movements.BC', $BC)
             ->where('items.is_batch', false)
@@ -281,7 +279,7 @@ class StockService
 
     public function getInventorySnapshot(string $BC, ?string $search = null, bool $reorderOnly = false): array
     {
-        $items = Item::where('BC', $BC)
+        $items = Item::query()
             ->when($reorderOnly, fn ($query) => $query->where('reorder_level', '>', 0))
             ->when($search, function ($query, $search) {
                 $query->where(function ($nested) use ($search) {
@@ -773,7 +771,6 @@ class StockService
     private function findBranchItem(string $itemCode, string $BC): Item
     {
         return Item::where('item_code', $itemCode)
-            ->where('BC', $BC)
             ->lockForUpdate()
             ->firstOrFail();
     }

@@ -35,16 +35,19 @@ class CustomerAreaRouteTest extends TestCase
         return MRoute::create(['name' => $name, 'area_id' => $area->id, 'BC' => $area->BC, 'UID' => 'area-admin']);
     }
 
-    public function test_area_options_list_only_this_branch_with_their_routes(): void
+    public function test_area_options_list_areas_of_every_branch_with_their_routes(): void
     {
         $this->areaRoute('Route 01', $this->area('Colombo'));
         $this->areaRoute('Route 99', $this->area('Remote', 'BR02'));
 
+        // Areas and routes are shared by all branches.
         $this->getJson('/api/v1/customers/area-options')
             ->assertOk()
-            ->assertJsonCount(1, 'data')
+            ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.name', 'Colombo')
-            ->assertJsonPath('data.0.routes.0.name', 'Route 01');
+            ->assertJsonPath('data.0.routes.0.name', 'Route 01')
+            ->assertJsonPath('data.1.name', 'Remote')
+            ->assertJsonPath('data.1.routes.0.name', 'Route 99');
     }
 
     public function test_customer_saves_updates_and_clears_area_and_route(): void
@@ -74,7 +77,7 @@ class CustomerAreaRouteTest extends TestCase
             ->assertJsonPath('data.area_id', $area->id);
     }
 
-    public function test_mismatched_or_other_branch_area_and_route_are_rejected(): void
+    public function test_mismatched_area_and_route_are_rejected_but_other_branch_areas_are_shared(): void
     {
         $colombo = $this->area('Colombo');
         $kandy = $this->area('Kandy');
@@ -86,7 +89,7 @@ class CustomerAreaRouteTest extends TestCase
         $this->postJson('/api/v1/customers', ['name' => 'B', 'area_id' => null, 'route_id' => $route->id])
             ->assertUnprocessable()->assertJsonValidationErrors('route_id');
         $this->postJson('/api/v1/customers', ['name' => 'C', 'area_id' => $remote->id])
-            ->assertUnprocessable()->assertJsonValidationErrors('area_id');
+            ->assertCreated();
 
         $id = $this->postJson('/api/v1/customers', ['name' => 'D', 'area_id' => $colombo->id, 'route_id' => $route->id])
             ->assertCreated()->json('data.id');

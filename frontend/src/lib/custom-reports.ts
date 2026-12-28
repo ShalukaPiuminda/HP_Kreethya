@@ -265,7 +265,7 @@ export function useFilterOptions(parameters: CustomReportParam[], endpoint: stri
     if (!sources) return;
     let cancelled = false;
     api
-      .get<FilterOptionsMap>(`${endpoint}?sources=${encodeURIComponent(sources)}`)
+      .get<FilterOptionsMap>(`${endpoint}${endpoint.includes('?') ? '&' : '?'}sources=${encodeURIComponent(sources)}`)
       .then((response) => {
         if (!cancelled) setLoaded({ key: `${endpoint}:${sources}`, options: response.data || {} });
       })

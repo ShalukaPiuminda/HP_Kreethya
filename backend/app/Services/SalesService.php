@@ -305,7 +305,7 @@ class SalesService
         }
 
         $advanceApplied = round((float) ($data['advance_amount'] ?? 0), 2);
-        if ($advanceApplied > (float) $customer->advance_balance + 0.009) {
+        if ($advanceApplied > $customer->advanceBalanceIn($user->BC) + 0.009) {
             throw ValidationException::withMessages([
                 'advance_amount' => 'Advance applied exceeds the customer advance balance.',
             ]);
@@ -895,18 +895,59 @@ class SalesService
             ->values();
         $salesOutstanding = round($invoices->sum('outstanding'), 2);
         $hpOutstanding = round($hpAgreements->sum('outstanding'), 2);
+        $advanceBalance = $customer->advanceBalanceIn($BC);
 
         return [
             'customer' => $customer,
-            'advance_balance' => (float) $customer->advance_balance,
+            'advance_balance' => $advanceBalance,
             'total_outstanding' => $salesOutstanding,
             'sales_outstanding' => $salesOutstanding,
             'hp_outstanding' => $hpOutstanding,
             'total_account_outstanding' => round($salesOutstanding + $hpOutstanding, 2),
-            'net_balance' => round($salesOutstanding + $hpOutstanding - (float) $customer->advance_balance, 2),
+            'net_balance' => round($salesOutstanding + $hpOutstanding - $advanceBalance, 2),
             'invoices' => $invoices,
             'hp_agreements' => $hpAgreements,
+            // Customers are shared by every branch; their dues stay with the branch that sold to them.
+            'other_branches' => $this->otherBranchDues($customerCode, $BC),
         ];
+    }
+
+    /**
+     * Credit-sale and HP dues this customer owes to other branches (read-only, for credit checks).
+     *
+     * @return array<int, array{BC: string, branch_name: ?string, sales_outstanding: float, hp_outstanding: float, total_outstanding: float}>
+     */
+    public function otherBranchDues(string $customerCode, string $BC): array
+    {
+        $sales = TInvoiceSum::query()
+            ->where('customer_code', $customerCode)
+            ->where('BC', '!=', $BC)
+            ->whereIn('status', ['posted', 'partially_returned'])
+            ->get()
+            ->groupBy('BC')
+            ->map(fn ($invoices) => round($invoices->sum(fn (TInvoiceSum $invoice) => $this->invoiceOutstanding($invoice)), 2));
+        $hp = THirePurchaseSum::query()
+            ->where('customer_code', $customerCode)
+            ->where('BC', '!=', $BC)
+            ->whereIn('status', ['active', 'completed'])
+            ->get(['BC', 'outstanding_amount', 'down_payment_outstanding'])
+            ->groupBy('BC')
+            ->map(fn ($agreements) => round($agreements->sum(fn (THirePurchaseSum $agreement) => (float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding), 2));
+
+        $branches = $sales->keys()->merge($hp->keys())->unique()->sort()->values();
+        $names = DB::table('branch_dels')->whereIn('bccode', $branches)->pluck('name', 'bccode');
+
+        return $branches
+            ->map(fn (string $bc) => [
+                'BC' => $bc,
+                'branch_name' => $names[$bc] ?? null,
+                'sales_outstanding' => (float) ($sales[$bc] ?? 0),
+                'hp_outstanding' => (float) ($hp[$bc] ?? 0),
+                'total_outstanding' => round((float) ($sales[$bc] ?? 0) + (float) ($hp[$bc] ?? 0), 2),
+            ])
+            ->filter(fn (array $row) => $row['total_outstanding'] > 0.009)
+            ->values()
+            ->all();
     }
 
     /**
@@ -914,10 +955,10 @@ class SalesService
      * one row per customer with totals and the age of their oldest unpaid invoice.
      * HP balances are not included; they are tracked in the HP module.
      */
-    public function creditCustomers(string $BC): Collection
+    public function creditCustomers(string|array $BC): Collection
     {
         $openInvoices = TInvoiceSum::query()
-            ->where('BC', $BC)
+            ->whereIn('BC', (array) $BC)
             ->whereIn('status', ['posted', 'partially_returned'])
             ->whereRaw('(COALESCE(Net_Amount, 0) - COALESCE(returned_amount, 0) - COALESCE(paid_amount, 0)) > 0.009')
             ->orderBy('Invoice_date')
@@ -929,13 +970,13 @@ class SalesService
 
         $codes = $openInvoices->pluck('customer_code')->unique()->values();
         $customers = Customer::query()
-            ->where('BC', $BC)
             ->whereIn('Code', $codes)
             ->with(['area:id,name', 'route:id,name'])
             ->get()
             ->keyBy('Code');
+        $advances = Customer::advanceBalancesIn($BC, $codes);
         $lastPayments = TCustomerPayment::query()
-            ->where('BC', $BC)
+            ->whereIn('BC', (array) $BC)
             ->whereIn('customer_code', $codes)
             ->groupBy('customer_code')
             ->selectRaw('customer_code, MAX(Payment_date) as last_payment_date')
@@ -944,7 +985,7 @@ class SalesService
 
         return $openInvoices
             ->groupBy('customer_code')
-            ->map(function (Collection $invoices, string $code) use ($customers, $lastPayments, $today) {
+            ->map(function (Collection $invoices, string $code) use ($customers, $advances, $lastPayments, $today) {
                 $customer = $customers->get($code);
                 $oldest = $invoices->first()->Invoice_date;
                 $outstanding = round($invoices->sum(fn (TInvoiceSum $invoice) => $this->invoiceOutstanding($invoice)), 2);
@@ -962,7 +1003,7 @@ class SalesService
                     'invoice_total' => round($invoices->sum(fn ($invoice) => (float) $invoice->Net_Amount - (float) $invoice->returned_amount), 2),
                     'paid_amount' => round($invoices->sum(fn ($invoice) => (float) $invoice->paid_amount), 2),
                     'outstanding' => $outstanding,
-                    'advance_balance' => (float) ($customer?->advance_balance ?? 0),
+                    'advance_balance' => $advances[$code] ?? 0.0,
                     'oldest_invoice_date' => $oldest?->toDateString(),
                     'latest_invoice_date' => $invoices->last()->Invoice_date?->toDateString(),
                     'days_outstanding' => $oldest ? max(0, (int) $oldest->copy()->startOfDay()->diffInDays($today, false)) : 0,
@@ -1269,7 +1310,6 @@ class SalesService
     {
         return Customer::query()
             ->where('Code', $customerCode)
-            ->where('BC', $BC)
             ->when($lock, fn ($query) => $query->lockForUpdate())
             ->firstOrFail();
     }
@@ -1278,7 +1318,6 @@ class SalesService
     {
         $itemCodes = collect($lines)->pluck('item_code')->unique()->values();
         $items = Item::query()
-            ->where('BC', $BC)
             ->whereIn('item_code', $itemCodes)
             ->get()
             ->keyBy('item_code');

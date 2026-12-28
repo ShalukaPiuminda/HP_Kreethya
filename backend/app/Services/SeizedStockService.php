@@ -204,7 +204,6 @@ class SeizedStockService
             return [];
         }
         $items = Item::query()
-            ->where('BC', $BC)
             ->whereIn('item_code', $details->pluck('item_code')->unique())
             ->get(['item_code', 'is_batch', 'is_serialized'])
             ->keyBy('item_code');

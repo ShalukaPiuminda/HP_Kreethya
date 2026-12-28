@@ -30,6 +30,15 @@ abstract class BranchScopedCrudController extends BaseController
         return true;
     }
 
+    /**
+     * A master shared by every branch (items, customers, …): every branch lists and edits the
+     * same rows. New rows still record the branch that created them in BC.
+     */
+    protected function sharedAcrossBranches(): bool
+    {
+        return false;
+    }
+
     protected function relationships(): array
     {
         return [];
@@ -143,6 +152,15 @@ abstract class BranchScopedCrudController extends BaseController
         $record->update($validated);
     }
 
+    /**
+     * Adjust records before they are sent (index, show, store, update). Default: unchanged.
+     *
+     * @param  iterable<int, Model>  $records
+     */
+    protected function presentRecords(iterable $records): void
+    {
+    }
+
     protected function beforeDelete(Model $model): ?JsonResponse
     {
         return null;
@@ -153,7 +171,7 @@ abstract class BranchScopedCrudController extends BaseController
         $modelClass = $this->modelClass();
         $query = $modelClass::query();
 
-        if ($this->branchScoped()) {
+        if ($this->branchScoped() && ! $this->sharedAcrossBranches()) {
             $query->where('BC', $this->branchCode());
         }
 
@@ -212,16 +230,21 @@ abstract class BranchScopedCrudController extends BaseController
         if ($request->boolean('all')) {
             // Hard ceiling so ?all=1 on a large table (customers, items) cannot
             // pull the whole table into memory. Dropdown masters stay far below it.
+            $records = $query->limit(self::ALL_RECORDS_LIMIT)->get();
+            $this->presentRecords($records);
+
             return $this->successResponse(
-                $query->limit(self::ALL_RECORDS_LIMIT)->get(),
+                $records,
                 ucfirst($this->resourceName()).' records retrieved successfully.'
             );
         }
 
         $perPage = max(1, min((int) $request->query('per_page', 50), 100));
+        $page = $query->paginate($perPage);
+        $this->presentRecords($page->getCollection());
 
         return $this->paginatedResponse(
-            $query->paginate($perPage),
+            $page,
             ucfirst($this->resourceName()).' records retrieved successfully.'
         );
     }
@@ -236,6 +259,8 @@ abstract class BranchScopedCrudController extends BaseController
                 404
             );
         }
+
+        $this->presentRecords([$record]);
 
         return $this->successResponse(
             $record,
@@ -253,6 +278,7 @@ abstract class BranchScopedCrudController extends BaseController
         $record = $modelClass::create($validated);
         $record->load($this->relationships());
         $record->loadCount($this->relationshipCounts());
+        $this->presentRecords([$record]);
 
         return $this->successResponse(
             $record,
@@ -281,6 +307,7 @@ abstract class BranchScopedCrudController extends BaseController
         $this->performUpdate($record, $validated);
         $record->load($this->relationships());
         $record->loadCount($this->relationshipCounts());
+        $this->presentRecords([$record]);
 
         return $this->successResponse(
             $record,

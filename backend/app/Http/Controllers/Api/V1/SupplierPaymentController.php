@@ -43,7 +43,7 @@ class SupplierPaymentController extends BaseController
             'supplier_code' => [
                 'required',
                 'string',
-                Rule::exists('suppliers', 'Code')->where('BC', $request->user()->BC),
+                Rule::exists('suppliers', 'Code'),
             ],
         ]);
 
@@ -62,7 +62,7 @@ class SupplierPaymentController extends BaseController
             'supplier_code' => [
                 'required',
                 'string',
-                Rule::exists('suppliers', 'Code')->where('BC', $request->user()->BC),
+                Rule::exists('suppliers', 'Code'),
             ],
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
@@ -144,7 +144,7 @@ class SupplierPaymentController extends BaseController
             'supplier_code' => [
                 $editing ? 'nullable' : 'required',
                 'string',
-                Rule::exists('suppliers', 'Code')->where('BC', $branchCode),
+                Rule::exists('suppliers', 'Code'),
             ],
             'payment_note' => ['nullable', 'string', 'max:2000'],
             'payment_amount' => ['required', 'numeric', 'min:0.01'],

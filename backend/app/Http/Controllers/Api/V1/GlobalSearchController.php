@@ -229,7 +229,9 @@ class GlobalSearchController extends BaseController
     private function find(string $model, User $user, string $q, int $limit, array $select, array $prefix, array $contains): Collection
     {
         $terms = PhoneSearch::terms($q);
-        $base = fn () => $model::query()->where('BC', $user->BC)->select($select)->orderByDesc('id');
+        // Items, customers, suppliers and guarantors are shared by every branch; documents belong to one.
+        $shared = in_array($model, [Item::class, Customer::class, Supplier::class, MGuarantor::class], true);
+        $base = fn () => $model::query()->when(! $shared, fn ($query) => $query->where('BC', $user->BC))->select($select)->orderByDesc('id');
 
         $rows = $base()
             ->where(function ($where) use ($prefix, $terms) {

@@ -101,7 +101,6 @@ class PriceRevisionService
             }
 
             $item = Item::where('item_code', $revision->item_code)
-                ->where('BC', $user->BC)
                 ->lockForUpdate()
                 ->firstOrFail();
 
@@ -224,7 +223,6 @@ class PriceRevisionService
     private function plan(array $data, string $BC, bool $lock): array
     {
         $item = Item::where('item_code', $data['item_code'])
-            ->where('BC', $BC)
             ->when($lock, fn ($query) => $query->lockForUpdate())
             ->firstOrFail();
 

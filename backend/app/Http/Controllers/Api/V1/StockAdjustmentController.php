@@ -57,7 +57,7 @@ class StockAdjustmentController extends BaseController
             'item_code' => [
                 'required',
                 'string',
-                Rule::exists('items', 'item_code')->where('BC', $branchCode),
+                Rule::exists('items', 'item_code'),
             ],
             'store_id' => [
                 'required',

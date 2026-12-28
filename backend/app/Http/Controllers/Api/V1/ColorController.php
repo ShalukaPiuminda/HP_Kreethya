@@ -18,6 +18,11 @@ class ColorController extends BranchScopedCrudController
         return 'color';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         return [
@@ -26,7 +31,6 @@ class ColorController extends BranchScopedCrudController
                 'string',
                 'max:50',
                 Rule::unique('m_colors', 'name')
-                    ->where('BC', $this->branchCode())
                     ->ignore($model?->getKey()),
             ],
         ];

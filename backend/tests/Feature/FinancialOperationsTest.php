@@ -312,4 +312,37 @@ class FinancialOperationsTest extends TestCase
             'reason' => 'Try again',
         ])->assertUnprocessable();
     }
+
+    public function test_new_branch_shares_the_chart_with_its_own_opening_balances(): void
+    {
+        $expenseType = MMainAccountType::query()->where('name', 'Current Assets')->first()
+            ?? MMainAccountType::query()->firstOrFail();
+        $this->postJson('/api/v1/accounts', [
+            'code' => '1150',
+            'description' => 'Petty Float',
+            'type_id' => $expenseType->id,
+            'opening_balance' => 500,
+        ])->assertCreated();
+
+        $this->user->forceFill(['BC' => 'BR2'])->save();
+        Sanctum::actingAs($this->user->fresh());
+
+        $accounts = collect($this->getJson('/api/v1/accounts')->assertOk()->json('data'));
+        $float = $accounts->firstWhere('code', '1150');
+        $this->assertNotNull($float, 'A new branch sees accounts created in another branch.');
+        $this->assertEquals(0, (float) $float['opening_balance']);
+        $this->assertNotNull($accounts->firstWhere('code', '1001'), 'System accounts are visible too.');
+
+        $this->putJson('/api/v1/accounts/'.$float['id'], [
+            'description' => 'Petty Float',
+            'type_id' => $expenseType->id,
+            'is_active' => true,
+            'opening_balance' => 200,
+        ])->assertOk();
+
+        $float = collect($this->getJson('/api/v1/accounts')->json('data'))->firstWhere('code', '1150');
+        $this->assertEquals(200, (float) $float['opening_balance']);
+        $this->assertEquals(200, (float) \App\Models\TAccountTran::query()->where('BC', 'BR2')->where('AccCode', '1150')->sum(\DB::raw('dr_amount - cr_amount')));
+        $this->assertEquals(500, (float) \App\Models\TAccountTran::query()->where('BC', 'HQ')->where('AccCode', '1150')->sum(\DB::raw('dr_amount - cr_amount')));
+    }
 }

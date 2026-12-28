@@ -28,6 +28,29 @@ use Throwable;
  */
 class CustomReportService
 {
+    /** Branches a published report covers; null = the user's active branch. */
+    private ?array $branches = null;
+
+    /**
+     * A copy whose reports cover the given branches (see App\Support\BranchScope): every
+     * `<column> = :bc` in a report becomes `<column> IN (...)`.
+     *
+     * @param  array<int, string>  $codes
+     */
+    public function forBranches(array $codes): static
+    {
+        $copy = clone $this;
+        $copy->branches = array_values($codes);
+
+        return $copy;
+    }
+
+    /** @return array<int, string> */
+    private function branchCodes(User $user): array
+    {
+        return $this->branches ?: [$user->BC];
+    }
+
     public const DEFAULT_PER_PAGE = 100;
     public const MAX_PER_PAGE = 1000;
 
@@ -40,7 +63,8 @@ class CustomReportService
 
     public const PARAM_TYPES = ['date', 'text', 'number', 'select'];
     /**
-     * Where "select" filters load their options from. Every list is limited to the user's branch (BC).
+     * Where "select" filters load their options from. Lists are limited to the user's branch (BC),
+     * except masters every branch shares (SHARED_TABLES).
      * label: columns joined with " - "; where: extra whereIn filters.
      */
     public const FILTER_SOURCES = [
@@ -66,6 +90,9 @@ class CustomReportService
         'banks' => ['table' => 'bank_details', 'value' => 'id', 'label' => ['bank_name', 'account_no']],
         'return_reasons' => ['table' => 'sales_return_reasons', 'value' => 'id', 'label' => ['reason']],
     ];
+
+    /** Masters every branch shares (see the share_master_data_across_branches migration). */
+    private const SHARED_TABLES = ['items', 'customers', 'suppliers', 'categories', 'm_brands', 'm__makes', 'm_colors', 'm_areas', 'm_routes'];
 
     /** Filter sources a parameter may use; "list" means options typed in by the developer. */
     public const PARAM_SOURCES = [
@@ -323,7 +350,8 @@ class CustomReportService
     private function tableOptions(User $user, array $definition): array
     {
         $query = DB::table($definition['table'])
-            ->where('BC', $user->BC)
+            // Items, customers and their masters are shared by every branch; stores, banks etc. are not.
+            ->when(! in_array($definition['table'], self::SHARED_TABLES, true), fn ($query) => $query->whereIn('BC', $this->branchCodes($user)))
             ->select(array_values(array_unique([$definition['value'], ...$definition['label']])))
             ->orderBy($definition['label'][0]);
 
@@ -344,7 +372,6 @@ class CustomReportService
     private function categoryOptions(User $user): array
     {
         $rows = DB::table('categories')
-            ->where('BC', $user->BC)
             ->get(['id', 'name', 'parent_id'])
             ->keyBy('id');
 
@@ -373,17 +400,64 @@ class CustomReportService
         [$sql, $placeholders] = $this->compile((string) $definition['sql_query']);
 
         $values = $this->resolveParameters($definition['parameters'] ?? [], $input);
-        $values['bc'] = $user->BC;
+        $branches = $this->branchCodes($user);
+        $values['bc'] = $branches[0];
+        if (count($branches) > 1) {
+            $sql = $this->expandBranchPlaceholders($sql, $placeholders, count($branches));
+        }
 
         $bindings = [];
         foreach ($placeholders as $name) {
             if (!array_key_exists($name, $values)) {
                 $this->fail("Parameter :{$name} is used in the query but not defined.");
             }
+            if ($name === 'bc' && count($branches) > 1) {
+                array_push($bindings, ...$branches);
+                continue;
+            }
             $bindings[] = $values[$name];
         }
 
         return [$sql, $bindings];
+    }
+
+    /**
+     * Several branches: turn each `= ?` that stands for :bc into `IN (?, ?, ...)`. Quoted text and
+     * identifiers are skipped while counting `?`, so they line up with $placeholders.
+     *
+     * @param  array<int, string>  $placeholders  placeholder names in the order their `?` appear
+     */
+    private function expandBranchPlaceholders(string $sql, array $placeholders, int $count): string
+    {
+        $out = '';
+        $index = 0;
+        $len = strlen($sql);
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $sql[$i];
+            if ($ch === "'" || $ch === '"' || $ch === '`') {
+                $j = $i + 1;
+                while ($j < $len && $sql[$j] !== $ch) {
+                    $j += $sql[$j] === '\\' && $ch !== '`' ? 2 : 1;
+                }
+                $out .= substr($sql, $i, $j - $i + 1);
+                $i = $j;
+                continue;
+            }
+            if ($ch !== '?') {
+                $out .= $ch;
+                continue;
+            }
+            if (($placeholders[$index++] ?? null) !== 'bc') {
+                $out .= '?';
+                continue;
+            }
+            if (!preg_match('/(?<![<>!])=\s*$/', $out)) {
+                $this->fail('This report can show only one branch at a time.');
+            }
+            $out = preg_replace('/=\s*$/', 'IN (', $out).implode(', ', array_fill(0, $count, '?')).')';
+        }
+
+        return $out;
     }
 
     private function applySort(string $sql, array $columns, ?string $sort, string $direction): string

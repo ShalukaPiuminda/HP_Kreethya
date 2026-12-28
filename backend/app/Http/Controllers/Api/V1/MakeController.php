@@ -18,6 +18,11 @@ class MakeController extends BranchScopedCrudController
         return 'make';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         return [
@@ -26,7 +31,6 @@ class MakeController extends BranchScopedCrudController
                 'string',
                 'max:50',
                 Rule::unique('m__makes', 'name')
-                    ->where('BC', $this->branchCode())
                     ->ignore($model?->getKey()),
             ],
         ];

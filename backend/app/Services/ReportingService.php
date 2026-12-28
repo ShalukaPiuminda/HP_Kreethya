@@ -20,31 +20,50 @@ use Illuminate\Validation\ValidationException;
 
 class ReportingService
 {
+    /** Branches the read-only reports cover; null = the user's active branch. */
+    private ?array $branches = null;
+
     public function __construct(private readonly StockService $stockService)
     {
+    }
+
+    /**
+     * A copy of this service whose reports cover the given branches (see App\Support\BranchScope).
+     * Day-end, closing and other writes always stay in the user's active branch.
+     *
+     * @param  array<int, string>  $codes
+     */
+    public function forBranches(array $codes): static
+    {
+        $copy = clone $this;
+        $copy->branches = array_values($codes);
+
+        return $copy;
+    }
+
+    /** @return array<int, string> */
+    private function scope(User $user): array
+    {
+        return $this->branches ?: [$user->BC];
     }
 
     public function options(User $user): array
     {
         return [
             'stores' => Store::query()
-                ->where('BC', $user->BC)
+                ->whereIn('BC', $this->scope($user))
                 ->orderBy('name')
                 ->get(['id', 'name', 'location']),
             'items' => Item::query()
-                ->where('BC', $user->BC)
                 ->orderBy('item_code')
                 ->get(['id', 'item_code', 'item_description', 'is_batch', 'is_serialized']),
             'customers' => Customer::query()
-                ->where('BC', $user->BC)
                 ->orderBy('name')
                 ->get(['id', 'Code', 'name', 'NIC', 'phone']),
             'suppliers' => Supplier::query()
-                ->where('BC', $user->BC)
                 ->orderBy('name')
                 ->get(['id', 'Code', 'name', 'type']),
             'cash_accounts' => MChartofAccount::query()
-                ->where('BC', $user->BC)
                 ->whereIn('code', [AccountingService::CASH, AccountingService::BANK])
                 ->orderBy('code')
                 ->get(['id', 'code', 'description']),
@@ -54,50 +73,50 @@ class ReportingService
     public function overview(User $user, string $from, string $to): array
     {
         $sales = (float) DB::table('t_invoice_sums')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('is_opening', false)
             ->whereBetween('Invoice_date', [$from, $to])
             ->sum('Net_Amount');
         $purchases = (float) DB::table('t_purchases_sums')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('is_opening', false)
             ->whereBetween('Invoice_date', [$from, $to])
             ->sum('Net_Amount');
         $expenses = (float) DB::table('t_expenses')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('status', 'posted')
             ->whereBetween('Expense_date', [$from, $to])
             ->sum('Expense_Amount');
         $customerCollections = (float) DB::table('t_customer_payments')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->whereBetween('Payment_date', [$from, $to])
             ->sum('Payment_Amount');
         $hpCollections = (float) DB::table('t_hp_installment_payments')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('status', 'posted')
             ->whereBetween('payment_date', [$from, $to])
             ->sum('total_amount');
         $serviceCollections = (float) DB::table('t_service_customer_payments')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->whereBetween('payment_date', [$from, $to])
             ->sum('amount');
         $supplierPayments = (float) DB::table('t_supplier_payments')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('status', 'posted')
             ->whereBetween('Payment_date', [$from, $to])
             ->sum('Payment_Amount');
         $hpSales = (float) DB::table('t_hire_purchase_sums')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->whereBetween('invoice_date', [$from, $to])
             ->sum('net_amount');
         $hpOutstanding = round((float) DB::table('t_hire_purchase_sums')
-            ->where('BC', $user->BC)->where('status', 'active')->sum('outstanding_amount'), 2);
+            ->whereIn('BC', $this->scope($user))->where('status', 'active')->sum('outstanding_amount'), 2);
         $customerReceivables = round((float) DB::table('t_invoice_sums')
-            ->where('BC', $user->BC)->sum('Credite'), 2);
+            ->whereIn('BC', $this->scope($user))->sum('Credite'), 2);
 
         $dailySales = DB::table('t_invoice_sums')
             ->selectRaw('Invoice_date as report_date, SUM(Net_Amount) as total')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('is_opening', false)
             ->whereBetween('Invoice_date', [$from, $to])
             ->groupBy('Invoice_date')
@@ -105,9 +124,9 @@ class ReportingService
             ->get()
             ->map(fn ($row) => ['date' => $row->report_date, 'total' => round((float) $row->total, 2)]);
         $dailyCollections = collect()
-            ->merge($this->dailyTotals('t_customer_payments', 'Payment_date', 'Payment_Amount', $user->BC, $from, $to))
-            ->merge($this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $user->BC, $from, $to, true))
-            ->merge($this->dailyTotals('t_service_customer_payments', 'payment_date', 'amount', $user->BC, $from, $to))
+            ->merge($this->dailyTotals('t_customer_payments', 'Payment_date', 'Payment_Amount', $this->scope($user), $from, $to))
+            ->merge($this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $this->scope($user), $from, $to, true))
+            ->merge($this->dailyTotals('t_service_customer_payments', 'payment_date', 'amount', $this->scope($user), $from, $to))
             ->groupBy('date')
             ->map(fn ($rows, $date) => ['date' => $date, 'total' => round((float) $rows->sum('total'), 2)])
             ->sortBy('date')
@@ -138,7 +157,7 @@ class ReportingService
             'customer_receivables' => $customerReceivables,
             'total_outstanding' => round($hpOutstanding + $customerReceivables, 2),
             'supplier_payables' => round((float) DB::table('t_purchases_sums')
-                ->where('BC', $user->BC)
+                ->whereIn('BC', $this->scope($user))
                 ->sum(DB::raw('CASE WHEN COALESCE(Net_Amount, 0) - COALESCE(paid_amount, 0) - COALESCE(returned_amount, 0) > 0 THEN COALESCE(Net_Amount, 0) - COALESCE(paid_amount, 0) - COALESCE(returned_amount, 0) ELSE 0 END')), 2),
             'assets' => round((float) $assetTotal, 2),
             'liabilities' => round((float) $liabilityTotal, 2),
@@ -165,7 +184,7 @@ class ReportingService
     {
         $dailySales = DB::table('t_invoice_sums')
             ->selectRaw('Invoice_date as report_date, SUM(Net_Amount) as total, COUNT(*) as record_count')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('is_opening', false)
             ->whereBetween('Invoice_date', [$from, $to])
             ->groupBy('Invoice_date')
@@ -176,7 +195,7 @@ class ReportingService
 
         $dailyPurchases = DB::table('t_purchases_sums')
             ->selectRaw('Invoice_date as report_date, SUM(Net_Amount) as total, COUNT(*) as record_count')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('is_opening', false)
             ->whereBetween('Invoice_date', [$from, $to])
             ->groupBy('Invoice_date')
@@ -185,25 +204,25 @@ class ReportingService
             ->map(fn ($row) => ['date' => $row->report_date, 'total' => round((float) $row->total, 2), 'count' => (int) $row->record_count])
             ->values();
 
-        $dailyHpCollections = $this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $user->BC, $from, $to, true)
+        $dailyHpCollections = $this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $this->scope($user), $from, $to, true)
             ->groupBy('date')
             ->map(fn ($rows, $date) => ['date' => $date, 'total' => round((float) $rows->sum('total'), 2), 'count' => (int) $rows->sum('count')])
             ->sortBy('date')
             ->values();
 
         $dailyCollections = collect()
-            ->merge($this->dailyTotals('t_customer_payments', 'Payment_date', 'Payment_Amount', $user->BC, $from, $to))
-            ->merge($this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $user->BC, $from, $to, true))
-            ->merge($this->dailyTotals('t_service_customer_payments', 'payment_date', 'amount', $user->BC, $from, $to))
+            ->merge($this->dailyTotals('t_customer_payments', 'Payment_date', 'Payment_Amount', $this->scope($user), $from, $to))
+            ->merge($this->dailyTotals('t_hp_installment_payments', 'payment_date', 'total_amount', $this->scope($user), $from, $to, true))
+            ->merge($this->dailyTotals('t_service_customer_payments', 'payment_date', 'amount', $this->scope($user), $from, $to))
             ->groupBy('date')
             ->map(fn ($rows, $date) => ['date' => $date, 'total' => round((float) $rows->sum('total'), 2), 'count' => (int) $rows->sum('count')])
             ->sortBy('date')
             ->values();
 
-        $dailySupplierPayments = $this->dailyTotals('t_supplier_payments', 'Payment_date', 'Payment_Amount', $user->BC, $from, $to, true);
+        $dailySupplierPayments = $this->dailyTotals('t_supplier_payments', 'Payment_date', 'Payment_Amount', $this->scope($user), $from, $to, true);
         $dailyExpenses = DB::table('t_expenses')
             ->selectRaw('Expense_date as report_date, SUM(Expense_Amount) as total')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('status', 'posted')
             ->whereBetween('Expense_date', [$from, $to])
             ->groupBy('Expense_date')
@@ -230,7 +249,7 @@ class ReportingService
 
         $overdueInstalments = DB::table('t_instalments')
             ->select('instalment_date', 'balance_amount')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->whereIn('status', ['pending', 'partial'])
             ->where('instalment_date', '<', $to)
             ->get();
@@ -334,7 +353,7 @@ class ReportingService
         if (!$record) {
             return null;
         }
-        $branch = \App\Models\BranchDel::with('company')->where('bccode', $user->BC)->first();
+        $branch = \App\Models\BranchDel::with('company')->where('bccode', $record['branch'] ?? $user->BC)->first();
         $company = $branch?->company;
         $record['companyName'] = $company?->name;
         $record['companyAddress'] = $branch?->address ?: $company?->address;
@@ -352,13 +371,13 @@ class ReportingService
             if (!$ids) {
                 continue;
             }
-            $summaries = DB::table($summaryTable)->where('BC', $user->BC)->whereIn('Invoice_no', $ids)->get()->keyBy('Invoice_no');
-            $items = DB::table($detailTable)->where('BC', $user->BC)->whereIn('Invoice_no', $ids)->get()->groupBy('Invoice_no');
+            $summaries = DB::table($summaryTable)->whereIn('BC', $this->scope($user))->whereIn('Invoice_no', $ids)->get()->keyBy(fn ($row) => "{$row->BC}|{$row->Invoice_no}");
+            $items = DB::table($detailTable)->whereIn('BC', $this->scope($user))->whereIn('Invoice_no', $ids)->get()->groupBy(fn ($row) => "{$row->BC}|{$row->Invoice_no}");
             foreach ($rows as &$row) {
                 if ($row['type'] !== $type) {
                     continue;
                 }
-                $summary = $summaries->get($row['id']);
+                $summary = $summaries->get("{$row['branch']}|{$row['id']}");
                 if (!$summary) {
                     continue;
                 }
@@ -372,7 +391,7 @@ class ReportingService
                 $row['address'] = $summary->Customer_Address ?? null;
                 $row['cashPaid'] = (float) ($type === 'sale' ? $summary->Cash_Pay : $summary->cash_payment);
                 $row['employee'] = $summary->UID;
-                $row['lineItems'] = collect($items->get($row['id'], []))->map(fn ($item) => [
+                $row['lineItems'] = collect($items->get("{$row['branch']}|{$row['id']}", []))->map(fn ($item) => [
                     'name' => $item->Item_description,
                     'code' => $item->Item_code,
                     'qty' => (float) $item->QTY,
@@ -390,7 +409,7 @@ class ReportingService
 
         foreach ($rows as &$row) {
             if ($row['type'] === 'collection' && ($row['source'] ?? null) !== 'service') {
-                $payment = DB::table('t_customer_payments')->where('BC', $user->BC)->where('Payment_no', $row['id'])->first();
+                $payment = DB::table('t_customer_payments')->where('BC', $row['branch'])->where('Payment_no', $row['id'])->first();
                 if (!$payment) continue;
                 $row['notes'] = $payment->Payment_note;
                 $row['phone'] = $payment->Customer_Phone;
@@ -401,13 +420,13 @@ class ReportingService
                     'Cheque' => (float) $payment->cheque_payment,
                     'Bank transfer' => (float) $payment->bank_transfer,
                 ];
-                $row['allocations'] = DB::table('t_customer_invoice_payments')->where('BC', $user->BC)->where('payment_no', $row['id'])
+                $row['allocations'] = DB::table('t_customer_invoice_payments')->where('BC', $row['branch'])->where('payment_no', $row['id'])
                     ->get()->map(fn ($allocation) => ['invoice' => $allocation->sales_invoice_no, 'amount' => (float) $allocation->amount_allocated])->all();
                 $row['unallocatedAmount'] = round($row['amount'] - array_sum(array_column($row['allocations'], 'amount')), 2);
             } elseif ($row['type'] === 'hp_collection') {
-                $payment = DB::table('t_hp_installment_payments')->where('BC', $user->BC)->where('payment_no', $row['id'])->first();
+                $payment = DB::table('t_hp_installment_payments')->where('BC', $row['branch'])->where('payment_no', $row['id'])->first();
                 if (!$payment) continue;
-                $instalment = DB::table('t_instalments')->where('BC', $user->BC)->where('id', $payment->instalment_id)->first();
+                $instalment = DB::table('t_instalments')->where('BC', $row['branch'])->where('id', $payment->instalment_id)->first();
                 $row['notes'] = $payment->note;
                 $row['employee'] = $payment->UID;
                 $row['invoice'] = $payment->invoice_no;
@@ -419,14 +438,14 @@ class ReportingService
                 $row['paymentStatus'] = $payment->status;
                 $row['returnReason'] = $payment->return_reason;
             } elseif (($row['source'] ?? null) === 'service') {
-                $payment = DB::table('t_service_customer_payments')->where('BC', $user->BC)->where('payment_no', $row['id'])->first();
+                $payment = DB::table('t_service_customer_payments')->where('BC', $row['branch'])->where('payment_no', $row['id'])->first();
                 if (!$payment) continue;
                 $row['notes'] = $payment->payment_note;
                 $row['employee'] = $payment->UID;
                 $row['invoice'] = $payment->invoice_no;
             }
             if (isset($payment) && in_array($row['type'], ['collection', 'hp_collection'], true)) {
-                $bank = DB::table('bank_details')->where('BC', $user->BC)->where('id', $payment->bank_detail_id)->first();
+                $bank = DB::table('bank_details')->where('BC', $row['branch'])->where('id', $payment->bank_detail_id)->first();
                 $row['bank'] = $bank?->bank_name;
                 $row['bankAccount'] = $bank?->account_no;
             }
@@ -446,14 +465,15 @@ class ReportingService
     private function salesReportRows(User $user, ?string $from = null, ?string $to = null, ?int $limit = null, ?string $reference = null): array
     {
         return DB::table('t_invoice_sums as s')
-            ->where('s.BC', $user->BC)
+            ->whereIn('s.BC', $this->scope($user))
             ->when($reference !== null, fn ($q) => $q->where('s.Invoice_no', $reference))
             ->when($from && $to, fn ($q) => $q->whereBetween('s.Invoice_date', [$from, $to]))
             ->orderByDesc('s.Invoice_date')
             ->when($limit, fn ($q) => $q->limit($limit))
-            ->get(['s.Invoice_no as invoice_no', 's.reference_no', 's.Invoice_date as invoice_date', 's.Customer_Name as customer_name', 's.Net_Amount as net_amount', 's.Cash_Pay as cash_payment', 's.card_payment', 's.Cheque as cheque_payment', 's.bank_transfer'])
+            ->get(['s.BC', 's.Invoice_no as invoice_no', 's.reference_no', 's.Invoice_date as invoice_date', 's.Customer_Name as customer_name', 's.Net_Amount as net_amount', 's.Cash_Pay as cash_payment', 's.card_payment', 's.Cheque as cheque_payment', 's.bank_transfer'])
             ->map(fn ($row) => [
                 'id' => $row->invoice_no,
+                'branch' => $row->BC,
                 'type' => 'sale',
                 'title' => $row->reference_no ?: $row->invoice_no,
                 'customer' => $row->customer_name,
@@ -478,14 +498,15 @@ class ReportingService
     private function purchasesReportRows(User $user, ?string $from = null, ?string $to = null, ?int $limit = null, ?string $reference = null): array
     {
         return DB::table('t_purchases_sums as s')
-            ->where('s.BC', $user->BC)
+            ->whereIn('s.BC', $this->scope($user))
             ->when($reference !== null, fn ($q) => $q->where('s.Invoice_no', $reference))
             ->when($from && $to, fn ($q) => $q->whereBetween('s.Invoice_date', [$from, $to]))
             ->orderByDesc('s.Invoice_date')
             ->when($limit, fn ($q) => $q->limit($limit))
-            ->get(['s.Invoice_no as invoice_no', 's.Ref_no as reference_no', 's.Invoice_date as invoice_date', 's.Customer_Name as supplier_name', 's.Net_Amount as net_amount', 's.cash_payment', 's.cheque_payment', 's.credit_payment'])
+            ->get(['s.BC', 's.Invoice_no as invoice_no', 's.Ref_no as reference_no', 's.Invoice_date as invoice_date', 's.Customer_Name as supplier_name', 's.Net_Amount as net_amount', 's.cash_payment', 's.cheque_payment', 's.credit_payment'])
             ->map(fn ($row) => [
                 'id' => $row->invoice_no,
+                'branch' => $row->BC,
                 'type' => 'purchase',
                 'title' => $row->reference_no ?: $row->invoice_no,
                 'customer' => $row->supplier_name,
@@ -509,14 +530,15 @@ class ReportingService
     private function customerPaymentRows(User $user, ?string $from = null, ?string $to = null, ?int $limit = null, ?string $reference = null): array
     {
         return DB::table('t_customer_payments')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->when($reference !== null, fn ($q) => $q->where('Payment_no', $reference))
             ->when($from && $to, fn ($q) => $q->whereBetween('Payment_date', [$from, $to]))
             ->orderByDesc('Payment_date')
             ->when($limit, fn ($q) => $q->limit($limit))
-            ->get(['Payment_no', 'Payment_date', 'Customer_Name', 'Payment_Amount', 'cash_payment', 'card_payment', 'cheque_payment', 'bank_transfer'])
+            ->get(['BC', 'Payment_no', 'Payment_date', 'Customer_Name', 'Payment_Amount', 'cash_payment', 'card_payment', 'cheque_payment', 'bank_transfer'])
             ->map(fn ($row) => [
                 'id' => $row->Payment_no,
+                'branch' => $row->BC,
                 'type' => 'collection',
                 'source' => 'customer',
                 'title' => 'Customer Payment',
@@ -543,15 +565,16 @@ class ReportingService
     {
         return DB::table('t_hp_installment_payments as hip')
             ->join('t_instalments as i', 'i.id', '=', 'hip.instalment_id')
-            ->where('hip.BC', $user->BC)
+            ->whereIn('hip.BC', $this->scope($user))
             ->when($reference === null, fn ($q) => $q->where('hip.status', 'posted'))
             ->when($reference !== null, fn ($q) => $q->where('hip.payment_no', $reference))
             ->when($from && $to, fn ($q) => $q->whereBetween('hip.payment_date', [$from, $to]))
             ->orderByDesc('hip.payment_date')
             ->when($limit, fn ($q) => $q->limit($limit))
-            ->get(['hip.payment_no', 'hip.payment_date', 'hip.total_amount', 'hip.payment_method', 'i.customer_name', 'i.agreement_no', 'i.instalment_no'])
+            ->get(['hip.BC', 'hip.payment_no', 'hip.payment_date', 'hip.total_amount', 'hip.payment_method', 'i.customer_name', 'i.agreement_no', 'i.instalment_no'])
             ->map(fn ($row) => [
                 'id' => $row->payment_no,
+                'branch' => $row->BC,
                 'type' => 'hp_collection',
                 'title' => "Installment #{$row->instalment_no} · {$row->agreement_no}",
                 'customer' => $row->customer_name,
@@ -571,14 +594,15 @@ class ReportingService
     private function servicePaymentRows(User $user, ?string $from = null, ?string $to = null, ?int $limit = null, ?string $reference = null): array
     {
         return DB::table('t_service_customer_payments')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->when($reference !== null, fn ($q) => $q->where('payment_no', $reference))
             ->when($from && $to, fn ($q) => $q->whereBetween('payment_date', [$from, $to]))
             ->orderByDesc('payment_date')
             ->when($limit, fn ($q) => $q->limit($limit))
-            ->get(['payment_no', 'invoice_no', 'payment_date', 'amount', 'payment_method'])
+            ->get(['BC', 'payment_no', 'invoice_no', 'payment_date', 'amount', 'payment_method'])
             ->map(fn ($row) => [
                 'id' => $row->payment_no,
+                'branch' => $row->BC,
                 'type' => 'collection',
                 'source' => 'service',
                 'title' => 'Service Payment',
@@ -600,14 +624,15 @@ class ReportingService
     {
         $today = Carbon::today('Asia/Colombo')->format('Y-m-d');
         return DB::table('t_instalments')
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->whereIn('status', ['pending', 'partial'])
             ->where('instalment_date', '<', $today)
             ->whereBetween('instalment_date', [$from, $to])
             ->orderBy('instalment_date')
-            ->get(['invoice_no', 'agreement_no', 'customer_name', 'instalment_no', 'instalment_date', 'balance_amount'])
+            ->get(['BC', 'invoice_no', 'agreement_no', 'customer_name', 'instalment_no', 'instalment_date', 'balance_amount'])
             ->map(fn ($row) => [
                 'id' => "{$row->invoice_no}-{$row->instalment_no}",
+                'branch' => $row->BC,
                 'type' => 'collection',
                 'title' => "Installment #{$row->instalment_no} · {$row->agreement_no}",
                 'customer' => $row->customer_name,
@@ -633,13 +658,19 @@ class ReportingService
     {
         $from = sprintf('%04d-01-01', $year);
         $to = sprintf('%04d-12-31', $year);
-        $branch = $user->BC;
+        $branch = $this->scope($user);
 
+        // Several branches: each month's target is the sum of the branches' targets.
         $targets = SalesTarget::query()
-            ->where('BC', $branch)
+            ->whereIn('BC', $branch)
             ->where('target_year', $year)
             ->get()
-            ->keyBy('target_month');
+            ->groupBy('target_month')
+            ->map(fn ($rows) => (object) [
+                'sales_target' => $rows->sum(fn ($row) => (float) $row->sales_target),
+                'hp_target' => $rows->sum(fn ($row) => (float) $row->hp_target),
+                'collection_target' => $rows->sum(fn ($row) => (float) $row->collection_target),
+            ]);
 
         $sales = $this->monthlyTotals('t_invoice_sums', 'Invoice_date', 'Net_Amount', $branch, $from, $to);
         $hp = $this->monthlyTotals('t_hire_purchase_sums', 'invoice_date', 'net_amount', $branch, $from, $to);
@@ -683,7 +714,7 @@ class ReportingService
 
         return [
             'year' => $year,
-            'bc' => $branch,
+            'bc' => implode(',', $branch),
             'months' => $months,
             'yearly' => $yearly,
         ];
@@ -692,12 +723,11 @@ class ReportingService
     public function trialBalance(User $user, string $to): array
     {
         $accounts = MChartofAccount::query()
-            ->where('BC', $user->BC)
             ->with('type.category')
             ->orderBy('code')
             ->get();
         $totals = TAccountTran::query()
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->whereDateIndexed('Ddate', '<=', $to)
             ->selectRaw('AccCode, SUM(dr_amount) as debit, SUM(cr_amount) as credit')
             ->groupBy('AccCode')
@@ -746,10 +776,10 @@ class ReportingService
             ? (int) $filters['store_id']
             : null;
 
-        $snapshot = collect($this->stockService->getInventorySnapshot(
-            $user->BC,
+        $snapshot = $this->inventorySnapshot(
+            $this->scope($user),
             $search !== '' ? $search : (is_string($itemCode) ? $itemCode : null)
-        ));
+        );
 
         if ($itemCode) {
             $snapshot = $snapshot->where('item_code', $itemCode)->values();
@@ -778,7 +808,7 @@ class ReportingService
 
         $serialRows = TItemSerialMovement::query()
             ->selectRaw('item_code, store_id, item_serial_no, SUM(qun_in) - SUM(qun_out) as qty_in_hand')
-            ->where('bc', $user->BC)
+            ->whereIn('bc', $this->scope($user))
             ->when($itemCode, fn ($query, $code) => $query->where('item_code', $code))
             ->when($storeId, fn ($query, $id) => $query->where('store_id', $id))
             ->groupBy('item_code', 'store_id', 'item_serial_no')
@@ -822,6 +852,41 @@ class ReportingService
         ];
     }
 
+    /**
+     * Stock snapshot of one or several branches. Items are shared, so each item appears once with
+     * the branches' quantities and values added up; store and batch rows say which branch they are in.
+     *
+     * @param  array<int, string>  $branches
+     */
+    private function inventorySnapshot(array $branches, ?string $search): Collection
+    {
+        if (count($branches) === 1) {
+            return collect($this->stockService->getInventorySnapshot($branches[0], $search));
+        }
+
+        $merged = [];
+        foreach ($branches as $branch) {
+            foreach ($this->stockService->getInventorySnapshot($branch, $search) as $row) {
+                $tag = fn (array $entry) => [...$entry, 'BC' => $branch];
+                $row['stores'] = array_map($tag, collect($row['stores'])->all());
+                $row['batches'] = array_map($tag, collect($row['batches'])->all());
+                $code = $row['item_code'];
+                if (! isset($merged[$code])) {
+                    $merged[$code] = $row;
+                    continue;
+                }
+                $merged[$code]['total_qty'] += $row['total_qty'];
+                $merged[$code]['stock_value'] = round($merged[$code]['stock_value'] + $row['stock_value'], 2);
+                $merged[$code]['stores'] = [...$merged[$code]['stores'], ...$row['stores']];
+                $merged[$code]['batches'] = [...$merged[$code]['batches'], ...$row['batches']];
+                $merged[$code]['is_below_reorder'] = $merged[$code]['reorder_level'] > 0
+                    && $merged[$code]['total_qty'] <= $merged[$code]['reorder_level'];
+            }
+        }
+
+        return collect(array_values($merged));
+    }
+
     public function binCard(User $user, array $filters): array
     {
         $itemCode = (string) $filters['item_code'];
@@ -832,12 +897,11 @@ class ReportingService
         $to = $filters['to'] ?? null;
 
         $item = Item::query()
-            ->where('BC', $user->BC)
             ->where('item_code', $itemCode)
             ->firstOrFail();
 
         $base = TItemMovement::query()
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('item_code', $itemCode)
             ->when($storeId, fn ($query, $id) => $query->where('store_id', $id));
 
@@ -854,7 +918,7 @@ class ReportingService
             ->get();
 
         $serialIndex = TItemSerialMovement::query()
-            ->where('bc', $user->BC)
+            ->whereIn('bc', $this->scope($user))
             ->where('item_code', $itemCode)
             ->when($storeId, fn ($query, $id) => $query->where('store_id', $id))
             ->when($movements->isNotEmpty(), fn ($query) => $query->whereIn('trans_no', $movements->pluck('trans_no')->unique()))
@@ -921,10 +985,10 @@ class ReportingService
 
         if ($mode === 'detail') {
             $rows = DB::table('t_purchases_details as d')
-                ->join('t_purchases_sums as s', 's.Invoice_no', '=', 'd.Invoice_no')
+                ->join('t_purchases_sums as s', fn ($join) => $join->on('s.Invoice_no', '=', 'd.Invoice_no')->on('s.BC', '=', 'd.BC'))
                 ->leftJoin('suppliers as sup', 'sup.Code', '=', 's.supplier_code')
                 ->leftJoin('stores as st', 'st.id', '=', 's.store_id')
-                ->where('s.BC', $user->BC)
+                ->whereIn('s.BC', $this->scope($user))
                 ->when($from, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '>=', $date))
                 ->when($to, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('s.store_id', $id))
@@ -942,6 +1006,7 @@ class ReportingService
                 ->orderByDesc('s.Invoice_date')
                 ->orderByDesc('d.id')
                 ->get([
+                    's.BC',
                     's.Invoice_no as invoice_no',
                     's.Ref_no as reference_no',
                     's.Invoice_date as invoice_date',
@@ -963,6 +1028,7 @@ class ReportingService
                     $serials = $this->decodeJsonList($row->serial_numbers);
 
                     return [
+                        'BC' => $row->BC,
                         'invoice_no' => $row->invoice_no,
                         'reference_no' => $row->reference_no,
                         'invoice_date' => $row->invoice_date,
@@ -987,8 +1053,8 @@ class ReportingService
             $rows = DB::table('t_purchases_sums as s')
                 ->leftJoin('suppliers as sup', 'sup.Code', '=', 's.supplier_code')
                 ->leftJoin('stores as st', 'st.id', '=', 's.store_id')
-                ->leftJoin('t_purchases_details as d', 'd.Invoice_no', '=', 's.Invoice_no')
-                ->where('s.BC', $user->BC)
+                ->leftJoin('t_purchases_details as d', fn ($join) => $join->on('d.Invoice_no', '=', 's.Invoice_no')->on('d.BC', '=', 's.BC'))
+                ->whereIn('s.BC', $this->scope($user))
                 ->when($from, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '>=', $date))
                 ->when($to, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('s.store_id', $id))
@@ -1002,6 +1068,7 @@ class ReportingService
                     });
                 })
                 ->groupBy(
+                    's.BC',
                     's.Invoice_no',
                     's.Ref_no',
                     's.Invoice_date',
@@ -1019,6 +1086,7 @@ class ReportingService
                 ->orderByDesc('s.Invoice_date')
                 ->orderByDesc('s.id')
                 ->get([
+                    's.BC',
                     's.Invoice_no as invoice_no',
                     's.Ref_no as reference_no',
                     's.Invoice_date as invoice_date',
@@ -1042,6 +1110,7 @@ class ReportingService
                     $balance = round($net - $paid - (float) $row->returned_amount, 2);
 
                     return [
+                        'BC' => $row->BC,
                         'invoice_no' => $row->invoice_no,
                         'reference_no' => $row->reference_no,
                         'invoice_date' => $row->invoice_date,
@@ -1086,10 +1155,10 @@ class ReportingService
 
         if ($mode === 'detail') {
             $rows = DB::table('t_invoice_deils as d')
-                ->join('t_invoice_sums as s', 's.Invoice_no', '=', 'd.Invoice_no')
+                ->join('t_invoice_sums as s', fn ($join) => $join->on('s.Invoice_no', '=', 'd.Invoice_no')->on('s.BC', '=', 'd.BC'))
                 ->leftJoin('customers as c', 'c.Code', '=', 's.customer_code')
                 ->leftJoin('stores as st', 'st.id', '=', 's.store_id')
-                ->where('s.BC', $user->BC)
+                ->whereIn('s.BC', $this->scope($user))
                 ->when($from, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '>=', $date))
                 ->when($to, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('s.store_id', $id))
@@ -1107,6 +1176,7 @@ class ReportingService
                 ->orderByDesc('s.Invoice_date')
                 ->orderByDesc('d.id')
                 ->get([
+                    's.BC',
                     's.Invoice_no as invoice_no',
                     's.reference_no',
                     's.Invoice_date as invoice_date',
@@ -1125,6 +1195,7 @@ class ReportingService
                 ])
                 ->map(function ($row) {
                     return [
+                        'BC' => $row->BC,
                         'invoice_no' => $row->invoice_no,
                         'reference_no' => $row->reference_no,
                         'invoice_date' => $row->invoice_date,
@@ -1147,8 +1218,8 @@ class ReportingService
             $rows = DB::table('t_invoice_sums as s')
                 ->leftJoin('customers as c', 'c.Code', '=', 's.customer_code')
                 ->leftJoin('stores as st', 'st.id', '=', 's.store_id')
-                ->leftJoin('t_invoice_deils as d', 'd.Invoice_no', '=', 's.Invoice_no')
-                ->where('s.BC', $user->BC)
+                ->leftJoin('t_invoice_deils as d', fn ($join) => $join->on('d.Invoice_no', '=', 's.Invoice_no')->on('d.BC', '=', 's.BC'))
+                ->whereIn('s.BC', $this->scope($user))
                 ->when($from, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '>=', $date))
                 ->when($to, fn ($query, $date) => $query->whereDateIndexed('s.Invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('s.store_id', $id))
@@ -1163,6 +1234,7 @@ class ReportingService
                     });
                 })
                 ->groupBy(
+                    's.BC',
                     's.Invoice_no',
                     's.reference_no',
                     's.Invoice_date',
@@ -1184,6 +1256,7 @@ class ReportingService
                 ->orderByDesc('s.Invoice_date')
                 ->orderByDesc('s.id')
                 ->get([
+                    's.BC',
                     's.Invoice_no as invoice_no',
                     's.reference_no',
                     's.Invoice_date as invoice_date',
@@ -1206,6 +1279,7 @@ class ReportingService
                 ])
                 ->map(function ($row) {
                     return [
+                        'BC' => $row->BC,
                         'invoice_no' => $row->invoice_no,
                         'reference_no' => $row->reference_no,
                         'invoice_date' => $row->invoice_date,
@@ -1256,9 +1330,9 @@ class ReportingService
 
         if ($mode === 'detail') {
             $rows = DB::table('t_hire_purchase_details as d')
-                ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'd.invoice_no')
+                ->join('t_hire_purchase_sums as h', fn ($join) => $join->on('h.invoice_no', '=', 'd.invoice_no')->on('h.BC', '=', 'd.BC'))
                 ->leftJoin('stores as st', 'st.id', '=', 'h.store_id')
-                ->where('h.BC', $user->BC)
+                ->whereIn('h.BC', $this->scope($user))
                 ->when($from, fn ($query, $date) => $query->whereDateIndexed('h.invoice_date', '>=', $date))
                 ->when($to, fn ($query, $date) => $query->whereDateIndexed('h.invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('h.store_id', $id))
@@ -1278,6 +1352,7 @@ class ReportingService
                 ->orderByDesc('h.invoice_date')
                 ->orderByDesc('d.id')
                 ->get([
+                    'h.BC',
                     'h.invoice_no',
                     'h.agreement_no',
                     'h.invoice_date',
@@ -1299,6 +1374,7 @@ class ReportingService
                 ])
                 ->map(function ($row) {
                     return [
+                        'BC' => $row->BC,
                         'invoice_no' => $row->invoice_no,
                         'agreement_no' => $row->agreement_no,
                         'invoice_date' => $row->invoice_date,
@@ -1323,8 +1399,8 @@ class ReportingService
         } else {
             $rows = DB::table('t_hire_purchase_sums as h')
                 ->leftJoin('stores as st', 'st.id', '=', 'h.store_id')
-                ->leftJoin('t_hire_purchase_details as d', 'd.invoice_no', '=', 'h.invoice_no')
-                ->where('h.BC', $user->BC)
+                ->leftJoin('t_hire_purchase_details as d', fn ($join) => $join->on('d.invoice_no', '=', 'h.invoice_no')->on('d.BC', '=', 'h.BC'))
+                ->whereIn('h.BC', $this->scope($user))
                 ->when($from, fn ($query, $date) => $query->whereDateIndexed('h.invoice_date', '>=', $date))
                 ->when($to, fn ($query, $date) => $query->whereDateIndexed('h.invoice_date', '<=', $date))
                 ->when($storeId, fn ($query, $id) => $query->where('h.store_id', $id))
@@ -1340,6 +1416,7 @@ class ReportingService
                     });
                 })
                 ->groupBy(
+                    'h.BC',
                     'h.invoice_no',
                     'h.agreement_no',
                     'h.invoice_date',
@@ -1360,6 +1437,7 @@ class ReportingService
                 ->orderByDesc('h.invoice_date')
                 ->orderByDesc('h.id')
                 ->get([
+                    'h.BC',
                     'h.invoice_no',
                     'h.agreement_no',
                     'h.invoice_date',
@@ -1381,6 +1459,7 @@ class ReportingService
                 ])
                 ->map(function ($row) {
                     return [
+                        'BC' => $row->BC,
                         'invoice_no' => $row->invoice_no,
                         'agreement_no' => $row->agreement_no,
                         'invoice_date' => $row->invoice_date,
@@ -1422,12 +1501,11 @@ class ReportingService
         $accountCode = (string) ($filters['account_code'] ?? AccountingService::CASH);
 
         $account = MChartofAccount::query()
-            ->where('BC', $user->BC)
             ->where('code', $accountCode)
             ->firstOrFail();
 
         $base = TAccountTran::query()
-            ->where('BC', $user->BC)
+            ->whereIn('BC', $this->scope($user))
             ->where('AccCode', $accountCode);
 
         $openingBalance = $from
@@ -1444,23 +1522,24 @@ class ReportingService
 
         $counterparts = TAccountTran::query()
             ->join('m_chartof_accounts as coa', 'coa.code', '=', 't_account_trans.AccCode')
-            ->where('t_account_trans.BC', $user->BC)
+            ->whereIn('t_account_trans.BC', $this->scope($user))
             ->whereIn('t_account_trans.trance_no', $rows->pluck('trance_no')->unique())
             ->whereIn('t_account_trans.trance_type', $rows->pluck('trance_type')->unique())
             ->where('t_account_trans.AccCode', '!=', $accountCode)
             ->get([
+                't_account_trans.BC',
                 't_account_trans.trance_no',
                 't_account_trans.trance_type',
                 'coa.code',
                 'coa.description',
             ])
-            ->groupBy(fn ($row) => "{$row->trance_type}|{$row->trance_no}");
+            ->groupBy(fn ($row) => "{$row->BC}|{$row->trance_type}|{$row->trance_no}");
 
         $runningBalance = $openingBalance;
         $mappedRows = $rows->map(function (TAccountTran $row) use (&$runningBalance, $counterparts) {
             $runningBalance += round((float) $row->dr_amount - (float) $row->cr_amount, 2);
             $relatedAccounts = $counterparts
-                ->get("{$row->trance_type}|{$row->trance_no}", collect())
+                ->get("{$row->BC}|{$row->trance_type}|{$row->trance_no}", collect())
                 ->map(fn ($account) => "{$account->code} {$account->description}")
                 ->unique()
                 ->values()
@@ -1470,6 +1549,7 @@ class ReportingService
                 'date' => Carbon::parse($row->Ddate)->format('Y-m-d'),
                 'trance_type' => $row->trance_type,
                 'trance_no' => $row->trance_no,
+                'BC' => $row->BC,
                 'reference_no' => $row->no,
                 'cash_in' => round((float) $row->dr_amount, 2),
                 'cash_out' => round((float) $row->cr_amount, 2),
@@ -1706,14 +1786,14 @@ class ReportingService
         string $table,
         string $dateColumn,
         string $amountColumn,
-        string $branch,
+        string|array $branch,
         string $from,
         string $to,
         bool $postedOnly = false
     ): Collection {
         return DB::table($table)
             ->selectRaw("{$dateColumn} as report_date, SUM({$amountColumn}) as total, COUNT(*) as record_count")
-            ->where('BC', $branch)
+            ->whereIn('BC', (array) $branch)
             ->when($postedOnly, fn ($query) => $query->where('status', 'posted'))
             ->whereBetween($dateColumn, [$from, $to])
             ->groupBy($dateColumn)
@@ -1731,7 +1811,7 @@ class ReportingService
         string $table,
         string $dateColumn,
         string $amountColumn,
-        string $branch,
+        string|array $branch,
         string $from,
         string $to
     ): array {

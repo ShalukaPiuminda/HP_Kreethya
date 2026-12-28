@@ -140,7 +140,8 @@ class JournalController extends BaseController
             $request->user(),
             $code,
             $filters['from'] ?? null,
-            $filters['to'] ?? null
+            $filters['to'] ?? null,
+            \App\Support\BranchScope::codes($request)
         ));
     }
 

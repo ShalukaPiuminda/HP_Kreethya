@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\CashierSessionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -43,6 +44,13 @@ class AuthController extends Controller
             ], 403);
         }
 
+        if (! $this->ensureActiveBranch($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This account has no active branch assigned. Contact an administrator.',
+            ], 403);
+        }
+
         // Web app: a session only exists for requests from the browser frontend (see
         // config/sanctum.php). Sign in with an httpOnly cookie and hand out no token.
         if ($request->hasSession()) {
@@ -52,7 +60,7 @@ class AuthController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Login successful.',
-                'data' => ['user' => $user],
+                'data' => ['user' => $this->presentUser($user)],
             ]);
         }
 
@@ -65,7 +73,7 @@ class AuthController extends Controller
             'success' => true,
             'message' => 'Login successful.',
             'data' => [
-                'user' => $user,
+                'user' => $this->presentUser($user),
                 'token' => $token,
                 'token_type' => 'Bearer',
             ],
@@ -97,7 +105,82 @@ class AuthController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Authenticated user retrieved successfully.',
-            'data' => $request->user()->load('role.permissions'),
+            'data' => $this->presentUser($request->user()->load('role.permissions')),
         ]);
+    }
+
+    /**
+     * Move the signed-in user to another of their branches. users.BC is the active branch,
+     * so every branch-scoped screen follows the switch on its next request.
+     */
+    public function switchBranch(Request $request)
+    {
+        $validated = $request->validate([
+            'bc' => ['required', 'string', 'max:10'],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $target = $validated['bc'];
+
+        if ($target === $user->BC) {
+            return response()->json([
+                'success' => true,
+                'message' => 'You are already working in this branch.',
+                'data' => $this->presentUser($user->load('role.permissions')),
+            ]);
+        }
+
+        $allowed = collect($user->availableBranches())->pluck('bccode')->all();
+        if (! in_array($target, $allowed, true)) {
+            throw ValidationException::withMessages([
+                'bc' => ['You do not have access to this branch, or it is inactive.'],
+            ]);
+        }
+
+        // Cash taken in one branch must be counted and closed in that branch.
+        if (CashierSessionService::currentFor($user)) {
+            throw ValidationException::withMessages([
+                'bc' => ['Close your open cashier session before switching branch.'],
+            ]);
+        }
+
+        $user->forceFill(['BC' => $target])->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Switched branch.',
+            'data' => $this->presentUser($user->load('role.permissions')),
+        ]);
+    }
+
+    /**
+     * Keep the active branch one the user may still use; move them to another if not.
+     */
+    private function ensureActiveBranch(User $user): bool
+    {
+        $allowed = collect($user->availableBranches())->pluck('bccode');
+
+        if ($allowed->contains($user->BC)) {
+            return true;
+        }
+
+        if ($allowed->isEmpty()) {
+            return false;
+        }
+
+        $user->forceFill(['BC' => $allowed->first()])->save();
+
+        return true;
+    }
+
+    private function presentUser(User $user): array
+    {
+        return [
+            ...$user->toArray(),
+            'branches' => $user->availableBranches(),
+            // May pick "All branches" or several branches on reports, dashboards, statements and lists.
+            'can_view_all_branches' => \App\Support\BranchScope::canViewOthers($user),
+        ];
     }
 }

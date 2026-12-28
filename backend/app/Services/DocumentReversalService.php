@@ -108,7 +108,6 @@ class DocumentReversalService
         $released = round((float) $allocations->sum('amount_allocated'), 2);
         $customer = Customer::query()
             ->where('Code', $customerCode)
-            ->where('BC', $user->BC)
             ->lockForUpdate()
             ->firstOrFail();
         $customer->advance_balance = round((float) $customer->advance_balance + $released, 2);

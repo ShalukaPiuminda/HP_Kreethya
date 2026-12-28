@@ -99,7 +99,7 @@ class PriceRevisionController extends BaseController
         ];
 
         return $request->validate([
-            'item_code' => ['required', 'string', Rule::exists('items', 'item_code')->where('BC', $branchCode)],
+            'item_code' => ['required', 'string', Rule::exists('items', 'item_code')],
             'scope' => ['required', Rule::in(PriceRevisionService::SCOPES)],
             'batch_ids' => ['required_if:scope,selected', 'array'],
             'batch_ids.*' => ['integer'],

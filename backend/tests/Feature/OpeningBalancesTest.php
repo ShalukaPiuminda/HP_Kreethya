@@ -564,7 +564,7 @@ class OpeningBalancesTest extends TestCase
             ]);
         }
 
-        $draft = $this->uploadDraft('stock', "item_code,store,qty,purchase_price,sales_price\nTV-99,Main Stor,2,40000,55000\nTV-32,MAIN STORE,3,40000,55000\nTV-32,{$store->id},4,40000,55000\n")
+        $draft = $this->uploadDraft('stock', "item_code,store,qty,purchase_price,sales_price\nTV-77,Main Stor,2,40000,55000\nTV-32,MAIN STORE,3,40000,55000\nTV-32,{$store->id},4,40000,55000\n")
             ->assertCreated()
             ->assertJsonCount(1, 'data.row_errors')
             ->assertJsonPath('data.row_errors.0.fields', ['item_code', 'store'])
@@ -573,7 +573,8 @@ class OpeningBalancesTest extends TestCase
 
         $this->lookup('stock', 'store', ['search' => 'main'])->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.value', 'Main Store');
         $this->lookup('stock', 'store', ['per_page' => 1, 'page' => 2])->assertJsonPath('meta.total', 2)->assertJsonCount(1, 'data');
-        $this->lookup('stock', 'item_code', ['search' => 'television'])->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.value', 'TV-32');
+        // Items are shared by all branches: the Kandy item is listed too.
+        $this->lookup('stock', 'item_code', ['search' => 'television'])->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.value', 'TV-32');
         $this->lookup('stock', 'qty')->assertNotFound();
         $this->lookup('customers', 'name')->assertNotFound();
 

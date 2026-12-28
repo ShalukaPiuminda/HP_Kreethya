@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { InvoiceDetails } from '@/components/sales-record-details';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -46,6 +47,8 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { BranchBadge } from '@/components/branch-switcher';
+import { useBranchScope } from '@/lib/branch-scope';
 import { useUrlQuery } from '@/lib/url-query';
 import { customerDetail, customerKeywords } from '@/lib/customer-search';
 import { useAuth } from '@/lib/auth-context';
@@ -75,6 +78,7 @@ import { MobileInput } from '@/components/mobile-input';
 import { NicInput } from '@/components/nic-input';
 import { CustomerAreaRouteFields } from '@/components/customer-area-route-fields';
 import { SearchSelect, type SearchSelectLoader } from '@/components/search-select';
+import { OtherBranchStock } from '@/components/stock/other-branch-stock';
 import { ScanInput } from '@/components/scan-input';
 import { StockQtyInput } from '@/components/stock-qty-input';
 import { WarrantyLineBadge } from '@/components/warranty-line-badge';
@@ -495,6 +499,8 @@ const INVOICES_PER_PAGE = 25;
 export default function SalesPage() {
   const [detailRecord, setDetailRecord] = useState<SalesInvoice | null>(null);
   const { hasPermission, featureEnabled } = useAuth();
+  // Managers may list several branches' invoices (read only); edits stay in the working branch.
+  const { withBranches, current: workingBranch } = useBranchScope();
   // Discount range hints belong to the wholesale pricing feature (developer switch).
   const discountHints = featureEnabled('wholesale_pricing');
   const allowAboveMax = featureEnabled('sell_above_max_price');
@@ -534,6 +540,23 @@ export default function SalesPage() {
   const [metrics, setMetrics] = useState({ invoices: 0, sales: 0, received: 0, credit: 0 });
   const [loading, setLoading] = useState(true);
   const [optionsLoading, setOptionsLoading] = useState(true);
+  // Items are shared by every branch but stock is not: a new branch can sell only after it receives stock.
+  const hasStock = inventory.some((item) => item.total_qty > 0);
+  const createBlockers = [
+    ...(!hasCustomers ? [{ key: 'customers', text: 'Add a customer.', links: [{ href: '/dashboard/customers', label: 'Customers' }] }] : []),
+    ...(stores.length === 0 ? [{ key: 'stores', text: 'Add a store for this branch.', links: [{ href: '/dashboard/stores', label: 'Stores' }] }] : []),
+    ...(!hasStock
+      ? [{
+          key: 'stock',
+          text: inventory.length === 0 ? 'Add items and receive stock.' : 'This branch has no stock yet. Receive stock with a purchase receipt, a transfer from another branch, or opening stock.',
+          links: [
+            { href: '/dashboard/purchases', label: 'Purchase Receipts' },
+            { href: '/dashboard/branch-transfers', label: 'Branch Transfers' },
+            { href: '/dashboard/opening-balances', label: 'Opening stock' },
+          ],
+        }]
+      : []),
+  ];
   const [saving, setSaving] = useState(false);
   const [customerSaving, setCustomerSaving] = useState(false);
   const [notice, setNotice] = useState<{
@@ -568,7 +591,7 @@ export default function SalesPage() {
       if (dateFrom) query.set('date_from', dateFrom);
       if (dateTo) query.set('date_to', dateTo);
 
-      const response = await api.get<SalesInvoice[]>(`/v1/sales-invoices?${query.toString()}`);
+      const response = await api.get<SalesInvoice[]>(withBranches(`/v1/sales-invoices?${query.toString()}`));
       setInvoices(response.data ?? []);
       setPagination(response.meta ?? {
         current_page: currentPage,
@@ -590,7 +613,7 @@ export default function SalesPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead, currentPage, dateFrom, dateTo, debouncedSearch, statusFilter]);
+  }, [canRead, currentPage, dateFrom, dateTo, debouncedSearch, statusFilter, withBranches]);
 
   const loadOptions = useCallback(async () => {
     if (!canRead) {
@@ -1200,25 +1223,40 @@ export default function SalesPage() {
         description="Create cash or credit invoices from live store stock, choose the batch pricing basis, track funding accounts, and open the printable bill immediately."
         icon={ReceiptText}
         actions={
-          canCreate ? (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+          {canCreate ? (
             <button
               type="button"
               onClick={openCreate}
-              disabled={!hasCustomers || stores.length === 0 || inventory.every((item) => item.total_qty <= 0)}
+              disabled={createBlockers.length > 0}
+              title={createBlockers.length > 0 ? createBlockers.map((blocker) => blocker.text).join(' ') : undefined}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-200 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
             >
               <Plus className="h-4 w-4" />
               New Sales Invoice
             </button>
-          ) : undefined
+          ) : null}
+          </div>
         }
       />
 
       {notice && <OperationNotice type={notice.type}>{notice.message}</OperationNotice>}
 
-      {(!hasCustomers || stores.length === 0 || inventory.length === 0) && !optionsLoading && (
+      {canCreate && createBlockers.length > 0 && !optionsLoading && (
         <OperationNotice type="error">
-          Customers, stock items, and stores must be ready before creating sales invoices.
+          <span className="font-semibold">New sales invoices need a few things in {workingBranch} first:</span>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {createBlockers.map((blocker) => (
+              <li key={blocker.key}>
+                {blocker.text}{' '}
+                {blocker.links.map((link) => (
+                  <Link key={link.href} href={link.href} className="mr-2 font-semibold underline underline-offset-2">
+                    {link.label}
+                  </Link>
+                ))}
+              </li>
+            ))}
+          </ul>
         </OperationNotice>
       )}
 
@@ -1312,6 +1350,7 @@ export default function SalesPage() {
                 <tr key={invoice.id} onClick={() => setDetailRecord(invoice)} className="cursor-pointer hover:bg-slate-50/80">
                   <td className="px-5 py-4">
                     <button type="button" aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); setDetailRecord(invoice); }} className="font-mono text-xs font-bold text-indigo-700 underline-offset-2 hover:underline">{invoice.Invoice_no}</button>
+                    <BranchBadge code={invoice.BC} />
                     <div className="mt-1 text-xs text-slate-500">{displayDate(invoice.Invoice_date)}</div>
                     {(invoice.edit_count ?? 0) > 0 && (
                       <div
@@ -1339,7 +1378,7 @@ export default function SalesPage() {
                   <td className="px-5 py-4 text-right font-semibold text-amber-700">{formatCurrency(numeric(invoice.Credite))}</td>
                   <td className="px-5 py-4"><StatusPill status={invoice.payment_status} /></td>
                   <td onClick={(event) => event.stopPropagation()} className="whitespace-nowrap px-5 py-4 text-right">
-                    {canEditInvoice && invoice.status === 'posted' && (
+                    {canEditInvoice && invoice.status === 'posted' && (!invoice.BC || invoice.BC === workingBranch) && (
                       <button
                         type="button"
                         onClick={() => openEdit(invoice.id)}
@@ -1670,6 +1709,13 @@ export default function SalesPage() {
                           {item.is_serialized && <Badge icon={Barcode} tone="indigo">Serialized item</Badge>}
                           <SeizedLineBadge seizureNos={pickedSeized ? [pickedSeized.seizure_no] : lineSeizureNos(item, line.batch_no, selectedSerials)} />
                           <WarrantyLineBadge item={item} saleDate={form.invoice_date} />
+                        </div>
+                      )}
+
+                      {item && stockKnown && available === 0 && (
+                        <div className="mt-3 max-w-md rounded-xl border border-amber-200 bg-amber-50/60 p-3 xl:ml-12">
+                          <p className="mb-2 text-xs font-semibold text-amber-800">Not in stock here. Other branches:</p>
+                          <OtherBranchStock itemCode={item.item_code} compact />
                         </div>
                       )}
 

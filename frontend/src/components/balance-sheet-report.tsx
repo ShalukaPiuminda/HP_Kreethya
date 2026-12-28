@@ -7,6 +7,7 @@ import { OperationField, OperationMetric, OperationNotice } from '@/components/o
 import { api, getApiErrorMessage } from '@/lib/api';
 import { financeDate, financeMoney } from '@/lib/finance';
 import { dateInputValue } from '@/lib/purchases';
+import { useBranchScope } from '@/lib/branch-scope';
 import type {
   BalanceSheetGroup,
   BalanceSheetReport as BalanceSheetData,
@@ -266,6 +267,8 @@ export function BalanceSheetReport({ initialAsOf }: { initialAsOf: string }) {
   const [detailed, setDetailed] = useState(true);
   const [hideZero, setHideZero] = useState(true);
   const [report, setReport] = useState<BalanceSheetData | null>(null);
+  // Managers may combine branches (picked in the report header).
+  const { withBranches, isMulti, label: branchLabel } = useBranchScope();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -282,7 +285,7 @@ export function BalanceSheetReport({ initialAsOf }: { initialAsOf: string }) {
       try {
         const params = new URLSearchParams({ as_of: asOf, year_start_month: String(yearStartMonth) });
         if (needsCompare && compareTo) params.set('compare_to', compareTo);
-        const response = await api.get<BalanceSheetData>(`/v1/reports/balance-sheet?${params.toString()}`);
+        const response = await api.get<BalanceSheetData>(withBranches(`/v1/reports/balance-sheet?${params.toString()}`));
         if (!cancelled) setReport(response.data || null);
       } catch (err) {
         if (!cancelled) setError(getApiErrorMessage(err));
@@ -294,7 +297,7 @@ export function BalanceSheetReport({ initialAsOf }: { initialAsOf: string }) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [asOf, yearStartMonth, compareTo, needsCompare]);
+  }, [asOf, yearStartMonth, compareTo, needsCompare, withBranches]);
 
   // A comparative statement needs comparison figures; wait for them after switching format.
   const ready = report && (!needsCompare || report.compare_totals);
@@ -307,6 +310,11 @@ export function BalanceSheetReport({ initialAsOf }: { initialAsOf: string }) {
 
   return (
     <div className="space-y-6">
+      {isMulti && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+          Combined statement for <strong>{branchLabel}</strong>. Stock in transit (1205) and inter-branch (1206) balances cancel out only when every branch involved is included.
+        </p>
+      )}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-700">
           <Filter className="h-4 w-4 text-indigo-600" />

@@ -35,6 +35,8 @@ import {
 import { ChequeEntryFields } from '@/components/cheque-entry-fields';
 import type { ChequeBank, PaymentBankAccount, PaymentOptions } from '@/lib/payment-options';
 import { SearchSelect } from '@/components/search-select';
+import { BranchBadge } from '@/components/branch-switcher';
+import { useBranchScope } from '@/lib/branch-scope';
 
 interface AccountForm {
   payment_date: string;
@@ -78,6 +80,8 @@ export default function CustomerPaymentsPage() {
   const [detailRecord, setDetailRecord] = useState<CustomerPayment | null>(null);
   const { hasPermission } = useAuth();
   const canRead = hasPermission('sales', 'can_read');
+  // Managers may list several branches' receipts (read only); new payments are always in the working branch.
+  const { withBranches } = useBranchScope();
   const canCreate = hasPermission('sales', 'can_create');
 
   const [payments, setPayments] = useState<CustomerPayment[]>([]);
@@ -108,7 +112,7 @@ export default function CustomerPaymentsPage() {
     setLoading(true);
     try {
       const [paymentResponse, advanceResponse, customerResponse, paymentOptionResponse] = await Promise.all([
-        api.getAll<CustomerPayment>('/v1/customer-payments'),
+        api.getAll<CustomerPayment>(withBranches('/v1/customer-payments')),
         api.getAll<CustomerAdvance>('/v1/customer-advances'),
         api.getAll<SalesCustomer>('/v1/customers'),
         api.get<PaymentOptions>('/v1/payment-options'),
@@ -126,7 +130,7 @@ export default function CustomerPaymentsPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead]);
+  }, [canRead, withBranches]);
 
   useEffect(() => {
     const timer = window.setTimeout(loadData, 0);
@@ -326,7 +330,8 @@ export default function CustomerPaymentsPage() {
         description="Allocate customer receipts to credit invoices and maintain advance balances that can be carried into future sales."
         icon={HandCoins}
         actions={
-          canCreate ? (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+          {canCreate ? (
             <>
               <button type="button" onClick={() => openModal('advance')} disabled={customers.length === 0} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-40">
                 <BadgeDollarSign className="h-4 w-4" /> New Advance
@@ -335,7 +340,8 @@ export default function CustomerPaymentsPage() {
                 <Plus className="h-4 w-4" /> New Payment
               </button>
             </>
-          ) : undefined
+          ) : null}
+          </div>
         }
       />
 
@@ -374,7 +380,7 @@ export default function CustomerPaymentsPage() {
                   <tr><td colSpan={6} className="px-5 py-14 text-center text-slate-400">No customer payments found.</td></tr>
                 ) : visiblePayments.map((payment) => (
                   <tr key={payment.id} onClick={() => setDetailRecord(payment)} className="cursor-pointer hover:bg-slate-50">
-                    <td className="px-5 py-4"><button type="button" aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); setDetailRecord(payment); }} className="font-mono text-xs font-bold text-indigo-700 underline-offset-2 hover:underline">{payment.Payment_no}</button><div className="mt-1 text-xs text-slate-500">{displayDate(payment.Payment_date)}</div></td>
+                    <td className="px-5 py-4"><button type="button" aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); setDetailRecord(payment); }} className="font-mono text-xs font-bold text-indigo-700 underline-offset-2 hover:underline">{payment.Payment_no}</button> <BranchBadge code={payment.BC} /><div className="mt-1 text-xs text-slate-500">{displayDate(payment.Payment_date)}</div></td>
                     <td className="px-5 py-4"><div className="font-semibold">{payment.Customer_Name || payment.Customer_NIC}</div><div className="mt-1 text-xs text-slate-400">{payment.Customer_NIC}</div></td>
                     <td className="px-5 py-4"><div className="font-semibold">{payment.allocations.length} invoices</div><div className="mt-1 max-w-xs truncate text-xs text-slate-400">{payment.allocations.map((allocation) => allocation.sales_invoice_no).join(', ')}</div></td>
                     <td className="px-5 py-4 text-right">{formatCurrency(numeric(payment.cash_payment))}</td>

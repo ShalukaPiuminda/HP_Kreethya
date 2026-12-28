@@ -19,6 +19,11 @@ class AreaController extends BranchScopedCrudController
         return 'area';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         return [

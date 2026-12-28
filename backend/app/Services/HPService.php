@@ -180,7 +180,6 @@ class HPService
     ): THirePurchaseSum {
         $customer = Customer::query()
             ->where('Code', $data['customer_code'])
-            ->where('BC', $user->BC)
             ->lockForUpdate()
             ->firstOrFail();
         $this->assertCustomerHasValidNic($customer);
@@ -189,7 +188,6 @@ class HPService
             ->where('BC', $user->BC)
             ->firstOrFail();
         $items = Item::query()
-            ->where('BC', $user->BC)
             ->whereIn('item_code', collect($data['items'])->pluck('item_code'))
             ->get()
             ->keyBy('item_code');
@@ -244,7 +242,7 @@ class HPService
         // Collected now, outside the installment schedule.
         $upfrontAmount = round($downPaymentReceived + $upfrontDocumentCharge, 2);
         $advanceApplied = round((float) ($data['advance_amount'] ?? 0), 2);
-        if ($advanceApplied > (float) $customer->advance_balance + 0.009) {
+        if ($advanceApplied > $customer->advanceBalanceIn($user->BC) + 0.009) {
             throw ValidationException::withMessages([
                 'advance_amount' => 'Advance applied exceeds the customer advance balance.',
             ]);
@@ -785,7 +783,6 @@ class HPService
         return DB::transaction(function () use ($data, $user) {
             $customer = Customer::query()
                 ->where('Code', $data['customer_code'])
-                ->where('BC', $user->BC)
                 ->lockForUpdate()
                 ->firstOrFail();
             $this->assertCustomerHasValidNic($customer);
@@ -799,7 +796,6 @@ class HPService
                 ->availableForHp()
                 ->firstOrFail();
             $items = Item::query()
-                ->where('BC', $user->BC)
                 ->whereIn('item_code', collect($data['items'])->pluck('item_code'))
                 ->get()
                 ->keyBy('item_code');
@@ -2269,8 +2265,8 @@ class HPService
         }
 
         return [
-            'customers' => Customer::query()->where('BC', $user->BC)->orderBy('name')->get(),
-            'guarantors' => MGuarantor::query()->where('BC', $user->BC)->orderBy('name')->get(),
+            'customers' => Customer::query()->orderBy('name')->get(),
+            'guarantors' => MGuarantor::query()->orderBy('name')->get(),
             'schemas' => MSchema::query()->with('documentChargeRanges')->where('BC', $user->BC)->availableForHp()->orderBy('SchemaType')->get(),
             'stores' => Store::query()->where('BC', $user->BC)->orderBy('name')->get(),
             'items' => $this->stockService->getInventorySnapshot($user->BC),

@@ -157,6 +157,8 @@ export interface LedgerLine {
   date: string;
   trance_type: string;
   trance_no: string;
+  /** Branch of the posting; shown when several branches are combined. */
+  BC?: string;
   reference?: string | null;
   source: string;
   debit: number;

@@ -84,6 +84,7 @@ import { FEATURE_INFO } from '@/components/feature-gate';
 import { HelpDeskRobotCompanion } from '@/components/helpdesk-robot-companion';
 import { ThemeSegmented, ThemeToggleButton } from '@/components/theme-toggle';
 import { CashierSessionBanner, useCashierSession } from '@/components/cashier-session-provider';
+import { BranchBar, BranchPicker, useBranchSwitch } from '@/components/branch-switcher';
 import { useConfirm } from '@/components/confirm-dialog';
 
 interface NavItem {
@@ -206,6 +207,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Stock Levels', href: '/dashboard/stock', icon: Boxes, module: 'items' },
       { label: 'Stock Transfers', href: '/dashboard/stock-transfers', icon: ArrowLeftRight, module: 'items' },
+      { label: 'Branch Transfers', href: '/dashboard/branch-transfers', icon: Truck, module: 'branch-transfers' },
 
       { label: 'Price Revisions', href: '/dashboard/price-revisions', icon: BadgePercent, module: 'price-revisions' },
       { label: 'Stock Adjustments', href: '/dashboard/stock-adjustments', icon: ClipboardPen, module: 'stock-adjustments' },
@@ -311,6 +313,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     featureEnabled,
     smsSetupVisible,
   } = useAuth();
+  const {
+    branches: branchOptions,
+    switching: switchingBranch,
+    error: branchError,
+    change: changeBranch,
+  } = useBranchSwitch();
   const router = useRouter();
   const pathname = usePathname();
   const isPrintDesigner = pathname?.startsWith('/dashboard/developer/print-designer');
@@ -596,6 +604,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       {user?.role?.name} · Branch {user?.BC}
                     </p>
                   </div>
+                  {branchOptions.length > 1 && (
+                    <>
+                      <div className="my-1 h-px bg-slate-100" />
+                      <div className="px-1.5 pb-1 pt-1">
+                        <p className="mb-1 px-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Branch</p>
+                        <div className="max-h-48 overflow-y-auto">
+                          {branchOptions.map((branch) => {
+                            const current = branch.bccode === user?.BC;
+                            return (
+                              <button
+                                key={branch.bccode}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={current}
+                                disabled={current || switchingBranch !== null}
+                                onClick={() => void changeBranch(branch.bccode)}
+                                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-sm transition ${
+                                  current ? 'bg-indigo-50 font-semibold text-indigo-700' : 'text-slate-700 hover:bg-slate-50'
+                                } disabled:cursor-default`}
+                              >
+                                <span className="w-12 shrink-0 font-mono text-xs">{branch.bccode}</span>
+                                <span className="min-w-0 flex-1 truncate">{branch.name}</span>
+                                {switchingBranch === branch.bccode && <span className="text-xs text-slate-400">…</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {branchError && <p className="px-1.5 pt-1 text-xs text-rose-600">{branchError}</p>}
+                      </div>
+                    </>
+                  )}
                   <div className="my-1 h-px bg-slate-100" />
                   <div className="px-1.5 pb-1.5 pt-1">
                     <p className="mb-1.5 px-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Theme</p>
@@ -673,11 +712,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <p className="truncate text-sm font-semibold text-slate-900">
               {currentPage}
             </p>
-            <p className="truncate text-xs text-slate-500">
-              {user?.BC} branch
-            </p>
+            {branchError && <p className="truncate text-[11px] text-rose-600">{branchError}</p>}
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-2">
+            <BranchPicker
+              compact
+              current={user?.BC}
+              branches={branchOptions}
+              switching={switchingBranch !== null}
+              onChange={(bc) => void changeBranch(bc)}
+            />
             <GlobalSearchTrigger compact />
             <ThemeToggleButton />
           </div>
@@ -695,6 +739,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 : 'lg:pl-[296px]'
             }`}
           >
+            {/* Desktop: the working branch, top right, so it is always clear which branch's data is shown. */}
+            {/* The dashboard shows it inside its greeting sky instead (GreetingHero topSlot). */}
+            {!isPrintDesigner && pathname !== '/dashboard' && (
+              <div className="relative z-20 mx-auto w-full max-w-[1600px] -mb-2 px-4 pt-3 sm:px-6 lg:-mb-5 lg:px-8 print:hidden">
+                <BranchBar />
+              </div>
+            )}
             {/* The dashboard shows this banner inside its greeting sky instead (GreetingHero topSlot). */}
             {cashier.session && !isPrintDesigner && pathname !== '/dashboard/cashier-close' && pathname !== '/dashboard' && (
               <div className="relative z-20 mx-auto w-full max-w-[1600px] px-4 pt-3 sm:px-6 lg:px-8 print:hidden">

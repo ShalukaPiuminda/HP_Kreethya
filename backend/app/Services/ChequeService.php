@@ -472,7 +472,6 @@ class ChequeService
 
         $customerCode = $payment->customer_code ?: Customer::query()
             ->where('NIC', $payment->Customer_NIC)
-            ->where('BC', $user->BC)
             ->firstOrFail()
             ->Code;
 
@@ -491,7 +490,6 @@ class ChequeService
             ->lockForUpdate()
             ->firstOrFail();
         $customer = Customer::query()
-            ->where('BC', $user->BC)
             ->when(
                 $advance->customer_code,
                 fn ($query, $code) => $query->where('Code', $code),

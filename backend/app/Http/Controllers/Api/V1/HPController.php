@@ -7,6 +7,7 @@ use App\Models\TInstalment;
 use App\Services\HPDashboardService;
 use App\Services\HPService;
 use App\Services\Sms\SmsService;
+use App\Support\BranchScope;
 use App\Support\Features;
 use App\Support\PhoneSearch;
 use Illuminate\Http\Request;
@@ -47,7 +48,8 @@ class HPController extends BaseController
     public function index(Request $request)
     {
         $agreements = THirePurchaseSum::query()
-            ->where('BC', $request->user()->BC)
+            // One branch by default; managers may list several (read-only).
+            ->whereIn('BC', BranchScope::codes($request))
             ->with(['customer', 'store', 'conversions'])
             ->when($request->query('search'), function ($query, string $search) use ($request) {
                 $search = trim($search);
@@ -60,7 +62,6 @@ class HPController extends BaseController
                     foreach (PhoneSearch::terms($search) as $term) {
                         $nested->orWhere('customer_phone', 'like', "%{$term}%")
                             ->orWhereHas('customer', fn ($customer) => $customer
-                                ->where('BC', $request->user()->BC)
                                 ->where(fn ($phones) => $phones
                                     ->where('phone', 'like', "%{$term}%")
                                     ->orWhere('phone2', 'like', "%{$term}%")));
@@ -82,7 +83,13 @@ class HPController extends BaseController
 
     public function show(Request $request, int $id)
     {
-        return $this->successResponse($this->hpService->loadAgreement($id, $request->user()->BC));
+        // Another branch's agreement opens read-only for users who may view other branches.
+        $user = $request->user();
+        $branch = THirePurchaseSum::query()->whereKey($id)->whereIn('BC', BranchScope::readable($user))->value('BC') ?? $user->BC;
+        $agreement = $this->hpService->loadAgreement($id, $branch);
+        $agreement->setAttribute('read_only_other_branch', $branch !== $user->BC);
+
+        return $this->successResponse($agreement);
     }
 
     public function store(Request $request)
@@ -164,8 +171,14 @@ class HPController extends BaseController
 
     public function installmentReceipt(Request $request, string $receiptNo)
     {
+        // A receipt of another branch opens read-only for users who may view other branches.
+        $branch = \App\Models\THpInstallmentPayment::query()
+            ->where('payment_no', $receiptNo)
+            ->whereIn('BC', BranchScope::readable($request->user()))
+            ->value('BC') ?? $request->user()->BC;
+
         return $this->successResponse(
-            $this->hpService->installmentReceipt($receiptNo, $request->user()->BC)
+            $this->hpService->installmentReceipt($receiptNo, $branch)
         );
     }
 
@@ -461,7 +474,7 @@ class HPController extends BaseController
         $today = today();
         $agreement = THirePurchaseSum::query()
             ->whereKey($id)
-            ->where('BC', $request->user()->BC)
+            ->whereIn('BC', BranchScope::readable($request->user()))
             ->with([
                 'schema:id,SchemaType,PanaltyCharage,GracePeriodDays,NoOfInstallment',
                 'details',
@@ -668,8 +681,8 @@ class HPController extends BaseController
             'invoice_date' => ['required', 'date'],
             'schema_type' => ['required', 'string'],
             'instalment_due_date' => ['nullable', 'integer', 'min:1', 'max:31'],
-            'guarantor_1_code' => ['sometimes', 'nullable', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
-            'guarantor_2_code' => ['sometimes', 'nullable', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
+            'guarantor_1_code' => ['sometimes', 'nullable', 'string', Rule::exists('m_guarantors', 'Code')],
+            'guarantor_2_code' => ['sometimes', 'nullable', 'string', Rule::exists('m_guarantors', 'Code')],
             'reason' => ['required', 'string', 'min:3', 'max:1000'],
             'interest_on_document_charge' => ['nullable', 'boolean'],
             ...$this->schemeOverrideRules(),
@@ -688,7 +701,7 @@ class HPController extends BaseController
         ]);
 
         return $this->successResponse($dashboard->build(
-            $request->user()->BC,
+            \App\Support\BranchScope::codes($request),
             $validated['from'] ?? today()->startOfMonth()->toDateString(),
             $validated['to'] ?? today()->toDateString()
         ));
@@ -709,10 +722,10 @@ class HPController extends BaseController
             'invoice_date' => ['required', 'date'],
             'reference_no' => ['nullable', 'string', 'max:50'],
             'agreement_note' => ['nullable', 'string', 'max:500'],
-            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')->where('BC', $branchCode)],
+            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')],
             // Guarantors are optional only with the "optional guarantors" feature.
-            'guarantor_1_code' => [Features::enabled(Features::OPTIONAL_GUARANTORS) ? 'nullable' : 'required', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
-            'guarantor_2_code' => ['nullable', 'string', 'different:guarantor_1_code', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
+            'guarantor_1_code' => [Features::enabled(Features::OPTIONAL_GUARANTORS) ? 'nullable' : 'required', 'string', Rule::exists('m_guarantors', 'Code')],
+            'guarantor_2_code' => ['nullable', 'string', 'different:guarantor_1_code', Rule::exists('m_guarantors', 'Code')],
             'schema_type' => ['required', 'string', Rule::exists('m_schemas', 'SchemaType')->where('BC', $branchCode)],
             'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('BC', $branchCode)],
             'down_payment' => ['nullable', 'numeric', 'min:0'],
@@ -727,7 +740,7 @@ class HPController extends BaseController
             'discount_type' => ['nullable', Rule::in(['amount', 'percent'])],
             'instalment_due_date' => ['required', 'integer', 'between:1,31'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')->where('BC', $branchCode)],
+            'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.price_type' => ['nullable', Rule::in(['retail', 'wholesale'])],
@@ -785,13 +798,13 @@ class HPController extends BaseController
             'reference_no' => ['nullable', 'string', 'max:50'],
             'opening_reference_no' => ['nullable', 'string', 'max:100'],
             'opening_note' => ['nullable', 'string', 'max:1000'],
-            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')->where('BC', $branchCode)],
-            'guarantor_1_code' => ['nullable', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
-            'guarantor_2_code' => ['nullable', 'string', 'different:guarantor_1_code', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
+            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')],
+            'guarantor_1_code' => ['nullable', 'string', Rule::exists('m_guarantors', 'Code')],
+            'guarantor_2_code' => ['nullable', 'string', 'different:guarantor_1_code', Rule::exists('m_guarantors', 'Code')],
             'schema_type' => ['required', 'string', Rule::exists('m_schemas', 'SchemaType')->where('BC', $branchCode)],
             'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('BC', $branchCode)],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')->where('BC', $branchCode)],
+            'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['required', 'numeric', 'min:0.01'],
             'items.*.net_value' => ['nullable', 'numeric', 'min:0.01'],

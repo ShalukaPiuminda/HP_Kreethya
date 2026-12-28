@@ -1388,7 +1388,6 @@ class PurchaseService
     {
         return Supplier::query()
             ->where('Code', $supplierCode)
-            ->where('BC', $BC)
             ->firstOrFail();
     }
 
@@ -1396,7 +1395,6 @@ class PurchaseService
     {
         $itemCodes = collect($lines)->pluck('item_code')->unique()->values();
         $items = Item::query()
-            ->where('BC', $BC)
             ->whereIn('item_code', $itemCodes)
             ->get()
             ->keyBy('item_code');

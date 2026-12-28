@@ -495,7 +495,6 @@ class ReminderLetterService
         }
 
         $guarantors = MGuarantor::query()
-            ->where('BC', $branchCode)
             ->whereIn('Code', $codes)
             ->get()
             ->keyBy('Code');
