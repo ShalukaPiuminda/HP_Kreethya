@@ -173,7 +173,7 @@ class SmsController extends BaseController
 
         foreach ($customers as $customer) {
             $message = $this->sms->render($validated['message'], ['customer_name' => $customer->name]);
-            $count($this->sms->send('custom', $customer->phone, $message, [
+            $count($this->sms->sendAfterResponse('custom', $customer->phone, $message, [
                 'customer_code' => $customer->Code,
                 'customer_name' => $customer->name,
                 'BC' => $request->user()->BC,
@@ -181,13 +181,14 @@ class SmsController extends BaseController
         }
         foreach ($phones as $phone) {
             $message = $this->sms->render($validated['message'], ['customer_name' => 'Customer']);
-            $count($this->sms->send('custom', $phone, $message, ['BC' => $request->user()->BC], $request->user()));
+            $count($this->sms->sendAfterResponse('custom', $phone, $message, ['BC' => $request->user()->BC], $request->user()));
         }
 
         return $this->successResponse(
             $counts,
             sprintf(
-                'Custom SMS: %d sent, %d failed, %d skipped (invalid number).',
+                'Custom SMS: %d being sent, %d sent, %d failed, %d skipped (invalid number). Results appear in the SMS log.',
+                $counts['queued'] ?? 0,
                 $counts['sent'] ?? 0,
                 $counts['failed'] ?? 0,
                 $counts['skipped'] ?? 0
@@ -231,10 +232,11 @@ class SmsController extends BaseController
         $sent = $counts['sent'] ?? 0;
         $failed = $counts['failed'] ?? 0;
         $skipped = $counts['skipped'] ?? 0;
+        $queued = $counts['queued'] ?? 0;
 
         return $this->successResponse(
             $counts,
-            "Arrears SMS: {$sent} sent, {$failed} failed, {$skipped} skipped (no phone)."
+            "Arrears SMS: {$queued} being sent, {$sent} sent, {$failed} failed, {$skipped} skipped (no phone). Results appear in the SMS log."
         );
     }
 }

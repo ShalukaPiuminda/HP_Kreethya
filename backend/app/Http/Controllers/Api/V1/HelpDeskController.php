@@ -25,6 +25,9 @@ class HelpDeskController extends BaseController
     /** Upload calls (attachments) get more time. */
     private const WRITE_TIMEOUT_SECONDS = 20;
 
+    /** How long a failed read (Task Manager unreachable or erroring) is remembered. */
+    private const FAILURE_CACHE_SECONDS = 30;
+
     private const META_CACHE_KEY = 'helpdesk:meta';
 
     private const REQUESTS_CACHE_KEY = 'helpdesk:requests';
@@ -126,14 +129,15 @@ class HelpDeskController extends BaseController
 
         if ($response->isSuccessful()) {
             Cache::forget(self::REQUESTS_CACHE_KEY);
+            Cache::forget(self::REQUESTS_CACHE_KEY.':failed');
         }
 
         return $response;
     }
 
     /**
-     * Forward a read call, caching only successful responses so errors are
-     * retried on the next request.
+     * Forward a read call. Successful responses are cached for $ttlSeconds;
+     * a failure to reach the Task Manager (502) for FAILURE_CACHE_SECONDS.
      */
     private function cachedForward(string $key, int $ttlSeconds, callable $call): JsonResponse
     {
@@ -142,10 +146,25 @@ class HelpDeskController extends BaseController
             return $this->successResponse($cached['data'], $cached['message']);
         }
 
+        // While the Task Manager is down, every open tab polls it. Remember the
+        // failure briefly so those polls answer at once instead of each one
+        // holding a PHP worker until the connect/read timeout.
+        $failureKey = $key.':failed';
+        $failure = Cache::get($failureKey);
+        if (is_array($failure)) {
+            return $this->errorResponse($failure['message'], $failure['status']);
+        }
+
         $response = $this->forward($call);
         if ($response->getStatusCode() === 200) {
             $body = $response->getData(true);
             Cache::put($key, ['data' => $body['data'] ?? null, 'message' => $body['message'] ?? 'Success'], $ttlSeconds);
+        } elseif ($response->getStatusCode() === 502) {
+            $body = $response->getData(true);
+            Cache::put($failureKey, [
+                'message' => $body['message'] ?? 'Could not reach the help desk right now. Please try again shortly.',
+                'status' => 502,
+            ], self::FAILURE_CACHE_SECONDS);
         }
 
         return $response;

@@ -147,6 +147,26 @@ class SmsService
      */
     public function send(string $type, ?string $phone, string $message, array $refs = [], ?User $user = null, bool $force = false): string
     {
+        return $this->dispatch($type, $phone, $message, $refs, $user, $force, false);
+    }
+
+    /**
+     * Like send(), but during a web request the gateway call happens after the
+     * response has gone out (PHP-FPM), so a payment save never waits up to the
+     * gateway timeout. The feature and phone checks still run now. Outside a
+     * routed request (cron, artisan) the SMS is sent at once, as before.
+     *
+     * @return string queued|sent|failed|skipped|disabled
+     */
+    public function sendAfterResponse(string $type, ?string $phone, string $message, array $refs = [], ?User $user = null): string
+    {
+        $inHttpRequest = app()->resolved('request') && request()->route() !== null;
+
+        return $this->dispatch($type, $phone, $message, $refs, $user, false, $inHttpRequest);
+    }
+
+    private function dispatch(string $type, ?string $phone, string $message, array $refs, ?User $user, bool $force, bool $defer): string
+    {
         if (!$force && !Features::enabled(Features::SMS)) {
             return 'disabled';
         }
@@ -159,6 +179,24 @@ class SmsService
                 return 'skipped';
             }
 
+            if ($defer) {
+                app()->terminating(fn () => $this->deliver($type, $to, $message, $refs, $user));
+
+                return 'queued';
+            }
+
+            return $this->deliver($type, $to, $message, $refs, $user);
+        } catch (Throwable $e) {
+            Log::warning('SMS send failed', ['type' => $type, 'error' => $e->getMessage()]);
+
+            return 'failed';
+        }
+    }
+
+    /** Call the gateway and log the result. Never throws. */
+    private function deliver(string $type, string $to, string $message, array $refs, ?User $user): string
+    {
+        try {
             $result = $this->client->send($to, $message);
             $status = $result['ok'] ? 'sent' : 'failed';
             $this->log($type, $to, $message, $status, $result['response'], $refs, $user);
@@ -190,7 +228,7 @@ class SmsService
                 'balance' => (float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding,
             ]);
 
-            return $this->send('payment', $this->hpPhone($agreement), $message, [
+            return $this->sendAfterResponse('payment', $this->hpPhone($agreement), $message, [
                 'invoice_no' => $agreement->invoice_no,
                 'customer_code' => $agreement->customer_code,
                 'customer_name' => $agreement->customer_name,
@@ -219,7 +257,7 @@ class SmsService
                 'balance' => (float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding,
             ]);
 
-            return $this->send('down_payment',$this->hpPhone($agreement), $message, [
+            return $this->sendAfterResponse('down_payment', $this->hpPhone($agreement), $message, [
                 'invoice_no' => $agreement->invoice_no,
                 'customer_code' => $agreement->customer_code,
                 'customer_name' => $agreement->customer_name,
@@ -256,7 +294,7 @@ class SmsService
                 'balance' => $credit,
             ]);
 
-            return $this->send($template, $phone, $message, [
+            return $this->sendAfterResponse($template, $phone, $message, [
                 'invoice_no' => $invoice->Invoice_no,
                 'customer_code' => $invoice->customer_code,
                 'customer_name' => $invoice->Customer_Name,
@@ -285,7 +323,7 @@ class SmsService
                 'balance' => $balance,
             ]);
 
-            return $this->send($template === 'advance' ? 'advance' : 'payment', $customer?->phone, $message, [
+            return $this->sendAfterResponse($template === 'advance' ? 'advance' : 'payment', $customer?->phone, $message, [
                 'invoice_no' => $reference,
                 'customer_code' => $customerCode,
                 'customer_name' => $customer?->name,
@@ -297,9 +335,9 @@ class SmsService
     /**
      * Arrears SMS for one agreement: total overdue balance and the oldest overdue date.
      */
-    public function notifyArrears(THirePurchaseSum $agreement, ?User $user = null, bool $manual = false): string
+    public function notifyArrears(THirePurchaseSum $agreement, ?User $user = null, bool $manual = false, bool $afterResponse = false): string
     {
-        return $this->guard(function () use ($agreement, $user, $manual) {
+        return $this->guard(function () use ($agreement, $user, $manual, $afterResponse) {
             $settings = $this->settings();
             if (!$manual && !$settings['send_arrears']) {
                 return 'disabled';
@@ -326,7 +364,9 @@ class SmsService
                 'due_date' => Carbon::parse($overdue->first()->instalment_date)->format('Y-m-d'),
             ]);
 
-            return $this->send($manual ? 'manual' : 'arrears', $this->hpPhone($agreement), $message, [
+            $send = $afterResponse ? $this->sendAfterResponse(...) : $this->send(...);
+
+            return $send($manual ? 'manual' : 'arrears', $this->hpPhone($agreement), $message, [
                 'invoice_no' => $agreement->invoice_no,
                 'instalment_id' => $overdue->first()->id,
                 'customer_code' => $agreement->customer_code,
@@ -369,6 +409,7 @@ class SmsService
     {
         return match ($status) {
             'sent' => ' SMS sent to customer.',
+            'queued' => ' SMS is being sent to the customer.',
             'failed' => ' SMS could not be sent (see SMS log).',
             'skipped' => ' SMS not sent: customer has no valid phone number.',
             default => '',

@@ -129,6 +129,43 @@ class HPDashboardTest extends TestCase
         $this->getJson($url.'&metric=unknown')->assertUnprocessable();
     }
 
+    public function test_chart_overdue_series_is_a_running_balance_of_unpaid_instalments(): void
+    {
+        $this->agreement('HP-A', '2026-04-01', 1200, 900, 'active', 'HQ', 0);
+        $this->instalment('HP-A', '2026-05-01', 100, 100, 'pending');   // overdue before the range
+        $this->instalment('HP-A', '2026-06-02', 100, 40, 'partial');    // overdue from 06-03
+        $this->instalment('HP-A', '2026-06-03', 100, 0, 'paid');        // paid: never counted
+        $this->instalment('HP-A', '2026-06-04', 100, 100, 'pending');   // due on the last day: not yet overdue
+        $this->agreement('HP-X', '2026-04-01', 999, 999, 'active', 'BR2', 0);
+        $this->instalment('HP-X', '2026-05-01', 999, 999, 'pending', 'BR2'); // other branch
+
+        $this->getJson('/api/v1/hp-api/dashboard-charts?from=2026-06-01&to=2026-06-04')
+            ->assertOk()
+            ->assertJsonCount(4, 'data.daily_overdue')
+            ->assertJsonPath('data.daily_overdue.0', ['date' => '2026-06-01', 'total' => 100, 'count' => 1])
+            ->assertJsonPath('data.daily_overdue.1', ['date' => '2026-06-02', 'total' => 100, 'count' => 1])
+            ->assertJsonPath('data.daily_overdue.2', ['date' => '2026-06-03', 'total' => 140, 'count' => 2])
+            ->assertJsonPath('data.daily_overdue.3', ['date' => '2026-06-04', 'total' => 140, 'count' => 2]);
+    }
+
+    public function test_recent_hp_collections_include_payment_and_instalment_details(): void
+    {
+        $this->agreement('HP-A', '2026-04-01', 1200, 900, 'active', 'HQ', 0);
+        foreach ([1, 2] as $day) {
+            $id = $this->instalment('HP-A', "2026-06-0$day", 100, 0, 'paid');
+            $this->payment($id, 'HP-A', "2026-06-0$day", 100, $day);
+        }
+
+        $this->getJson('/api/v1/hp-api/recent-transactions?type=hp_collection&limit=5')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.rows')
+            ->assertJsonPath('data.rows.0.invoice', 'HP-A')
+            ->assertJsonPath('data.rows.0.agreement', 'AG-HP-A')
+            ->assertJsonPath('data.rows.0.penalty', 2)
+            ->assertJsonPath('data.rows.1.penalty', 1)
+            ->assertJsonPath('data.rows.1.principal', 100);
+    }
+
     public function test_dashboard_requires_hire_purchase_permission(): void
     {
         $role = Role::create(['name' => 'Clerk', 'description' => 'Clerk']);

@@ -94,6 +94,21 @@ class HelpDeskTest extends TestCase
         ])->assertStatus(422)->assertJsonPath('errors.task_type.0', 'The selected task type is invalid.');
     }
 
+    public function test_an_unreachable_task_manager_is_not_retried_on_every_poll(): void
+    {
+        $attempts = 0;
+        Http::fake(function () use (&$attempts) {
+            $attempts++;
+            throw new \Illuminate\Http\Client\ConnectionException('Connection timed out');
+        });
+        Sanctum::actingAs($this->user);
+
+        $this->getJson('/api/v1/help-desk/requests')->assertStatus(502);
+        $this->getJson('/api/v1/help-desk/requests')->assertStatus(502);
+
+        $this->assertSame(1, $attempts);
+    }
+
     public function test_unconfigured_help_desk_returns_friendly_error(): void
     {
         config(['services.task_manager.key' => null]);

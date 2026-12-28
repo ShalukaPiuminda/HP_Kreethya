@@ -64,6 +64,8 @@ class HPDashboardService
 
     private function arrears(array $branch, Carbon $today): array
     {
+        // One row per agreement in arrears, aggregated in SQL (not one row per instalment).
+        // Grouped by agreement id: invoice numbers repeat across branches.
         $overdue = DB::table('t_instalments as i')
             ->join('t_hire_purchase_sums as h', fn ($join) => $join->on('h.invoice_no', '=', 'i.invoice_no')->on('h.BC', '=', 'i.BC'))
             ->whereIn('i.BC', $branch)
@@ -71,36 +73,25 @@ class HPDashboardService
             ->whereIn('i.status', ['pending', 'partial'])
             ->where('i.balance_amount', '>', 0)
             ->whereDateIndexed('i.instalment_date', '<', $today->toDateString())
-            ->get([
-                'i.invoice_no',
-                'i.instalment_date',
-                'i.balance_amount',
-                'h.id',
-                'h.agreement_no',
-                'h.customer_code',
-                'h.customer_name',
-                'h.customer_phone',
-                'h.outstanding_amount',
-                'h.schema_type',
-            ])
-            // By agreement id: invoice numbers repeat across branches.
-            ->groupBy('id');
+            ->groupBy('h.id', 'h.invoice_no', 'h.agreement_no', 'h.customer_code', 'h.customer_name', 'h.customer_phone', 'h.outstanding_amount', 'h.schema_type')
+            ->selectRaw('h.id, h.invoice_no, h.agreement_no, h.customer_code, h.customer_name, h.customer_phone, h.outstanding_amount, h.schema_type,'
+                .' COUNT(*) as overdue_instalments, SUM(i.balance_amount) as arrears_amount, MIN(i.instalment_date) as oldest_due_date')
+            ->get();
 
-        $agreements = $overdue->map(function (Collection $rows) use ($today) {
-            $first = $rows->first();
-            $oldest = $rows->min(fn ($row) => substr((string) $row->instalment_date, 0, 10));
+        $agreements = $overdue->map(function ($row) use ($today) {
+            $oldest = substr((string) $row->oldest_due_date, 0, 10);
 
             return [
-                'id' => (int) $first->id,
-                'invoice_no' => $first->invoice_no,
-                'agreement_no' => $first->agreement_no ?: $first->invoice_no,
-                'customer_code' => $first->customer_code,
-                'customer_name' => $first->customer_name,
-                'customer_phone' => $first->customer_phone,
-                'schema_type' => $first->schema_type,
-                'overdue_instalments' => $rows->count(),
-                'arrears_amount' => round((float) $rows->sum('balance_amount'), 2),
-                'outstanding_amount' => round((float) $first->outstanding_amount, 2),
+                'id' => (int) $row->id,
+                'invoice_no' => $row->invoice_no,
+                'agreement_no' => $row->agreement_no ?: $row->invoice_no,
+                'customer_code' => $row->customer_code,
+                'customer_name' => $row->customer_name,
+                'customer_phone' => $row->customer_phone,
+                'schema_type' => $row->schema_type,
+                'overdue_instalments' => (int) $row->overdue_instalments,
+                'arrears_amount' => round((float) $row->arrears_amount, 2),
+                'outstanding_amount' => round((float) $row->outstanding_amount, 2),
                 'oldest_due_date' => $oldest,
                 'days_overdue' => (int) Carbon::parse($oldest)->diffInDays($today),
             ];
@@ -136,30 +127,39 @@ class HPDashboardService
 
     private function upcoming(array $branch, Carbon $today): array
     {
-        $window = fn (string $start, string $end) => DB::table('t_instalments as i')
+        // One pass over today .. today+30, split into the three windows with conditional sums.
+        // Windows: today = [today, tomorrow), next 7 days = [tomorrow, today+8), next 30 days = [tomorrow, today+30].
+        $todayDate = $today->toDateString();
+        $tomorrow = $today->copy()->addDay()->toDateString();
+        $weekEnd = $today->copy()->addDays(8)->toDateString();
+        $row = DB::table('t_instalments as i')
             ->join('t_hire_purchase_sums as h', fn ($join) => $join->on('h.invoice_no', '=', 'i.invoice_no')->on('h.BC', '=', 'i.BC'))
             ->whereIn('i.BC', $branch)
             ->where('h.status', 'active')
             ->whereIn('i.status', ['pending', 'partial'])
             ->where('i.balance_amount', '>', 0)
-            ->whereDateIndexed('i.instalment_date', '>=', $start)
-            ->whereDateIndexed('i.instalment_date', '<=', $end)
-            ->selectRaw('COUNT(*) as instalments, COALESCE(SUM(i.balance_amount), 0) as amount')
+            ->whereDateIndexed('i.instalment_date', '>=', $todayDate)
+            ->whereDateIndexed('i.instalment_date', '<=', $today->copy()->addDays(30)->toDateString())
+            ->selectRaw(
+                'COALESCE(SUM(CASE WHEN i.instalment_date < ? THEN 1 ELSE 0 END), 0) as today_count,'
+                .' COALESCE(SUM(CASE WHEN i.instalment_date < ? THEN i.balance_amount ELSE 0 END), 0) as today_amount,'
+                .' COALESCE(SUM(CASE WHEN i.instalment_date >= ? AND i.instalment_date < ? THEN 1 ELSE 0 END), 0) as week_count,'
+                .' COALESCE(SUM(CASE WHEN i.instalment_date >= ? AND i.instalment_date < ? THEN i.balance_amount ELSE 0 END), 0) as week_amount,'
+                .' COALESCE(SUM(CASE WHEN i.instalment_date >= ? THEN 1 ELSE 0 END), 0) as month_count,'
+                .' COALESCE(SUM(CASE WHEN i.instalment_date >= ? THEN i.balance_amount ELSE 0 END), 0) as month_amount',
+                [$tomorrow, $tomorrow, $tomorrow, $weekEnd, $tomorrow, $weekEnd, $tomorrow, $tomorrow]
+            )
             ->first();
 
-        $todayRow = $window($today->toDateString(), $today->toDateString());
-        $weekRow = $window($today->copy()->addDay()->toDateString(), $today->copy()->addDays(7)->toDateString());
-        $monthRow = $window($today->copy()->addDay()->toDateString(), $today->copy()->addDays(30)->toDateString());
-
-        $shape = fn ($row) => [
-            'instalments' => (int) ($row->instalments ?? 0),
-            'amount' => round((float) ($row->amount ?? 0), 2),
+        $shape = fn (string $prefix) => [
+            'instalments' => (int) ($row->{$prefix.'_count'} ?? 0),
+            'amount' => round((float) ($row->{$prefix.'_amount'} ?? 0), 2),
         ];
 
         return [
-            'today' => $shape($todayRow),
-            'next_7_days' => $shape($weekRow),
-            'next_30_days' => $shape($monthRow),
+            'today' => $shape('today'),
+            'next_7_days' => $shape('week'),
+            'next_30_days' => $shape('month'),
         ];
     }
 

@@ -267,7 +267,7 @@ class CashierSessionService
     {
         return CashierSession::query()
             ->forBranch($bc)
-            ->whereDate('business_date', $date)
+            ->whereDateIndexed('business_date', $date)
             ->with('user')
             ->orderBy('opened_at')
             ->get()
@@ -281,7 +281,7 @@ class CashierSessionService
         return CashierSession::query()
             ->forBranch($bc)
             ->open()
-            ->whereDate('business_date', '<=', $date)
+            ->whereDateIndexed('business_date', '<=', $date)
             ->with('user')
             ->get();
     }

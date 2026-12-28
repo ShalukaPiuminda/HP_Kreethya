@@ -293,16 +293,24 @@ class StockService
 
         $itemCodes = $items->pluck('item_code');
 
+        // Without a filter every item is listed, so an IN list of every item code
+        // adds nothing: read the branch's rows by index instead. Rows of codes not in
+        // $items are never looked up below.
+        $onlyListedItems = fn ($query) => $query->when(
+            $search || $reorderOnly,
+            fn ($filtered) => $filtered->whereIn('item_code', $itemCodes)
+        );
+
         $movementTotals = TItemMovement::query()
             ->selectRaw('item_code, store_id, SUM(qun_in) - SUM(qun_out) as qty_in_hand')
             ->where('BC', $BC)
-            ->whereIn('item_code', $itemCodes)
+            ->tap($onlyListedItems)
             ->groupBy('item_code', 'store_id')
             ->get()
             ->groupBy('item_code');
 
         $batches = ItemBatch::where('BC', $BC)
-            ->whereIn('item_code', $itemCodes)
+            ->tap($onlyListedItems)
             ->with('store')
             ->orderBy('batch_no')
             ->get()
@@ -310,13 +318,18 @@ class StockService
 
         $stores = Store::where('BC', $BC)->get()->keyBy('id');
 
+        // Grouped in the column order of idx_serial_bc_item_store_serial; sold-out
+        // serials are dropped in SQL so the full serial history is never loaded.
         $serials = TItemSerialMovement::query()
             ->selectRaw('item_code, item_serial_no, store_id, SUM(qun_in) - SUM(qun_out) as qty_in_hand')
             ->where('bc', $BC)
-            ->whereIn('item_code', $itemCodes)
-            ->groupBy('item_code', 'item_serial_no', 'store_id')
+            ->tap($onlyListedItems)
+            ->groupBy('item_code', 'store_id', 'item_serial_no')
+            ->havingRaw('SUM(qun_in) - SUM(qun_out) > 0')
+            ->orderBy('item_code')
+            ->orderBy('item_serial_no')
+            ->orderBy('store_id')
             ->get()
-            ->filter(fn (TItemSerialMovement $serial) => (int) $serial->qty_in_hand > 0)
             ->groupBy('item_code');
 
         ['batches' => $seizedBatches, 'serials' => $seizedSerials, 'units' => $seizedUnits] = $this->seizedStock($BC, $itemCodes);

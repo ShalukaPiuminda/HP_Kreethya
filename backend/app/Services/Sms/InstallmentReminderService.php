@@ -60,7 +60,8 @@ class InstallmentReminderService
         $this->overdueAgreements($branchCode)
             ->reject(fn (THirePurchaseSum $agreement) => in_array($agreement->invoice_no, $recentlyMessaged, true))
             ->each(function (THirePurchaseSum $agreement) use (&$counts, $user, $manual) {
-                $status = $this->sms->notifyArrears($agreement, $user, $manual);
+                // During a web request the gateway calls run after the response (see SmsService::sendAfterResponse).
+                $status = $this->sms->notifyArrears($agreement, $user, $manual, true);
                 $counts[$status] = ($counts[$status] ?? 0) + 1;
             });
 

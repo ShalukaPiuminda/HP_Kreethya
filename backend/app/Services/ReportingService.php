@@ -247,21 +247,39 @@ class ReportingService
             ])
             ->values();
 
-        $overdueInstalments = DB::table('t_instalments')
-            ->select('instalment_date', 'balance_amount')
+        // Overdue as of day D = unpaid instalments due before D. Computed as one
+        // total for everything due before the range plus per-day totals inside it,
+        // then a running sum, so no instalment rows are loaded into PHP.
+        $unpaid = fn () => DB::table('t_instalments')
             ->whereIn('BC', $this->scope($user))
-            ->whereIn('status', ['pending', 'partial'])
+            ->whereIn('status', ['pending', 'partial']);
+        $before = $unpaid()
+            ->where('instalment_date', '<', $from)
+            ->selectRaw('COALESCE(SUM(balance_amount), 0) as total, COUNT(*) as record_count')
+            ->first();
+        $dueByDay = $unpaid()
+            ->where('instalment_date', '>=', $from)
             ->where('instalment_date', '<', $to)
-            ->get();
+            ->selectRaw('instalment_date as due_date, SUM(balance_amount) as total, COUNT(*) as record_count')
+            ->groupBy('instalment_date')
+            ->get()
+            ->groupBy(fn ($row) => substr((string) $row->due_date, 0, 10))
+            ->map(fn (Collection $rows) => [
+                'total' => (float) $rows->sum('total'),
+                'count' => (int) $rows->sum('record_count'),
+            ]);
+
+        $runningTotal = (float) ($before->total ?? 0);
+        $runningCount = (int) ($before->record_count ?? 0);
         $dailyOverdue = collect(\Carbon\CarbonPeriod::create($from, $to))
-            ->map(function ($day) use ($overdueInstalments) {
+            ->map(function ($day) use ($dueByDay, &$runningTotal, &$runningCount) {
                 $date = $day->format('Y-m-d');
-                $asOfDay = $overdueInstalments->filter(fn ($row) => $row->instalment_date < $date);
-                return [
-                    'date' => $date,
-                    'total' => round($asOfDay->sum(fn ($row) => (float) $row->balance_amount), 2),
-                    'count' => $asOfDay->count(),
-                ];
+                $point = ['date' => $date, 'total' => round($runningTotal, 2), 'count' => $runningCount];
+                // Instalments due on this day count as overdue from the next day.
+                $runningTotal += $dueByDay[$date]['total'] ?? 0;
+                $runningCount += $dueByDay[$date]['count'] ?? 0;
+
+                return $point;
             })
             ->values();
 
@@ -407,9 +425,36 @@ class ReportingService
         }
 
 
+        // Payment details for collection rows, fetched in one query per table
+        // (not per row), keyed "BC|number" like the sale/purchase lookups above.
+        $isCustomerPayment = fn (array $row) => $row['type'] === 'collection' && ($row['source'] ?? null) !== 'service';
+        $isServicePayment = fn (array $row) => $row['type'] !== 'hp_collection' && ($row['source'] ?? null) === 'service';
+        $idsWhere = fn (callable $test) => collect($rows)->filter($test)->pluck('id')->unique()->values()->all();
+        $fetch = function (string $table, string $numberColumn, array $ids) use ($user) {
+            return $ids === [] ? collect() : DB::table($table)
+                ->whereIn('BC', $this->scope($user))
+                ->whereIn($numberColumn, $ids)
+                ->get();
+        };
+
+        $customerPaymentIds = $idsWhere($isCustomerPayment);
+        $customerPayments = $fetch('t_customer_payments', 'Payment_no', $customerPaymentIds)
+            ->keyBy(fn ($payment) => "{$payment->BC}|{$payment->Payment_no}");
+        $allocations = $fetch('t_customer_invoice_payments', 'payment_no', $customerPaymentIds)
+            ->groupBy(fn ($allocation) => "{$allocation->BC}|{$allocation->payment_no}");
+        $hpPayments = $fetch('t_hp_installment_payments', 'payment_no', $idsWhere(fn (array $row) => $row['type'] === 'hp_collection'))
+            ->keyBy(fn ($payment) => "{$payment->BC}|{$payment->payment_no}");
+        $instalments = $fetch('t_instalments', 'id', $hpPayments->pluck('instalment_id')->filter()->unique()->values()->all())
+            ->keyBy(fn ($instalment) => "{$instalment->BC}|{$instalment->id}");
+        $servicePayments = $fetch('t_service_customer_payments', 'payment_no', $idsWhere($isServicePayment))
+            ->keyBy(fn ($payment) => "{$payment->BC}|{$payment->payment_no}");
+        $bankIds = $customerPayments->concat($hpPayments)->concat($servicePayments)->pluck('bank_detail_id')->filter()->unique()->values()->all();
+        $banks = $fetch('bank_details', 'id', $bankIds)
+            ->keyBy(fn ($bank) => "{$bank->BC}|{$bank->id}");
+
         foreach ($rows as &$row) {
-            if ($row['type'] === 'collection' && ($row['source'] ?? null) !== 'service') {
-                $payment = DB::table('t_customer_payments')->where('BC', $row['branch'])->where('Payment_no', $row['id'])->first();
+            if ($isCustomerPayment($row)) {
+                $payment = $customerPayments->get("{$row['branch']}|{$row['id']}");
                 if (!$payment) continue;
                 $row['notes'] = $payment->Payment_note;
                 $row['phone'] = $payment->Customer_Phone;
@@ -420,13 +465,14 @@ class ReportingService
                     'Cheque' => (float) $payment->cheque_payment,
                     'Bank transfer' => (float) $payment->bank_transfer,
                 ];
-                $row['allocations'] = DB::table('t_customer_invoice_payments')->where('BC', $row['branch'])->where('payment_no', $row['id'])
-                    ->get()->map(fn ($allocation) => ['invoice' => $allocation->sales_invoice_no, 'amount' => (float) $allocation->amount_allocated])->all();
+                $row['allocations'] = collect($allocations->get("{$row['branch']}|{$row['id']}", []))
+                    ->map(fn ($allocation) => ['invoice' => $allocation->sales_invoice_no, 'amount' => (float) $allocation->amount_allocated])
+                    ->values()->all();
                 $row['unallocatedAmount'] = round($row['amount'] - array_sum(array_column($row['allocations'], 'amount')), 2);
             } elseif ($row['type'] === 'hp_collection') {
-                $payment = DB::table('t_hp_installment_payments')->where('BC', $row['branch'])->where('payment_no', $row['id'])->first();
+                $payment = $hpPayments->get("{$row['branch']}|{$row['id']}");
                 if (!$payment) continue;
-                $instalment = DB::table('t_instalments')->where('BC', $row['branch'])->where('id', $payment->instalment_id)->first();
+                $instalment = $instalments->get("{$row['branch']}|{$payment->instalment_id}");
                 $row['notes'] = $payment->note;
                 $row['employee'] = $payment->UID;
                 $row['invoice'] = $payment->invoice_no;
@@ -438,14 +484,14 @@ class ReportingService
                 $row['paymentStatus'] = $payment->status;
                 $row['returnReason'] = $payment->return_reason;
             } elseif (($row['source'] ?? null) === 'service') {
-                $payment = DB::table('t_service_customer_payments')->where('BC', $row['branch'])->where('payment_no', $row['id'])->first();
+                $payment = $servicePayments->get("{$row['branch']}|{$row['id']}");
                 if (!$payment) continue;
                 $row['notes'] = $payment->payment_note;
                 $row['employee'] = $payment->UID;
                 $row['invoice'] = $payment->invoice_no;
             }
             if (isset($payment) && in_array($row['type'], ['collection', 'hp_collection'], true)) {
-                $bank = DB::table('bank_details')->where('BC', $row['branch'])->where('id', $payment->bank_detail_id)->first();
+                $bank = $banks->get("{$row['branch']}|".($payment->bank_detail_id ?? ''));
                 $row['bank'] = $bank?->bank_name;
                 $row['bankAccount'] = $bank?->account_no;
             }
