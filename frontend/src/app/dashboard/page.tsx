@@ -40,14 +40,19 @@ import { CashFlowCard } from '@/components/dashboard/cash-flow-card';
 import { MonthlySnapshotPanel } from '@/components/dashboard/monthly-snapshot-panel';
 
 // Charts pull in recharts (~430 KB); load them on demand instead of on first paint.
-const chartSkeleton = () => <div className="h-64 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />;
+const chartSkeleton = () => (
+  <div className="h-64 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+);
 const TrendChart = dynamic(
   () => import('@/components/dashboard/trend-chart').then((m) => m.TrendChart),
-  { ssr: false, loading: chartSkeleton }
+  { ssr: false, loading: chartSkeleton },
 );
 const TargetAchievementCharts = dynamic(
-  () => import('@/components/target-achievement-charts').then((m) => m.TargetAchievementCharts),
-  { ssr: false, loading: chartSkeleton }
+  () =>
+    import('@/components/target-achievement-charts').then(
+      (m) => m.TargetAchievementCharts,
+    ),
+  { ssr: false, loading: chartSkeleton },
 );
 
 type Preset = 'this-month' | 'last-month' | 'this-year' | 'custom';
@@ -85,8 +90,13 @@ function presetRange(preset: Exclude<Preset, 'custom'>): [string, string] {
   return [monthStart(), reportToday()];
 }
 
-const shortDate = new Intl.DateTimeFormat('en-LK', { day: 'numeric', month: 'short', year: 'numeric' });
-const formatDay = (value: string) => shortDate.format(new Date(`${value}T00:00:00`));
+const shortDate = new Intl.DateTimeFormat('en-LK', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+const formatDay = (value: string) =>
+  shortDate.format(new Date(`${value}T00:00:00`));
 
 export default function DashboardPage() {
   const { user, hasPermission, isSuperAdmin } = useAuth();
@@ -113,7 +123,9 @@ export default function DashboardPage() {
     void (async () => {
       const { api } = await import('@/lib/api');
       try {
-        const response = await api.get<{ stock_value: number }>('/v1/stock/summary');
+        const response = await api.get<{ stock_value: number }>(
+          '/v1/stock/summary',
+        );
         if (!cancelled) setStockValue(response.data?.stock_value ?? null);
       } catch {
         if (!cancelled) setStockValue(null);
@@ -136,7 +148,11 @@ export default function DashboardPage() {
       ]);
       if (cancelled) return;
 
-      setOverview(reportResult.status === 'fulfilled' && reportResult.value?.data ? reportResult.value.data : null);
+      setOverview(
+        reportResult.status === 'fulfilled' && reportResult.value?.data
+          ? reportResult.value.data
+          : null,
+      );
       setLoading(false);
     }
 
@@ -184,7 +200,9 @@ export default function DashboardPage() {
         amount: overview?.customer_receivables ?? 0,
         caption: TODAY,
         icon: UsersRound,
-        href: hasPermission('sales', 'can_read') ? '/dashboard/customer-payments' : undefined,
+        href: hasPermission('sales', 'can_read')
+          ? '/dashboard/customer-payments'
+          : undefined,
       },
       {
         label: 'Total outstanding',
@@ -194,7 +212,9 @@ export default function DashboardPage() {
           ? `HP ${financeMoney(overview.active_hp_outstanding)} · Credit ${financeMoney(overview.customer_receivables)}`
           : undefined,
         icon: Landmark,
-        href: hasPermission('hire-purchase', 'can_read') ? '/dashboard/hire-purchase' : undefined,
+        href: hasPermission('hire-purchase', 'can_read')
+          ? '/dashboard/hire-purchase'
+          : undefined,
       },
     ];
   }, [canReports, from, hasPermission, overview, to]);
@@ -215,15 +235,19 @@ export default function DashboardPage() {
           amount: overview?.supplier_payables ?? 0,
           caption: TODAY,
           icon: HandCoins,
-          href: hasPermission('purchases', 'can_read') ? '/dashboard/supplier-payments' : undefined,
+          href: hasPermission('purchases', 'can_read')
+            ? '/dashboard/supplier-payments'
+            : undefined,
         },
         {
           label: 'Expenses',
           amount: overview?.expenses ?? 0,
           caption: PERIOD,
           icon: ReceiptText,
-          href: hasPermission('accounts', 'can_read') ? '/dashboard/expenses' : undefined,
-        }
+          href: hasPermission('accounts', 'can_read')
+            ? '/dashboard/expenses'
+            : undefined,
+        },
       );
     }
     if (canItems) {
@@ -240,7 +264,7 @@ export default function DashboardPage() {
 
   const stockCells = useMemo<KpiCellProps[]>(
     () => costCells.filter((cell) => cell.label === 'Stock value'),
-    [costCells]
+    [costCells],
   );
 
   const tabs = TABS.filter((option) =>
@@ -252,9 +276,12 @@ export default function DashboardPage() {
           ? canSnapshot
           : canReports
   );
-  const activeTab: TabId = tabs.some((option) => option.id === tab) ? tab : tabs[0]?.id ?? 'overview';
+  const activeTab: TabId = tabs.some((option) => option.id === tab)
+    ? tab
+    : (tabs[0]?.id ?? 'overview');
   const showsPeriod =
-    (canReports && (activeTab === 'overview' || activeTab === 'finance')) || (canHp && activeTab === 'hp');
+    (canReports && (activeTab === 'overview' || activeTab === 'finance')) ||
+    (canHp && activeTab === 'hp');
 
   return (
     <div className="space-y-6">
@@ -268,7 +295,10 @@ export default function DashboardPage() {
           </div>
         }
         name={user?.username}
-        badges={[user?.role?.name, user?.BC ? `Branch ${user.BC}` : undefined].filter((badge): badge is string => !!badge)}
+        badges={[
+          user?.role?.name,
+          user?.BC ? `Branch ${user.BC}` : undefined,
+        ].filter((badge): badge is string => !!badge)}
         actions={
           <>
           {hasPermission('business-day-close', 'can_read') && (
@@ -351,7 +381,10 @@ export default function DashboardPage() {
       />
 
       {tabs.length > 0 && (
-        <nav className="relative -mt-10 border-b border-slate-200 lg:-mt-12" aria-label="Dashboard sections">
+        <nav
+          className="relative -mt-10 border-b border-slate-200 lg:-mt-12"
+          aria-label="Dashboard sections"
+        >
           <div className="-mb-px flex gap-1 overflow-x-auto" role="tablist">
             {tabs.map(({ id, label, icon: Icon }) => {
               const selected = id === activeTab;
@@ -381,13 +414,23 @@ export default function DashboardPage() {
 
       {showsPeriod && (
         <p className="-mt-2 text-xs text-slate-500">
-          Period figures: <span className="font-semibold text-slate-700">{periodLabel}</span>
+          Period figures:{' '}
+          <span className="font-semibold text-slate-700">{periodLabel}</span>
         </p>
       )}
 
       {activeTab === 'overview' && (
-        <div id="dashboard-panel-overview" role="tabpanel" aria-labelledby="dashboard-tab-overview" className="space-y-6">
-          <KpiStrip title="Sales & receivables" cells={salesCells} loading={loading} />
+        <div
+          id="dashboard-panel-overview"
+          role="tabpanel"
+          aria-labelledby="dashboard-tab-overview"
+          className="space-y-6"
+        >
+          <KpiStrip
+            title="Sales & receivables"
+            cells={salesCells}
+            loading={loading}
+          />
           {canReports && (
             <TrendChart
               from={from}
@@ -397,18 +440,31 @@ export default function DashboardPage() {
               loading={loading}
             />
           )}
-          <KpiStrip title="Purchases & costs" cells={costCells} loading={loading} />
+          <KpiStrip
+            title="Purchases & costs"
+            cells={costCells}
+            loading={loading}
+          />
         </div>
       )}
 
       {activeTab === 'hp' && (
-        <div id="dashboard-panel-hp" role="tabpanel" aria-labelledby="dashboard-tab-hp">
+        <div
+          id="dashboard-panel-hp"
+          role="tabpanel"
+          aria-labelledby="dashboard-tab-hp"
+        >
           <HPDashboardPanel from={from} to={to} />
         </div>
       )}
 
       {activeTab === 'finance' && (
-        <div id="dashboard-panel-finance" role="tabpanel" aria-labelledby="dashboard-tab-finance" className="grid gap-6 xl:grid-cols-3">
+        <div
+          id="dashboard-panel-finance"
+          role="tabpanel"
+          aria-labelledby="dashboard-tab-finance"
+          className="grid gap-6 xl:grid-cols-3"
+        >
           <div className="xl:col-span-2">
             <OutstandingStructure
               hpOutstanding={overview?.active_hp_outstanding ?? 0}
@@ -428,13 +484,23 @@ export default function DashboardPage() {
       )}
 
       {activeTab === 'targets' && (
-        <div id="dashboard-panel-targets" role="tabpanel" aria-labelledby="dashboard-tab-targets" className="space-y-6">
+        <div
+          id="dashboard-panel-targets"
+          role="tabpanel"
+          aria-labelledby="dashboard-tab-targets"
+          className="space-y-6"
+        >
           <TargetAchievementCharts canEditTargets={isSuperAdmin} />
         </div>
       )}
 
       {activeTab === 'stock' && (
-        <div id="dashboard-panel-stock" role="tabpanel" aria-labelledby="dashboard-tab-stock" className="space-y-6">
+        <div
+          id="dashboard-panel-stock"
+          role="tabpanel"
+          aria-labelledby="dashboard-tab-stock"
+          className="space-y-6"
+        >
           <KpiStrip title="Inventory" cells={stockCells} loading={loading} />
           <AlertsCard />
         </div>
@@ -449,7 +515,8 @@ export default function DashboardPage() {
       {tabs.length === 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 shadow-sm">
           <BadgeDollarSign className="mb-2 h-5 w-5 text-slate-400" />
-          Your role doesn&apos;t include report access. Use the menu to open the screens available to you.
+          Your role doesn&apos;t include report access. Use the menu to open the
+          screens available to you.
         </section>
       )}
     </div>

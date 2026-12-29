@@ -36,6 +36,7 @@ import {
   Trash2,
   Truck,
   UserCheck,
+  UserCog,
   UserPlus,
   UserRound,
   Users,
@@ -64,7 +65,9 @@ import { ScanInput } from '@/components/scan-input';
 import {
   type HpAgreement,
   type HpCalculation,
+  type HpInstallment,
   type HpOptions,
+  type HpPayment,
   type HpSchema,
   type HpSchemeTerms,
   type HpSummary,
@@ -72,6 +75,7 @@ import {
   money,
   openingMaxArrears,
   openingOverdueCount,
+  paymentReceiptNo,
   schemeFlag,
   schemeOptions,
   schemeTermsError,
@@ -178,6 +182,8 @@ type AgreementForm = {
   customer_code: string;
   guarantor_1_code: string;
   guarantor_2_code: string;
+  /** Exception-assigns this one agreement to a specific HP-Recovering collector, independent of route/area coverage. Blank = resolved normally via route. */
+  collector_id: string;
   schema_type: string;
   store_id: string;
   down_payment: string;
@@ -241,6 +247,7 @@ const emptyForm = (): AgreementForm => ({
   customer_code: '',
   guarantor_1_code: '',
   guarantor_2_code: '',
+  collector_id: '',
   schema_type: '',
   store_id: '',
   down_payment: '0',
@@ -311,6 +318,7 @@ function formFromAgreement(agreement: HpAgreement): AgreementForm {
     customer_code: agreement.customer_code,
     guarantor_1_code: agreement.guarantor_1_code ?? '',
     guarantor_2_code: agreement.guarantor_2_code ?? '',
+    collector_id: agreement.collector_id ? String(agreement.collector_id) : '',
     schema_type: agreement.schema_type,
     store_id: String(agreement.store_id),
     down_payment: String(downPayment),
@@ -505,6 +513,11 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
   const [selected, setSelected] = useState<HpAgreement | null>(null);
   const [search, setSearch] = useState('');
   useUrlQuery(setSearch);
+  // Opens the agreement linked from a notification (e.g. "Collection submitted" → ?agreement=123).
+  useUrlQuery((value) => {
+    const id = Number(value);
+    if (id) void openAgreement(id);
+  }, 'agreement');
   const [status, setStatus] = useState('');
   /** '' all, 'opening' only agreements brought in from the old system, 'new' only those created here. */
   const [agreementType, setAgreementType] = useState<'' | 'opening' | 'new'>(openingOnly ? 'opening' : '');
@@ -1387,6 +1400,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
   const [editOverride, setEditOverride] = useState(false);
   const [customers, setCustomers] = useState(options.customers);
   const [guarantors, setGuarantors] = useState(options.guarantors);
+  const [collectors, setCollectors] = useState<{ id: number; name: string }[]>([]);
   const [quickAddTarget, setQuickAddTarget] = useState<PersonQuickAddTarget | null>(null);
   const [quickAddForm, setQuickAddForm] = useState<PersonQuickAddForm>(emptyPersonQuickAdd);
   const [quickAddSaving, setQuickAddSaving] = useState(false);
@@ -1417,6 +1431,28 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
     linesRef.current = lines;
     storeRef.current = form.store_id;
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    api.getAll<{ id: number; name: string }>('/v1/collectors').then((response) => {
+      if (!cancelled) setCollectors(response.data || []);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  // New agreements only: pre-select whichever collector most recently had an
+  // exception-assigned agreement with this customer, same as the Installments
+  // page's picker. Editing an existing agreement keeps its own saved value.
+  useEffect(() => {
+    if (editing || !form.customer_code) return;
+    let cancelled = false;
+    api.get<{ collector_id: number | null }>(`/v1/hp/customers/${form.customer_code}/last-collector`).then((response) => {
+      if (!cancelled && response.data?.collector_id) {
+        setForm((current) => (current.collector_id ? current : { ...current, collector_id: String(response.data!.collector_id) }));
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [editing, form.customer_code]);
 
   function handleScan(code: string) {
     const item = findItemByScan(options.items, code);
@@ -1601,6 +1637,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
         customer_code: form.customer_code,
         guarantor_1_code: form.guarantor_1_code || null,
         guarantor_2_code: form.guarantor_2_code || null,
+        collector_id: form.collector_id ? Number(form.collector_id) : null,
         schema_type: form.schema_type,
         scheme: schemePayload,
         agreement_note: form.agreement_note.trim() || null,
@@ -1772,6 +1809,11 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
             <Field label="Second Guarantor" className="xl:col-span-3">
               <IconSlot icon={Users}>
                 <SearchSelect value={form.guarantor_2_code} disabled={!form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_2_code: value })} options={guarantors.filter((g) => g.Code !== form.guarantor_1_code).map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select second guarantor" emptyOption="Not required" searchPlaceholder="Search by name or NIC..." className={iconInputClass} />
+              </IconSlot>
+            </Field>
+            <Field label="Collector" hint="Optional" className="xl:col-span-2">
+              <IconSlot icon={UserCog}>
+                <SearchSelect value={form.collector_id} onChange={(value) => setForm({ ...form, collector_id: value })} options={collectors.map((collector) => ({ value: String(collector.id), label: collector.name }))} placeholder="Resolved via route" emptyOption="Resolved via route" searchPlaceholder="Search collectors..." className={iconInputClass} />
               </IconSlot>
             </Field>
             <Field label="Scheme" required className="xl:col-span-3">
@@ -2430,7 +2472,9 @@ function AgreementDetail({ agreement, canUpdate, canEdit, canReschedule, canSeiz
   const downPaymentAgreed = Number(agreement.down_payment || 0);
   const openSeizure = agreement.seizures?.find((seizure) => seizure.status === 'ordered');
   const isActive = agreement.status === 'active';
+  const [paymentsFor, setPaymentsFor] = useState<HpInstallment | null>(null);
   return (
+    <>
     <OperationModal title={agreement.agreement_no} description={`${agreement.customer_name} · ${agreement.customer_nic}`} onClose={onClose} width="max-w-6xl">
       <div className="space-y-6 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3"><StatusPill status={agreement.status} />{agreement.is_opening && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">Opening HP</span>}<div className="flex flex-wrap gap-2"><Link href={`/dashboard/hire-purchase/${agreement.id}/print/agreement`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Agreement</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/downpayment`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Down payment</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/print/invoice`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Printer className="h-4 w-4" /> Invoice</Link><Link href={`/dashboard/hire-purchase/${agreement.id}/delivery-order`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><Truck className="h-4 w-4" /> Delivery Order</Link>{canEdit && agreement.status === 'active' && !agreement.is_opening && <button onClick={onEdit} disabled={editLoading} className="inline-flex items-center gap-2 rounded-xl border border-amber-200 px-4 py-2 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"><PencilLine className={`h-4 w-4 ${editLoading ? 'animate-pulse' : ''}`} /> Edit agreement</button>}{canUpdate && agreement.status === 'active' && <><button onClick={() => onAction('convert')} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><ArrowRightLeft className="h-4 w-4" /> Pay at once</button><button onClick={() => onAction('return')} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700"><RotateCcw className="h-4 w-4" /> Return agreement</button></>}</div></div>
@@ -2476,9 +2520,58 @@ function AgreementDetail({ agreement, canUpdate, canEdit, canReschedule, canSeiz
           </section>
         )}
         <section><h3 className="mb-3 font-bold text-slate-900">Items</h3><div className="overflow-hidden rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Value</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.details.map((detail) => <tr key={detail.id}><td className="px-4 py-3"><div className="font-medium">{detail.item_code}</div><div className="text-xs text-slate-500">{detail.item_description}</div>{(() => { const text = warrantySummary(lineWarranties(agreement.warranties, detail.item_code, detail.serial_numbers, detail.batch_no)); return text ? <div className={`mt-0.5 text-xs font-semibold ${text === 'Warranty cancelled' ? 'text-rose-600' : 'text-emerald-700'}`}>{text}</div> : null; })()}</td><td className="px-4 py-3">{detail.batch_no || '—'}</td><td className="px-4 py-3">{detail.qty}</td><td className="px-4 py-3">{money(detail.net_value)}</td></tr>)}</tbody></table></div></section>
-        <section><h3 className="mb-3 font-bold text-slate-900">Repayment schedule</h3><div className="content-scrollbar max-h-80 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">No.</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Balance</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.instalments.map((installment) => <tr key={installment.id}><td className="px-4 py-3">#{installment.instalment_no}</td><td className="px-4 py-3">{shortDate(installment.instalment_date)}</td><td className="px-4 py-3">{money(installment.base_amount)}</td><td className="px-4 py-3 font-semibold">{money(installment.balance_amount)}</td><td className="px-4 py-3"><StatusPill status={installment.status} /></td></tr>)}</tbody></table></div></section>
+        <section><h3 className="mb-3 font-bold text-slate-900">Repayment schedule</h3><div className="content-scrollbar max-h-80 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="sticky top-0 bg-slate-50 text-center text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">No.</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Balance</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100 text-center">{agreement.instalments.map((installment) => <tr key={installment.id}><td className="px-4 py-3">#{installment.instalment_no}</td><td className="px-4 py-3">{shortDate(installment.instalment_date)}</td><td className="px-4 py-3">{money(installment.base_amount)}</td><td className="px-4 py-3 font-semibold">{money(installment.balance_amount)}</td><td className="px-4 py-3"><div className="flex items-center justify-center gap-2"><StatusPill status={installment.status} /><span className="inline-flex h-6 w-6 shrink-0 items-center justify-center">{installment.payments.length > 0 && <button type="button" onClick={() => setPaymentsFor(installment)} title="View payments" className="inline-flex h-6 w-6 items-center justify-center rounded-full border-0 bg-indigo-50 text-indigo-600 outline-none transition hover:bg-indigo-100"><Eye className="h-3.5 w-3.5" /></button>}</span></div></td></tr>)}</tbody></table></div></section>
         {agreement.agreement_note && <section><h3 className="mb-3 font-bold text-slate-900">Note</h3><p className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700">{agreement.agreement_note}</p></section>}
         <section><h3 className="mb-3 font-bold text-slate-900">Agreement timeline</h3><div className="space-y-3">{agreement.histories.map((history) => <div key={history.id} className="flex gap-3 rounded-xl border border-slate-200 p-4"><span className="mt-1 h-2.5 w-2.5 rounded-full bg-indigo-500" /><div><div className="text-sm font-semibold capitalize text-slate-900">{history.event.replaceAll('_', ' ')}</div><div className="text-xs text-slate-500">{shortDate(history.event_date)} · {history.UID}</div>{history.description && <p className="mt-1 text-sm text-slate-600">{history.description}</p>}</div></div>)}</div></section>
+      </div>
+    </OperationModal>
+    {paymentsFor && <InstallmentPaymentsModal installment={paymentsFor} onClose={() => setPaymentsFor(null)} />}
+    </>
+  );
+}
+
+/** Where a payment came from: a GPS-verified field visit (with a Directions link), or a desk/office collection with no location. */
+function paymentLocation(payment: HpPayment) {
+  const visit = payment.submission?.visit;
+  if (!visit) return null;
+  const lat = visit.actual_latitude ?? visit.customer_latitude;
+  const lng = visit.actual_longitude ?? visit.customer_longitude;
+  if (lat == null || lng == null) return null;
+  return { lat, lng, distance: visit.distance_from_customer };
+}
+
+function InstallmentPaymentsModal({ installment, onClose }: { installment: HpInstallment; onClose: () => void }) {
+  return (
+    <OperationModal title={`Installment #${installment.instalment_no} payments`} description={`Due ${shortDate(installment.instalment_date)}`} onClose={onClose} width="max-w-2xl">
+      <div className="space-y-3 p-6">
+        {installment.payments.length === 0 ? (
+          <p className="text-sm text-slate-500">No payments recorded yet.</p>
+        ) : (
+          installment.payments.map((payment) => {
+            const location = paymentLocation(payment);
+            const reversed = payment.status === 'returned';
+            return (
+              <div key={payment.id} className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${reversed ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200'}`}>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className={`font-semibold ${reversed ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{money(payment.total_amount)}</span>
+                    {reversed && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-700">Reversed</span>}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-500">{shortDate(payment.payment_date)} · {paymentReceiptNo(payment)} · <span className="capitalize">{payment.payment_method}</span></div>
+                  {reversed && payment.return_reason && <div className="mt-1 text-xs text-rose-700">Reason: {payment.return_reason}</div>}
+                </div>
+                {location ? (
+                  <a href={`https://www.google.com/maps/dir/?api=1&destination=${location.lat},${location.lng}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 underline">
+                    <MapPin className="h-3.5 w-3.5" /> Directions
+                    {location.distance != null && <span className="font-normal text-slate-400">({Number(location.distance).toFixed(0)}m from customer)</span>}
+                  </a>
+                ) : (
+                  <span className="text-xs text-slate-400">{payment.submission ? 'Location not recorded' : 'Collected at the office'}</span>
+                )}
+              </div>
+            );
+          })
+        )}
       </div>
     </OperationModal>
   );

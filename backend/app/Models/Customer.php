@@ -59,6 +59,11 @@ class Customer extends Model
         return $this->hasMany(TCustomerPayment::class, 'customer_code', 'Code');
     }
 
+    public function hpAgreements()
+    {
+        return $this->hasMany(THirePurchaseSum::class, 'customer_code', 'Code');
+    }
+
     /**
      * Advance this customer can spend in one branch: the unspent advance receipts taken there.
      * Customers are shared by every branch, but an advance is cash held by the branch that took it.

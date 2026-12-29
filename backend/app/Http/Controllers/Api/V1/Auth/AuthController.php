@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\DeviceToken;
 use App\Models\User;
 use App\Services\CashierSessionService;
 use Illuminate\Http\Request;
@@ -44,6 +45,13 @@ class AuthController extends Controller
             ], 403);
         }
 
+        if ($user->collector_id && $user->collector && !$user->collector->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This account is no longer active. Contact an administrator.',
+            ], 403);
+        }
+
         if (! $this->ensureActiveBranch($user)) {
             return response()->json([
                 'success' => false,
@@ -82,8 +90,13 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
-        $token = $request->user()->currentAccessToken();
+        $data = $request->validate(['expo_push_token' => ['sometimes', 'string', 'max:100']]);
+        if (isset($data['expo_push_token'])) {
+            DeviceToken::where('user_id', $request->user()->id)
+                ->where('expo_push_token', $data['expo_push_token'])->delete();
+        }
 
+        $token = $request->user()->currentAccessToken();
         if ($token instanceof PersonalAccessToken) {
             $token->delete();
         }

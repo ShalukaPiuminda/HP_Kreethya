@@ -167,6 +167,10 @@ Schedule::command('snapshot:monthly')->monthlyOn(1, '00:05')->withoutOverlapping
 
 // Needs the OS scheduler to run `php artisan schedule:run` every minute (cron / Windows Task Scheduler).
 Schedule::command('sms:installment-reminders')->dailyAt(config('services.notifylk.reminder_time', '09:00'))->withoutOverlapping();
+Schedule::command('recovery:due-reminders')->dailyAt(config('recovery.due_reminder_time', '08:00'))->withoutOverlapping();
+// Runs every 30 minutes rather than once a day so a collector's target stays
+// close to real-time as agreements/payments change throughout the day.
+Schedule::command('recovery:recalculate-targets')->everyThirtyMinutes()->withoutOverlapping();
 Schedule::command('opening-imports:prune')->dailyAt('02:15')->withoutOverlapping();
 Schedule::command('activity-logs:prune')->dailyAt('02:30')->withoutOverlapping();
 // Delete API tokens that expired more than a day ago (see sanctum.expiration).

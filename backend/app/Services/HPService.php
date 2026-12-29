@@ -330,6 +330,7 @@ class HPService
             'penalty_rate' => $calc['penalty_rate'],
             'grace_period_days' => $calc['grace_period_days'],
             'status' => 'active',
+            'collector_id' => $data['collector_id'] ?? null,
             'BC' => $user->BC,
             'UID' => $user->username,
         ];
@@ -1081,6 +1082,106 @@ class HPService
             return $this->loadAgreement($agreement->id, $user->BC)
                 ->setAttribute('receipt_no', $receiptNo);
         });
+    }
+
+    /**
+     * Undoes every posted THpInstallmentPayment row under one collection_no —
+     * restores each instalment's balance/status, recomputes the agreement's
+     * paid/outstanding totals, and posts a reversing journal entry (the exact
+     * debit/credit flip of postInstallmentJournal()). Modeled on
+     * ChequeService::reverseHpInstallmentCheque(), simplified for the
+     * cash-only recovery-collection case (no cheque-in-hand bookkeeping).
+     */
+    public function reverseInstallmentPayments(string $collectionNo, string $reason, User $user): void
+    {
+        DB::transaction(function () use ($collectionNo, $reason, $user) {
+            $payments = THpInstallmentPayment::query()
+                ->where('BC', $user->BC)
+                ->where('collection_no', $collectionNo)
+                ->where('status', 'posted')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($payments->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'collection_no' => 'No posted installment payments were found for this collection.',
+                ]);
+            }
+
+            $journalLines = [];
+            $totalForMethod = 0.0;
+            $method = null;
+
+            foreach ($payments as $payment) {
+                $instalment = TInstalment::query()
+                    ->whereKey($payment->instalment_id)
+                    ->where('BC', $user->BC)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $principal = (float) $payment->principal_amount;
+                $penalty = (float) $payment->penalty_amount;
+                $discount = (float) $payment->discount_amount;
+                $method = $payment->payment_method;
+
+                $instalment->amount_pay = max(0, round((float) $instalment->amount_pay - $principal, 2));
+                $instalment->balance_amount = round((float) $instalment->balance_amount + $principal + $discount, 2);
+                $methodColumn = match ($method) {
+                    'card' => 'card_payment',
+                    'cheque' => 'cheque_payment',
+                    'bank_transfer' => 'bank_transfer',
+                    default => 'cash_payment',
+                };
+                $instalment->{$methodColumn} = max(0, round((float) $instalment->{$methodColumn} - $principal - $penalty, 2));
+                $instalment->discount = max(0, round((float) $instalment->discount - $discount, 2));
+                $instalment->penalty_amount = max(0, round((float) $instalment->penalty_amount - $penalty, 2));
+                $instalment->status = $instalment->balance_amount <= 0.009
+                    ? 'paid'
+                    : (($instalment->amount_pay > 0 || $instalment->discount > 0) ? 'partial' : 'pending');
+                $instalment->last_payment_at = now();
+                $instalment->UID = $user->username;
+                $instalment->save();
+
+                $payment->update([
+                    'status' => 'returned',
+                    'returned_at' => now(),
+                    'return_reason' => $reason,
+                    'UID' => $user->username,
+                ]);
+
+                $totalForMethod += $principal + $penalty;
+                $this->addDebit($journalLines, AccountingService::HP_RECEIVABLE, $principal + $discount);
+                $this->addDebit($journalLines, AccountingService::PENALTY_INCOME, $penalty);
+                if ($discount > 0) {
+                    $journalLines[] = ['account' => AccountingService::SALES_DISCOUNT, 'credit' => $discount];
+                }
+            }
+
+            $agreement = THirePurchaseSum::query()
+                ->where('invoice_no', $payments->first()->invoice_no)
+                ->where('BC', $user->BC)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $agreement->paid_amount = max(0, round((float) $agreement->paid_amount - $totalForMethod, 2));
+            $agreement->outstanding_amount = round((float) $agreement->instalments()->sum('balance_amount'), 2);
+            $agreement->status = 'active';
+            $agreement->completed_at = null;
+            $agreement->save();
+
+            if ($totalForMethod > 0) {
+                $journalLines[] = ['account' => $this->paymentMethodAccount($method ?? 'cash'), 'credit' => $totalForMethod];
+            }
+
+            $this->accountingService->postJournal('HP_INSTALLMENT_REVERSAL', $collectionNo, now()->toDateString(), $journalLines, $user);
+        });
+    }
+
+    private function addDebit(array &$lines, string $account, float $amount): void
+    {
+        if ($amount > 0) {
+            $lines[] = ['account' => $account, 'debit' => $amount];
+        }
     }
 
     /**
@@ -2265,8 +2366,8 @@ class HPService
         }
 
         return [
-            'customers' => Customer::query()->orderBy('name')->get(),
-            'guarantors' => MGuarantor::query()->orderBy('name')->get(),
+            'customers' => Customer::query()->with('route.area')->where('BC', $user->BC)->orderBy('name')->get(),
+            'guarantors' => MGuarantor::query()->where('BC', $user->BC)->orderBy('name')->get(),
             'schemas' => MSchema::query()->with('documentChargeRanges')->where('BC', $user->BC)->availableForHp()->orderBy('SchemaType')->get(),
             'stores' => Store::query()->where('BC', $user->BC)->orderBy('name')->get(),
             'items' => $this->stockService->getInventorySnapshot($user->BC),
@@ -2520,9 +2621,11 @@ class HPService
                 'customer',
                 'store',
                 'schema',
+                'collector:id,name',
                 'details.item',
                 'details.store',
                 'instalments.payments.bankAccount',
+                'instalments.payments.submission.visit',
                 'histories',
                 'conversions',
                 'returns.details',

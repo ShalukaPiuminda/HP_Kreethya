@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowDown, ArrowUp, CalendarClock, ChevronLeft, ChevronRight, CircleDollarSign, Eye, FileText, LoaderCircle, MessageSquareText, Printer, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarClock, ChevronLeft, ChevronRight, CircleDollarSign, Eye, FileText, LoaderCircle, MessageSquareText, Printer, Search, UserCog, X } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationActions,
@@ -19,6 +19,7 @@ import { useAuth } from '@/lib/auth-context';
 import { ChequeEntryFields } from '@/components/cheque-entry-fields';
 import { SearchSelect } from '@/components/search-select';
 import { AgreementStatementModal, type CollectSuggestion } from '@/components/hp-agreement-statement';
+import { type Collector } from '@/lib/collectors';
 
 type PenaltyPreview = {
   penalty_amount: number;
@@ -138,6 +139,8 @@ function Installments() {
   const [statementKey, setStatementKey] = useState(0);
   const byAgreement = filters.mode === 'agreement';
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [assigningRow, setAssigningRow] = useState<HpCollectionAgreement | null>(null);
+  const canAssignCollector = hasPermission('installments', 'can_update');
 
   // Any filter change other than paging goes back to page 1.
   const updateFilters = useCallback((patch: Partial<Filters>) => {
@@ -330,11 +333,12 @@ function Installments() {
                 {sortHeader('arrears_amount', 'Arrears')}
                 <th className="px-5 py-3">Payable now</th>
                 {sortHeader('balance_amount', 'Outstanding')}
+                <th className="px-5 py-3">Collector</th>
                 <th className="px-5 py-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {loading ? <LoadingTableRow columns={7} label="Loading agreements..." /> : agreementRows.length === 0 ? <tr><td colSpan={7} className="px-5 py-14 text-center text-slate-400">No agreements match these filters.</td></tr> : agreementRows.map((row) => {
+              {loading ? <LoadingTableRow columns={8} label="Loading agreements..." /> : agreementRows.length === 0 ? <tr><td colSpan={8} className="px-5 py-14 text-center text-slate-400">No agreements match these filters.</td></tr> : agreementRows.map((row) => {
                 const progress = row.instalment_count ? Math.round((row.paid_count / row.instalment_count) * 100) : 0;
                 const smsKey = `a-${row.id}`;
                 return (
@@ -374,6 +378,22 @@ function Installments() {
                       ) : <span className="text-slate-400">—</span>}
                     </td>
                     <td className="px-5 py-4 font-semibold">{money(row.outstanding_total)}</td>
+                    <td className="px-5 py-4" onClick={(event) => event.stopPropagation()}>
+                      {row.collector_name ? (
+                        <span className="text-slate-700">{row.collector_name}</span>
+                      ) : (
+                        <span className="text-slate-400">Route-based</span>
+                      )}
+                      {canAssignCollector && (
+                        <button
+                          onClick={() => setAssigningRow(row)}
+                          title="Assign this agreement to a specific collector"
+                          className="ml-2 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
+                        >
+                          <UserCog className="h-3.5 w-3.5" /> Assign
+                        </button>
+                      )}
+                    </td>
                     <td className="px-5 py-4 text-right whitespace-nowrap" onClick={(event) => event.stopPropagation()}>
                       {canSms && row.arrears_count > 0 && (<button onClick={() => void sendArrearsSms(row.id, smsKey)} disabled={smsSending === smsKey} title="Send arrears SMS to customer" className="mr-1 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50">{smsSending === smsKey ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />} SMS</button>)}
                       <button onClick={() => setStatementId(row.id)} className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"><FileText className="h-4 w-4" /> Statement</button>
@@ -437,6 +457,17 @@ function Installments() {
           </div>
         </div>
       </section>
+      {assigningRow && (
+        <AssignCollectorModal
+          row={assigningRow}
+          onClose={() => setAssigningRow(null)}
+          onSaved={(updated) => {
+            setAgreementRows((current) => current.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
+            setAssigningRow(null);
+            setNotice({ type: 'success', text: 'Collector assignment updated.' });
+          }}
+        />
+      )}
       {statementId !== null && (
         <AgreementStatementModal
           agreementId={statementId}
@@ -556,6 +587,53 @@ function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { 
           <OperationField label="Collection note"><textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
           <OperationActions saving={saving} submitLabel="Record payment" onCancel={onClose} />
         </> : <div className="flex items-center gap-3 rounded-xl bg-slate-100 p-4 text-sm text-slate-600"><CircleDollarSign className="h-5 w-5" /> This installment is no longer payable.</div>}
+      </form>
+    </OperationModal>
+  );
+}
+
+function AssignCollectorModal({ row, onClose, onSaved }: { row: HpCollectionAgreement; onClose: () => void; onSaved: (updated: Partial<HpCollectionAgreement> & { id: number }) => void }) {
+  const [collectors, setCollectors] = useState<Collector[]>([]);
+  const [collectorId, setCollectorId] = useState(row.collector_id ? String(row.collector_id) : '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.getAll<Collector>('/v1/collectors').then((res) => setCollectors(res.data || [])).catch(() => {});
+  }, []);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await api.patch<{ collector?: { id: number; name: string } }>(`/v1/hp/${row.invoice_no}/collector`, {
+        collector_id: collectorId ? Number(collectorId) : null,
+      });
+      const collector = res.data?.collector;
+      onSaved({ id: row.id, collector_id: collector?.id ?? null, collector_name: collector?.name ?? null });
+    } catch (submitError) {
+      setError(getApiErrorMessage(submitError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <OperationModal title={`Assign Collector · ${row.agreement_no}`} description={row.customer_name} onClose={onClose} width="max-w-md">
+      <form onSubmit={submit} className="space-y-5 p-6">
+        {error && <OperationNotice type="error">{error}</OperationNotice>}
+        <OperationField label="Collector" help="Clear to let route/area assignment resolve this agreement as usual.">
+          <SearchSelect
+            value={collectorId}
+            onChange={setCollectorId}
+            options={collectors.map((collector) => ({ value: String(collector.id), label: `${collector.name} — ${collector.agreements_count ?? 0} agreements` }))}
+            placeholder="Resolve by route/area (default)"
+            searchPlaceholder="Search collectors..."
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
+          />
+        </OperationField>
+        <OperationActions saving={saving} submitLabel="Save assignment" onCancel={onClose} />
       </form>
     </OperationModal>
   );

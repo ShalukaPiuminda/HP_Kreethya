@@ -10,6 +10,10 @@ export interface HpCustomer {
   NIC: string | null;
   phone?: string | null;
   address?: string | null;
+  latitude?: string | null;
+  longitude?: string | null;
+  location_note?: string | null;
+  route?: { id: number; name: string; area?: { id: number; name: string } | null } | null;
   advance_balance: string | number;
 }
 
@@ -178,15 +182,29 @@ export interface HpPayment {
   payment_method: string;
   bank_detail_id?: number | null;
   note?: string | null;
-  /** posted | returned (bounced cheque) | cancelled (receipt correction) */
+  /** posted | returned (bounced cheque, or an admin-reversed field collection) | cancelled (receipt correction) */
   status?: string | null;
   source?: 'collection' | 'agreement' | null;
+  return_reason?: string | null;
   cancel_reason?: string | null;
   cancelled_by?: string | null;
   cancelled_at?: string | null;
   replaced_by_receipt?: string | null;
   replaces_receipt?: string | null;
   UID?: string | null;
+  /** Set only when this payment was posted by a field collector's visit (null = taken at the office). */
+  submission?: {
+    id: number;
+    reference_number: string;
+    visit?: {
+      customer_latitude: string | number | null;
+      customer_longitude: string | number | null;
+      actual_latitude: string | number | null;
+      actual_longitude: string | number | null;
+      distance_from_customer: string | number | null;
+      arrived_at: string | null;
+    } | null;
+  } | null;
 }
 
 /** Whether an installment receipt can be edited / cancelled right now. */
@@ -257,6 +275,8 @@ export interface HpCollectionAgreement {
   customer_phone?: string | null;
   schema_type: string;
   status: string;
+  collector_id: number | null;
+  collector_name: string | null;
   instalment_count: number;
   paid_count: number;
   outstanding_total: number;
@@ -416,6 +436,8 @@ export interface HpAgreement {
   outstanding_amount: string | number;
   returned_amount: string | number;
   status: string;
+  collector_id?: number | null;
+  collector?: { id: number; name: string } | null;
   is_cash_converted: boolean;
   is_opening: boolean;
   edit_count?: number;

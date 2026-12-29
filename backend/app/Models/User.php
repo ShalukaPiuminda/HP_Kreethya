@@ -24,6 +24,7 @@ class User extends Authenticatable
         'email',
         'password',
         'role_id',
+        'collector_id',
         'BC',
     ];
 
@@ -57,6 +58,11 @@ class User extends Authenticatable
     public function role()
     {
         return $this->belongsTo(Role::class, 'role_id');
+    }
+
+    public function collector()
+    {
+        return $this->belongsTo(Collector::class, 'collector_id');
     }
 
     public function isSuperAdmin(): bool

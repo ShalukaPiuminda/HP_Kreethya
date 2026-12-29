@@ -38,6 +38,9 @@ export function useAreaRouteOptions() {
           value: String(route.id),
           label: route.name,
         })),
+      /** The area a route belongs to; '' if not found. Backfills area_id for older records saved before it existed. */
+      areaIdForRoute: (routeId: string) =>
+        routeId ? String(areas.find((area) => area.routes.some((route) => String(route.id) === routeId))?.id ?? '') : '',
     }),
     [areas],
   );
