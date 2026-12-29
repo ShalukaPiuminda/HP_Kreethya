@@ -3,16 +3,23 @@
 namespace App\Services;
 
 use App\Models\BankDetail;
+use App\Models\ChequeStatusHistory;
 use App\Models\Item;
 use App\Models\Supplier;
 use App\Models\TPurchaseOrderSum;
+use App\Models\TPurchaseReturnDetail;
+use App\Models\TPurchaseReturnSum;
 use App\Models\TPurchasesDetail;
 use App\Models\TPurchasesOrderDetail;
 use App\Models\TPurchasesSum;
 use App\Models\TSupPurchaseTrance;
 use App\Models\TSupplierInvoicePayment;
+use App\Models\TSupCheque;
 use App\Models\TSupplierPayment;
+use App\Models\TSupplierPaymentRevision;
 use App\Models\User;
+use App\Support\DayEnd;
+use App\Support\Discount;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +32,9 @@ class PurchaseService
         private readonly AccountingService $accountingService,
         private readonly ChequeEntryService $chequeEntryService,
         private readonly SerialNumberService $serialNumberService,
-        private readonly WarrantyService $warrantyService
+        private readonly WarrantyService $warrantyService,
+        private readonly DocumentReversalService $documentReversalService,
+        private readonly InventoryLedgerService $inventoryLedger
     ) {}
 
     public function createOrder(array $data, User $user): TPurchaseOrderSum
@@ -190,7 +199,7 @@ class PurchaseService
                 $lineGross = round($qty * $unitPrice, 2);
                 $discountType = $line['discount_type'] ?? 'amount';
                 $discountValue = round((float) ($line['discount'] ?? 0), 2);
-                $discount = $this->resolveDiscountAmount(
+                $discount = Discount::resolve(
                     $lineGross,
                     $discountValue,
                     $discountType,
@@ -235,6 +244,67 @@ class PurchaseService
                     ]);
                 }
 
+                $wholesalePrice = null;
+                if ($item->wholesale_enabled) {
+                    $wholesalePrice = $item->is_batch
+                        ? round((float) ($line['wholesale_price'] ?? 0), 2)
+                        : (float) $item->standard_wholesale_price;
+
+                    if ($item->is_batch && $wholesalePrice <= 0) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.wholesale_price" => "A wholesale price is required for {$item->item_description}.",
+                        ]);
+                    }
+                }
+
+                if ($item->is_batch && $item->wholesale_enabled) {
+                    $tierFields = [
+                        'retail_min_qty', 'retail_max_qty', 'retail_min_price', 'retail_max_price',
+                        'wholesale_min_qty', 'wholesale_max_qty', 'wholesale_min_price', 'wholesale_max_price',
+                    ];
+                    $batchRanges = [];
+                    foreach ($tierFields as $field) {
+                        $batchRanges[$field] = array_key_exists($field, $line) ? $line[$field] : null;
+                    }
+                    if ($batchRanges['retail_min_price'] === null || $batchRanges['retail_min_price'] === '') {
+                        $batchRanges['retail_min_price'] = $salesPrice;
+                    }
+                    if ($batchRanges['wholesale_min_price'] === null || $batchRanges['wholesale_min_price'] === '') {
+                        $batchRanges['wholesale_min_price'] = $wholesalePrice;
+                    }
+                    $rangeValues = [
+                        'retail' => ['min_qty' => $batchRanges['retail_min_qty'], 'max_qty' => $batchRanges['retail_max_qty'], 'min_price' => $batchRanges['retail_min_price'], 'max_price' => $batchRanges['retail_max_price'], 'price' => $salesPrice, 'field' => 'sales_price'],
+                        'wholesale' => ['min_qty' => $batchRanges['wholesale_min_qty'], 'max_qty' => $batchRanges['wholesale_max_qty'], 'min_price' => $batchRanges['wholesale_min_price'], 'max_price' => $batchRanges['wholesale_max_price'], 'price' => $wholesalePrice, 'field' => 'wholesale_price'],
+                    ];
+
+                    foreach ($rangeValues as $tier => $range) {
+                        if ($range['min_qty'] !== null && $range['max_qty'] !== null && (int) $range['max_qty'] < (int) $range['min_qty']) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.{$range['field']}" => ucfirst($tier).' maximum quantity cannot be less than its minimum quantity.',
+                            ]);
+                        }
+                        if ($range['min_price'] !== null && $range['max_price'] !== null && (float) $range['max_price'] < (float) $range['min_price']) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.{$range['field']}" => ucfirst($tier).' maximum price cannot be less than its minimum price.',
+                            ]);
+                        }
+                        if ($range['min_price'] !== null && (float) $range['price'] < (float) $range['min_price']) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.{$range['field']}" => ucfirst($tier).' price is below the allowed minimum.',
+                            ]);
+                        }
+                        if ($range['max_price'] !== null && (float) $range['price'] > (float) $range['max_price']) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.{$range['field']}" => ucfirst($tier).' price is above the allowed maximum.',
+                            ]);
+                        }
+                    }
+
+                    $preparedBatchRanges = $batchRanges;
+                } else {
+                    $preparedBatchRanges = null;
+                }
+
                 $preparedLines[] = [
                     'index' => $index,
                     'item' => $item,
@@ -243,6 +313,7 @@ class PurchaseService
                     'received_qty' => $receivedQty,
                     'unit_price' => $unitPrice,
                     'sales_price' => $salesPrice,
+                    'wholesale_price' => $wholesalePrice,
                     'discount' => $discount,
                     'discount_type' => $discountType,
                     'discount_value' => $discountValue,
@@ -252,6 +323,7 @@ class PurchaseService
                     'serial_numbers' => $item->is_serialized && ! empty($line['auto_serial'])
                         ? $this->serialNumberService->generate($item->item_code, $user->BC, $receivedQty)
                         : ($line['serial_numbers'] ?? []),
+                    'batch_ranges' => $preparedBatchRanges,
                 ];
                 $grossAmount += $lineGross;
             }
@@ -259,7 +331,7 @@ class PurchaseService
             $lineDiscounts = collect($preparedLines)->sum('discount');
             $headerDiscountType = $data['discount_type'] ?? 'amount';
             $headerDiscountValue = round((float) ($data['discount'] ?? 0), 2);
-            $headerDiscount = $this->resolveDiscountAmount(
+            $headerDiscount = Discount::resolve(
                 round($grossAmount - $lineDiscounts, 2),
                 $headerDiscountValue,
                 $headerDiscountType,
@@ -346,7 +418,9 @@ class PurchaseService
                         $line['sales_price'],
                         $user->BC,
                         $user->username,
-                        $line['serial_numbers']
+                        $line['serial_numbers'],
+                        $line['wholesale_price'],
+                        $line['batch_ranges']
                     );
                 } catch (\InvalidArgumentException|\RuntimeException $exception) {
                     throw ValidationException::withMessages([
@@ -403,6 +477,8 @@ class PurchaseService
                     $user
                 );
             }
+
+            $this->inventoryLedger->postGrn($invoiceNo, $data['invoice_date'], $netAmount, $cashPayment, $user);
 
             if ($chequePayment > 0) {
                 $this->createSupplierCheque(
@@ -494,122 +570,761 @@ class PurchaseService
     {
         return DB::transaction(function () use ($data, $user) {
             $supplier = $this->findSupplier($data['supplier_code'], $user->BC);
-            $paymentAmount = round((float) $data['payment_amount'], 2);
-            $methodTotal = round(
-                (float) ($data['cash_payment'] ?? 0)
-                + (float) ($data['card_payment'] ?? 0)
-                + (float) ($data['cheque_payment'] ?? 0)
-                + (float) ($data['bank_transfer'] ?? 0),
-                2
-            );
-            $allocationTotal = round(
-                collect($data['allocations'])->sum('amount'),
-                2
-            );
-            $bankDetailId = $this->resolveBankDetailId($data, $user);
-
-            if (abs($paymentAmount - $methodTotal) > 0.009) {
-                throw ValidationException::withMessages([
-                    'payment_amount' => 'Payment methods must add up to the payment amount.',
-                ]);
-            }
-
-            if (abs($paymentAmount - $allocationTotal) > 0.009) {
-                throw ValidationException::withMessages([
-                    'allocations' => 'Invoice allocations must add up to the payment amount.',
-                ]);
-            }
-
             $paymentNo = $this->nextNumber('SP', $user->BC, TSupplierPayment::class, 'Payment_no');
-            $purchases = collect();
 
-            foreach ($data['allocations'] as $index => $allocation) {
-                $purchase = TPurchasesSum::query()
-                    ->where('Invoice_no', $allocation['purchase_invoice_no'])
-                    ->where('supplier_code', $supplier->Code)
-                    ->where('BC', $user->BC)
-                    ->lockForUpdate()
-                    ->first();
-
-                if (! $purchase) {
-                    throw ValidationException::withMessages([
-                        "allocations.{$index}.purchase_invoice_no" => 'Purchase invoice not found for this supplier.',
-                    ]);
-                }
-
-                $outstanding = $this->purchaseOutstanding($purchase);
-                if ((float) $allocation['amount'] > $outstanding + 0.009) {
-                    throw ValidationException::withMessages([
-                        "allocations.{$index}.amount" => "Only {$outstanding} remains outstanding on {$purchase->Invoice_no}.",
-                    ]);
-                }
-
-                $purchases->put($purchase->Invoice_no, $purchase);
-            }
-
-            $payment = TSupplierPayment::create([
+            $payment = new TSupplierPayment([
                 'Payment_no' => $paymentNo,
-                'Payment_date' => $data['payment_date'],
-                'Supplier_Code' => $supplier->Code,
-                'Supplier_Name' => $supplier->name,
-                'Supplier_Phone' => $supplier->phone,
-                'Payment_note' => $data['payment_note'] ?? null,
-                'Payment_Amount' => $paymentAmount,
-                'cash_payment' => $data['cash_payment'] ?? 0,
-                'card_payment' => $data['card_payment'] ?? 0,
-                'cheque_payment' => $data['cheque_payment'] ?? 0,
-                'bank_transfer' => $data['bank_transfer'] ?? 0,
-                'bank_detail_id' => $bankDetailId,
+                'status' => TSupplierPayment::STATUS_POSTED,
+                'edit_count' => 0,
                 'BC' => $user->BC,
                 'UID' => $user->username,
             ]);
 
-            foreach ($data['allocations'] as $allocation) {
-                TSupplierInvoicePayment::create([
-                    'payment_no' => $paymentNo,
-                    'purchase_invoice_no' => $allocation['purchase_invoice_no'],
-                    'amount_allocated' => $allocation['amount'],
+            $this->applyPayment($payment, $data, $supplier, $user);
+            $this->recordPaymentRevision($payment, 'created', null, $user);
+
+            return $this->loadPayment($payment);
+        });
+    }
+
+    /**
+     * Edit a posted payment: reverse everything it did, then post the corrected
+     * payment again under the same payment number.
+     */
+    public function updatePayment(int $paymentId, array $data, User $user): TSupplierPayment
+    {
+        $result = DB::transaction(function () use ($paymentId, $data, $user) {
+            $payment = $this->lockPayment($paymentId, $user);
+            $override = (bool) ($data['override_closed_day'] ?? false);
+            $this->assertPaymentCorrectable($payment, $user);
+            DayEnd::assertOpenOrOverride($payment->Payment_date->format('Y-m-d'), $user, $override);
+            DayEnd::assertOpenOrOverride(Carbon::parse($data['payment_date'])->toDateString(), $user, $override);
+
+            if (isset($data['supplier_code']) && $data['supplier_code'] !== $payment->Supplier_Code) {
+                throw ValidationException::withMessages([
+                    'supplier_code' => 'The supplier of a posted payment cannot be changed. Cancel it and create a new payment instead.',
+                ]);
+            }
+
+            $before = $this->paymentSnapshot($payment);
+            $editNo = (int) $payment->edit_count + 1;
+
+            $this->reversePaymentEffects($payment, $data['reason'], now()->toDateString(), $editNo, $user);
+            TSupplierInvoicePayment::query()
+                ->where('BC', $user->BC)
+                ->where('payment_no', $payment->Payment_no)
+                ->delete();
+
+            $supplier = $this->findSupplier($payment->Supplier_Code, $user->BC);
+            $payment->fill([
+                'edit_count' => $editNo,
+                'last_edit_reason' => $data['reason'],
+                'last_edited_by' => $user->username,
+                'last_edited_at' => now(),
+            ]);
+            $this->applyPayment($payment, $data, $supplier, $user, $editNo);
+            $this->recordPaymentRevision($payment, 'edited', $data['reason'], $user);
+
+            return [$payment, $before];
+        });
+
+        [$payment, $before] = $result;
+        app(ActivityLogger::class)->log(
+            'supplier_payment_edited',
+            'purchases',
+            $payment->Payment_no,
+            ['old' => $before, 'new' => $this->paymentSnapshot($payment) + ['reason' => $data['reason']]],
+            'SupplierPayment',
+            $payment->Payment_no
+        );
+
+        return $this->loadPayment($payment);
+    }
+
+    /** Cancel a posted payment: reverse its effects, keep the record for history. */
+    public function cancelPayment(int $paymentId, string $reason, bool $overrideClosedDay, User $user): TSupplierPayment
+    {
+        $result = DB::transaction(function () use ($paymentId, $reason, $overrideClosedDay, $user) {
+            $payment = $this->lockPayment($paymentId, $user);
+            $this->assertPaymentCorrectable($payment, $user);
+            DayEnd::assertOpenOrOverride($payment->Payment_date->format('Y-m-d'), $user, $overrideClosedDay);
+
+            $before = $this->paymentSnapshot($payment);
+            $reversalNo = (int) $payment->edit_count + 1;
+            $this->reversePaymentEffects($payment, $reason, now()->toDateString(), $reversalNo, $user);
+
+            $payment->fill([
+                'status' => TSupplierPayment::STATUS_CANCELLED,
+                'edit_count' => $reversalNo,
+                'cancel_reason' => $reason,
+                'cancelled_by' => $user->username,
+                'cancelled_at' => now(),
+            ])->save();
+            $this->recordPaymentRevision($payment, 'cancelled', $reason, $user);
+
+            return [$payment, $before];
+        });
+
+        [$payment, $before] = $result;
+        app(ActivityLogger::class)->log(
+            'supplier_payment_cancelled',
+            'purchases',
+            $payment->Payment_no,
+            ['old' => $before + ['status' => 'posted'], 'new' => ['status' => 'cancelled', 'reason' => $reason]],
+            'SupplierPayment',
+            $payment->Payment_no
+        );
+
+        return $this->loadPayment($payment);
+    }
+
+    /** Whether a payment can be edited / cancelled, and why not. */
+    public function paymentCorrectionCheck(int $paymentId, User $user): array
+    {
+        $payment = TSupplierPayment::query()
+            ->whereKey($paymentId)
+            ->where('BC', $user->BC)
+            ->firstOrFail();
+        $blockers = $this->paymentCorrectionBlockers($payment, $user);
+        $date = $payment->Payment_date->format('Y-m-d');
+        $dayClosed = DayEnd::isClosed($user->BC, $date);
+        $canOverride = $user->isSuperAdmin();
+        $allowed = $blockers === [] && (! $dayClosed || $canOverride);
+
+        return [
+            'payment_id' => $payment->id,
+            'payment_no' => $payment->Payment_no,
+            'can_edit' => $allowed,
+            'can_cancel' => $allowed,
+            'blockers' => $dayClosed && ! $canOverride
+                ? array_merge($blockers, [DayEnd::closedMessage($date)])
+                : $blockers,
+            'day_closed' => $dayClosed,
+            'can_override_closed_day' => $canOverride,
+        ];
+    }
+
+    /** All payments of a supplier with full details, oldest first, with running totals. */
+    public function supplierPaymentStatement(
+        string $supplierCode,
+        ?string $from,
+        ?string $to,
+        bool $includeCancelled,
+        string $BC
+    ): array {
+        $supplier = $this->findSupplier($supplierCode, $BC);
+
+        $payments = TSupplierPayment::query()
+            ->where('BC', $BC)
+            ->where('Supplier_Code', $supplierCode)
+            ->when($from, fn ($query) => $query->whereDateIndexed('Payment_date', '>=', $from))
+            ->when($to, fn ($query) => $query->whereDateIndexed('Payment_date', '<=', $to))
+            ->when(! $includeCancelled, fn ($query) => $query->posted())
+            ->with(['allocations.purchase', 'bankAccount', 'cheques.sourceBranch', 'revisions'])
+            ->orderBy('Payment_date')
+            ->orderBy('id')
+            ->get();
+
+        $running = 0.0;
+        $rows = $payments->map(function (TSupplierPayment $payment) use (&$running) {
+            if ($payment->status === TSupplierPayment::STATUS_POSTED) {
+                $running = round($running + (float) $payment->Payment_Amount, 2);
+            }
+            $row = $payment->toArray();
+            $row['running_total'] = $running;
+
+            return $row;
+        })->values();
+
+        $posted = $payments->where('status', TSupplierPayment::STATUS_POSTED);
+        $purchases = TPurchasesSum::query()
+            ->where('BC', $BC)
+            ->where('supplier_code', $supplierCode)
+            ->get();
+
+        return [
+            'supplier' => $supplier,
+            'date_from' => $from,
+            'date_to' => $to,
+            'summary' => [
+                'payment_count' => $posted->count(),
+                'cancelled_count' => TSupplierPayment::query()
+                    ->where('BC', $BC)
+                    ->where('Supplier_Code', $supplierCode)
+                    ->where('status', TSupplierPayment::STATUS_CANCELLED)
+                    ->when($from, fn ($query) => $query->whereDateIndexed('Payment_date', '>=', $from))
+                    ->when($to, fn ($query) => $query->whereDateIndexed('Payment_date', '<=', $to))
+                    ->count(),
+                'total_paid' => round((float) $posted->sum('Payment_Amount'), 2),
+                'cash' => round((float) $posted->sum('cash_payment'), 2),
+                'card' => round((float) $posted->sum('card_payment'), 2),
+                'cheque' => round((float) $posted->sum('cheque_payment'), 2),
+                'bank_transfer' => round((float) $posted->sum('bank_transfer'), 2),
+                'pending_cheques' => round((float) $posted
+                    ->flatMap(fn (TSupplierPayment $payment) => $payment->cheques)
+                    ->where('status', 'pending')
+                    ->sum('amount'), 2),
+                'total_purchases' => round((float) $purchases->sum('Net_Amount'), 2),
+                'current_outstanding' => round(
+                    $purchases->sum(fn (TPurchasesSum $purchase) => $this->purchaseOutstanding($purchase)),
+                    2
+                ),
+            ],
+            'payments' => $rows,
+        ];
+    }
+
+    /**
+     * Post a payment's allocations, ledger entry and cheques. The model may be new
+     * (create) or already saved with its old effects reversed (edit).
+     */
+    private function applyPayment(
+        TSupplierPayment $payment,
+        array $data,
+        Supplier $supplier,
+        User $user,
+        int $editNo = 0
+    ): void {
+        $cheques = $this->normalizeCheques($data);
+        $chequeTotal = round(collect($cheques)->sum('amount'), 2);
+        $paymentAmount = round((float) $data['payment_amount'], 2);
+        $methodTotal = round(
+            (float) ($data['cash_payment'] ?? 0)
+            + (float) ($data['card_payment'] ?? 0)
+            + $chequeTotal
+            + (float) ($data['bank_transfer'] ?? 0),
+            2
+        );
+        $allocationTotal = round(collect($data['allocations'])->sum('amount'), 2);
+        $bankDetailId = $this->resolveBankDetailId($data, $user);
+
+        if (abs($paymentAmount - $methodTotal) > 0.009) {
+            throw ValidationException::withMessages([
+                'payment_amount' => 'Payment methods must add up to the payment amount.',
+            ]);
+        }
+
+        if (abs($paymentAmount - $allocationTotal) > 0.009) {
+            throw ValidationException::withMessages([
+                'allocations' => 'Invoice allocations must add up to the payment amount.',
+            ]);
+        }
+
+        $purchases = collect();
+        foreach ($data['allocations'] as $index => $allocation) {
+            $purchase = TPurchasesSum::query()
+                ->where('Invoice_no', $allocation['purchase_invoice_no'])
+                ->where('supplier_code', $supplier->Code)
+                ->where('BC', $user->BC)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $purchase) {
+                throw ValidationException::withMessages([
+                    "allocations.{$index}.purchase_invoice_no" => 'Purchase invoice not found for this supplier.',
+                ]);
+            }
+
+            $outstanding = $this->purchaseOutstanding($purchase);
+            if ((float) $allocation['amount'] > $outstanding + 0.009) {
+                throw ValidationException::withMessages([
+                    "allocations.{$index}.amount" => "Only {$outstanding} remains outstanding on {$purchase->Invoice_no}.",
+                ]);
+            }
+
+            $purchases->put($purchase->Invoice_no, $purchase);
+        }
+
+        $payment->fill([
+            'Payment_date' => $data['payment_date'],
+            'Supplier_Code' => $supplier->Code,
+            'Supplier_Name' => $supplier->name,
+            'Supplier_Phone' => $supplier->phone,
+            'Payment_note' => $data['payment_note'] ?? null,
+            'Payment_Amount' => $paymentAmount,
+            'cash_payment' => round((float) ($data['cash_payment'] ?? 0), 2),
+            'card_payment' => round((float) ($data['card_payment'] ?? 0), 2),
+            'cheque_payment' => $chequeTotal,
+            'bank_transfer' => round((float) ($data['bank_transfer'] ?? 0), 2),
+            'bank_detail_id' => $bankDetailId,
+        ]);
+        $payment->save();
+
+        foreach ($data['allocations'] as $allocation) {
+            TSupplierInvoicePayment::create([
+                'payment_no' => $payment->Payment_no,
+                'purchase_invoice_no' => $allocation['purchase_invoice_no'],
+                'amount_allocated' => $allocation['amount'],
+                'BC' => $user->BC,
+                'UID' => $user->username,
+            ]);
+
+            $purchase = $purchases->get($allocation['purchase_invoice_no']);
+            $purchase->paid_amount = round(
+                (float) $purchase->paid_amount + (float) $allocation['amount'],
+                2
+            );
+            $purchase->payment_status = $this->purchaseOutstanding($purchase) <= 0.009
+                ? 'paid'
+                : 'partial';
+            $purchase->save();
+        }
+
+        // Re-posts after an edit get their own number so ledger rows stay traceable.
+        $ledgerNo = $editNo > 0 ? "{$payment->Payment_no}-E{$editNo}" : $payment->Payment_no;
+        $this->recordSupplierLedger(
+            $ledgerNo,
+            $supplier->Code,
+            $paymentAmount,
+            0,
+            'SUPPLIER_PAYMENT',
+            Carbon::parse($data['payment_date'])->toDateString(),
+            $user
+        );
+        $this->postPaymentJournal($payment, $ledgerNo, Carbon::parse($data['payment_date'])->toDateString(), $user);
+
+        foreach ($cheques as $cheque) {
+            $this->createSupplierCheque(
+                $payment->Payment_no,
+                'SUPPLIER_PAYMENT',
+                Carbon::parse($data['payment_date'])->toDateString(),
+                (float) $cheque['amount'],
+                $cheque,
+                $user
+            );
+        }
+    }
+
+    /**
+     * GL for the non-cheque tender: Dr Accounts Payable / Cr Bank (card + transfer) and Cash.
+     * Cheques post their own entries (SUPPLIER_CHEQUE_ISSUE, then the withdrawal).
+     */
+    private function postPaymentJournal(TSupplierPayment $payment, string $number, string $date, User $user): void
+    {
+        $bank = round((float) $payment->card_payment + (float) $payment->bank_transfer, 2);
+        $cash = round((float) $payment->cash_payment, 2);
+        $total = round($bank + $cash, 2);
+        if ($total <= 0) {
+            return;
+        }
+
+        $this->accountingService->postJournal('SUPPLIER_PAYMENT', $number, $date, [
+            ['account' => AccountingService::ACCOUNTS_PAYABLE, 'debit' => $total],
+            ['account' => AccountingService::BANK, 'credit' => $bank],
+            ['account' => AccountingService::CASH, 'credit' => $cash],
+        ], $user);
+    }
+
+    /** Undo allocations, supplier ledger, pending cheques and their GL postings. */
+    private function reversePaymentEffects(
+        TSupplierPayment $payment,
+        string $reason,
+        string $date,
+        int $reversalNo,
+        User $user
+    ): void {
+        $allocations = TSupplierInvoicePayment::query()
+            ->where('BC', $user->BC)
+            ->where('payment_no', $payment->Payment_no)
+            ->orderBy('id')
+            ->get();
+
+        foreach ($allocations as $allocation) {
+            $purchase = TPurchasesSum::query()
+                ->where('Invoice_no', $allocation->purchase_invoice_no)
+                ->where('BC', $user->BC)
+                ->lockForUpdate()
+                ->first();
+            if (! $purchase) {
+                continue;
+            }
+
+            $purchase->paid_amount = max(0, round(
+                (float) $purchase->paid_amount - (float) $allocation->amount_allocated,
+                2
+            ));
+            $purchase->payment_status = $this->purchaseOutstanding($purchase) <= 0.009
+                ? 'paid'
+                : ((float) $purchase->paid_amount > 0.009 ? 'partial' : 'unpaid');
+            $purchase->save();
+        }
+
+        $number = "{$payment->Payment_no}-R{$reversalNo}";
+        $this->recordSupplierLedger(
+            $number,
+            $payment->Supplier_Code,
+            0,
+            (float) $payment->Payment_Amount,
+            // Ledger type columns are varchar(20).
+            'SUP_PAYMENT_REV',
+            $date,
+            $user
+        );
+
+        // Mirror the GL journal of the posting being replaced (cash / card / transfer part).
+        $postingNo = (int) $payment->edit_count > 0
+            ? "{$payment->Payment_no}-E{$payment->edit_count}"
+            : $payment->Payment_no;
+        $this->documentReversalService->reverseGl([$postingNo], $reversalNo, $date, $user);
+
+        $cheques = TSupCheque::query()
+            ->where('BC', $user->BC)
+            ->where('trans_type', 'SUPPLIER_PAYMENT')
+            ->where('trans_no', $payment->Payment_no)
+            ->where('status', 'pending')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($cheques as $cheque) {
+            $cheque->update([
+                'status' => 'cancelled',
+                'return_reason' => $reason,
+                'processed_by' => $user->id,
+                'status_changed_at' => now(),
+            ]);
+            ChequeStatusHistory::create([
+                'cheque_type' => 'supplier',
+                'cheque_id' => $cheque->id,
+                'from_status' => 'pending',
+                'to_status' => 'cancelled',
+                'action_date' => $date,
+                'reason' => "Supplier payment {$payment->Payment_no} changed: {$reason}",
+                'BC' => $user->BC,
+                'UID' => $user->username,
+            ]);
+            $this->chequeEntryService->reverseSupplierWithdrawal(
+                $cheque,
+                "Supplier payment {$payment->Payment_no} changed: {$reason}",
+                $user
+            );
+        }
+
+        if ($cheques->isNotEmpty()) {
+            $this->documentReversalService->reverseGl(
+                $cheques->map(fn (TSupCheque $cheque) => "SUP-CHQ-{$cheque->id}-ISSUE")->all(),
+                $reversalNo,
+                $date,
+                $user
+            );
+        }
+    }
+
+    /** @return list<string> */
+    private function paymentCorrectionBlockers(TSupplierPayment $payment, User $user): array
+    {
+        $blockers = [];
+
+        if ($payment->status === TSupplierPayment::STATUS_CANCELLED) {
+            $blockers[] = 'This payment is already cancelled.';
+        }
+
+        TSupCheque::query()
+            ->where('BC', $user->BC)
+            ->where('trans_type', 'SUPPLIER_PAYMENT')
+            ->where('trans_no', $payment->Payment_no)
+            ->whereNotIn('status', ['pending', 'cancelled'])
+            ->get(['cheques_no', 'status'])
+            ->each(function (TSupCheque $cheque) use (&$blockers) {
+                $blockers[] = "Cheque {$cheque->cheques_no} is already {$cheque->status}.";
+            });
+
+        return $blockers;
+    }
+
+    private function assertPaymentCorrectable(TSupplierPayment $payment, User $user): void
+    {
+        $blockers = $this->paymentCorrectionBlockers($payment, $user);
+        if ($blockers !== []) {
+            throw ValidationException::withMessages(['payment' => implode(' ', $blockers)]);
+        }
+    }
+
+    private function lockPayment(int $paymentId, User $user): TSupplierPayment
+    {
+        return TSupplierPayment::query()
+            ->whereKey($paymentId)
+            ->where('BC', $user->BC)
+            ->lockForUpdate()
+            ->firstOrFail();
+    }
+
+    private function loadPayment(TSupplierPayment $payment): TSupplierPayment
+    {
+        return $payment->refresh()->load([
+            'supplier',
+            'allocations.purchase',
+            'bankAccount',
+            'cheques.sourceBranch',
+            'revisions',
+        ]);
+    }
+
+    /**
+     * Accepts `cheques` (list, each with its own amount) or the legacy single `cheque`
+     * object that takes the whole `cheque_payment`.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function normalizeCheques(array $data): array
+    {
+        $cheques = collect($data['cheques'] ?? [])
+            ->filter(fn ($cheque) => is_array($cheque))
+            ->values();
+
+        if ($cheques->isEmpty() && (float) ($data['cheque_payment'] ?? 0) > 0) {
+            $cheques = collect([array_merge($data['cheque'] ?? [], [
+                'amount' => (float) $data['cheque_payment'],
+            ])]);
+        }
+
+        foreach ($cheques as $index => $cheque) {
+            if ((float) ($cheque['amount'] ?? 0) <= 0) {
+                throw ValidationException::withMessages([
+                    "cheques.{$index}.amount" => 'Each cheque needs an amount greater than zero.',
+                ]);
+            }
+        }
+
+        $duplicate = $cheques
+            ->map(fn ($cheque) => ($cheque['bank_id'] ?? '').'|'.trim((string) ($cheque['cheque_no'] ?? '')))
+            ->duplicates()
+            ->keys()
+            ->first();
+        if ($duplicate !== null) {
+            throw ValidationException::withMessages([
+                "cheques.{$duplicate}.cheque_no" => 'The same cheque number is entered twice.',
+            ]);
+        }
+
+        return $cheques
+            ->map(fn ($cheque) => array_merge($cheque, ['amount' => round((float) $cheque['amount'], 2)]))
+            ->all();
+    }
+
+    private function paymentSnapshot(TSupplierPayment $payment): array
+    {
+        $payment->loadMissing(['bankAccount']);
+        $allocations = TSupplierInvoicePayment::query()
+            ->where('payment_no', $payment->Payment_no)
+            ->where('BC', $payment->BC)
+            ->orderBy('id')
+            ->get();
+        $cheques = TSupCheque::query()
+            ->where('trans_type', 'SUPPLIER_PAYMENT')
+            ->where('trans_no', $payment->Payment_no)
+            ->where('BC', $payment->BC)
+            ->orderBy('id')
+            ->get();
+
+        return [
+            'payment_no' => $payment->Payment_no,
+            'payment_date' => $payment->Payment_date?->format('Y-m-d'),
+            'status' => $payment->status,
+            'note' => $payment->Payment_note,
+            'amount' => round((float) $payment->Payment_Amount, 2),
+            'cash' => round((float) $payment->cash_payment, 2),
+            'card' => round((float) $payment->card_payment, 2),
+            'cheque' => round((float) $payment->cheque_payment, 2),
+            'bank_transfer' => round((float) $payment->bank_transfer, 2),
+            'bank_account' => $payment->bankAccount
+                ? "{$payment->bankAccount->bank_name} {$payment->bankAccount->account_no}"
+                : null,
+            'allocations' => $allocations->map(fn (TSupplierInvoicePayment $allocation) => [
+                'invoice_no' => $allocation->purchase_invoice_no,
+                'amount' => round((float) $allocation->amount_allocated, 2),
+            ])->all(),
+            'cheques' => $cheques->map(fn (TSupCheque $cheque) => [
+                'bank' => $cheque->bank,
+                'branch_code' => $cheque->branch_code,
+                'cheque_no' => $cheque->cheques_no,
+                'account_no' => $cheque->acc_no,
+                'release_date' => $cheque->release_date?->format('Y-m-d'),
+                'amount' => round((float) $cheque->amount, 2),
+                'status' => $cheque->status,
+            ])->all(),
+        ];
+    }
+
+    private function recordPaymentRevision(TSupplierPayment $payment, string $action, ?string $reason, User $user): void
+    {
+        TSupplierPaymentRevision::create([
+            'payment_no' => $payment->Payment_no,
+            'revision_no' => (int) $payment->edit_count,
+            'action' => $action,
+            'reason' => $reason,
+            'snapshot' => $this->paymentSnapshot($payment),
+            'BC' => $user->BC,
+            'UID' => $user->username,
+            'created_at' => now(),
+        ]);
+    }
+
+    public function createReturn(array $data, User $user): TPurchaseReturnSum
+    {
+        return DB::transaction(function () use ($data, $user) {
+            $purchase = TPurchasesSum::query()
+                ->where('Invoice_no', $data['grn_no'])
+                ->where('BC', $user->BC)
+                ->with(['details.item'])
+                ->lockForUpdate()
+                ->firstOrFail();
+            if ($purchase->is_opening) {
+                throw ValidationException::withMessages([
+                    'grn_no' => 'Opening balances from the old system have no items to return.',
+                ]);
+            }
+
+            $returnNo = $this->nextNumber('PR', $user->BC, TPurchaseReturnSum::class, 'return_no');
+            // The header discount is not stored per line, so spread it across lines by net value.
+            $linesNet = (float) $purchase->details->sum('Net_value');
+            $headerFactor = $linesNet > 0 ? (float) $purchase->Net_Amount / $linesNet : 0.0;
+            $preparedLines = [];
+            $returnTotal = 0.0;
+
+            foreach ($data['items'] as $index => $line) {
+                $detail = $purchase->details->firstWhere('id', (int) $line['purchase_detail_id']);
+                if (! $detail) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.purchase_detail_id" => 'The selected line does not belong to this GRN.',
+                    ]);
+                }
+
+                $previousReturns = TPurchaseReturnDetail::query()
+                    ->where('purchase_detail_id', $detail->id)
+                    ->get(['qty', 'serial_numbers']);
+                $receivedQty = (int) $detail->QTY + (int) $detail->free_qty;
+                $returnable = $receivedQty - (int) $previousReturns->sum('qty');
+                $qty = (int) $line['qty'];
+
+                if ($qty > $returnable) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.qty" => "Only {$returnable} units remain returnable.",
+                    ]);
+                }
+
+                $serialNumbers = $line['serial_numbers'] ?? [];
+                if ($detail->item?->is_serialized) {
+                    $returnedSerials = $previousReturns->pluck('serial_numbers')->flatten()->filter();
+                    $availableSerials = collect($detail->serial_numbers ?? [])->diff($returnedSerials);
+                    if (collect($serialNumbers)->diff($availableSerials)->isNotEmpty()) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.serial_numbers" => 'Returned serial numbers must belong to this GRN line and not be returned already.',
+                        ]);
+                    }
+                }
+
+                $unitCost = round((float) $detail->Net_value / max(1, $receivedQty) * $headerFactor, 2);
+                $amount = round($unitCost * $qty, 2);
+                $preparedLines[] = [
+                    'index' => $index,
+                    'detail' => $detail,
+                    'qty' => $qty,
+                    'unit_cost' => $unitCost,
+                    'amount' => $amount,
+                    'serial_numbers' => $serialNumbers,
+                ];
+                $returnTotal += $amount;
+            }
+
+            $returnTotal = round($returnTotal, 2);
+            $payableAdjustment = min($returnTotal, $this->purchaseOutstanding($purchase));
+            $refundAmount = round($returnTotal - $payableAdjustment, 2);
+
+            $return = TPurchaseReturnSum::create([
+                'return_no' => $returnNo,
+                'return_date' => $data['return_date'],
+                'grn_no' => $purchase->Invoice_no,
+                'supplier_code' => $purchase->supplier_code,
+                'store_id' => $purchase->store_id,
+                'reason' => $data['reason'] ?? null,
+                'total_amount' => $returnTotal,
+                'payable_adjustment' => $payableAdjustment,
+                'refund_amount' => $refundAmount,
+                'refund_method' => $refundAmount > 0 ? ($data['refund_method'] ?? 'cash') : null,
+                'BC' => $user->BC,
+                'UID' => $user->username,
+            ]);
+
+            foreach ($preparedLines as $line) {
+                $detail = $line['detail'];
+                TPurchaseReturnDetail::create([
+                    'return_no' => $returnNo,
+                    'purchase_detail_id' => $detail->id,
+                    'item_code' => $detail->Item_code,
+                    'batch_no' => $detail->batch_no,
+                    'store_id' => $detail->store_id,
+                    'qty' => $line['qty'],
+                    'unit_cost' => $line['unit_cost'],
+                    'amount' => $line['amount'],
+                    'serial_numbers' => $line['serial_numbers'],
                     'BC' => $user->BC,
                     'UID' => $user->username,
                 ]);
 
-                $purchase = $purchases->get($allocation['purchase_invoice_no']);
-                $purchase->paid_amount = round(
-                    (float) $purchase->paid_amount + (float) $allocation['amount'],
-                    2
+                try {
+                    $this->stockService->dispatchStock(
+                        $returnNo,
+                        'PUR-RET',
+                        $detail->Item_code,
+                        $detail->batch_no,
+                        (int) $detail->store_id,
+                        $line['qty'],
+                        $user->BC,
+                        $user->username,
+                        $line['serial_numbers'] ?: null
+                    );
+                } catch (\InvalidArgumentException|\RuntimeException $exception) {
+                    throw ValidationException::withMessages([
+                        "items.{$line['index']}.qty" => $exception->getMessage(),
+                    ]);
+                }
+
+                $this->warrantyService->recordSupplierReturn(
+                    $detail->item,
+                    $line['serial_numbers'],
+                    $user->BC,
+                    $user->username
                 );
-                $outstandingAfter = round(
-                    (float) $purchase->Net_Amount - (float) $purchase->paid_amount,
-                    2
-                );
-                $purchase->payment_status = $outstandingAfter <= 0.009
-                    ? 'paid'
-                    : 'partial';
-                $purchase->save();
             }
 
+            $purchase->returned_amount = round((float) $purchase->returned_amount + $returnTotal, 2);
+            $purchase->payment_status = $this->purchaseOutstanding($purchase) <= 0.009
+                ? 'paid'
+                : ((float) $purchase->paid_amount > 0 ? 'partial' : 'unpaid');
+            $purchase->save();
+
             $this->recordSupplierLedger(
-                $paymentNo,
-                $supplier->Code,
-                $paymentAmount,
+                $returnNo,
+                $purchase->supplier_code,
+                $returnTotal,
                 0,
-                'SUPPLIER_PAYMENT',
-                $data['payment_date'],
+                'PURCHASE_RETURN',
+                $data['return_date'],
                 $user
             );
 
-            if ((float) ($data['cheque_payment'] ?? 0) > 0) {
-                $this->createSupplierCheque(
-                    $paymentNo,
-                    'SUPPLIER_PAYMENT',
-                    $data['payment_date'],
-                    (float) $data['cheque_payment'],
-                    $data['cheque'] ?? [],
+            if ($refundAmount > 0) {
+                $this->recordSupplierLedger(
+                    $returnNo.'-REFUND',
+                    $purchase->supplier_code,
+                    0,
+                    $refundAmount,
+                    'PUR_RETURN_REFUND',
+                    $data['return_date'],
                     $user
                 );
             }
 
-            return $payment->load(['supplier', 'allocations.purchase', 'bankAccount']);
+            $this->inventoryLedger->postPurchaseReturn(
+                $returnNo,
+                $data['return_date'],
+                $returnTotal,
+                $refundAmount,
+                $refundAmount > 0 ? ($data['refund_method'] ?? 'cash') : null,
+                $user
+            );
+
+            return $return->load(['purchase', 'supplier', 'store', 'details.item']);
         });
     }
 
@@ -630,6 +1345,7 @@ class PurchaseService
                     'reference_no' => $purchase->Ref_no,
                     'net_amount' => (float) $purchase->Net_Amount,
                     'paid_amount' => (float) $purchase->paid_amount,
+                    'returned_amount' => (float) $purchase->returned_amount,
                     'outstanding' => $outstanding,
                     'payment_status' => $purchase->payment_status,
                 ];
@@ -672,7 +1388,6 @@ class PurchaseService
     {
         return Supplier::query()
             ->where('Code', $supplierCode)
-            ->where('BC', $BC)
             ->firstOrFail();
     }
 
@@ -680,7 +1395,6 @@ class PurchaseService
     {
         $itemCodes = collect($lines)->pluck('item_code')->unique()->values();
         $items = Item::query()
-            ->where('BC', $BC)
             ->whereIn('item_code', $itemCodes)
             ->get()
             ->keyBy('item_code');
@@ -699,39 +1413,10 @@ class PurchaseService
         return max(
             0,
             round(
-                (float) $purchase->Net_Amount - (float) $purchase->paid_amount,
+                (float) $purchase->Net_Amount - (float) $purchase->paid_amount - (float) $purchase->returned_amount,
                 2
             )
         );
-    }
-
-    private function resolveDiscountAmount(
-        float $baseAmount,
-        float $discountValue,
-        string $discountType,
-        string $field
-    ): float {
-        if ($discountValue <= 0) {
-            return 0.0;
-        }
-
-        if ($discountType === 'percent') {
-            if ($discountValue > 100) {
-                throw ValidationException::withMessages([
-                    $field => 'Percentage discount cannot exceed 100%.',
-                ]);
-            }
-
-            return round($baseAmount * $discountValue / 100, 2);
-        }
-
-        if ($discountValue > $baseAmount + 0.009) {
-            throw ValidationException::withMessages([
-                $field => 'Discount cannot exceed the applicable amount.',
-            ]);
-        }
-
-        return round($discountValue, 2);
     }
 
     private function refreshOrderStatus(TPurchaseOrderSum $order): void

@@ -7,7 +7,7 @@ import { SearchSelect } from '@/components/search-select';
 import { TablePagination, usePagination } from '@/components/table-pagination';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
+import { MobileInput } from '@/components/mobile-input';
 import type { Collector } from '@/lib/collectors';
 
 interface Role {
@@ -224,13 +224,9 @@ export default function CollectorsPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Phone</label>
-              <input
-                type="tel"
+              <MobileInput
                 value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                pattern={PHONE_PATTERN}
-                title={PHONE_TITLE}
-                placeholder="07XXXXXXXX"
+                onChange={(phone) => setForm({ ...form, phone })}
                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
               />
             </div>

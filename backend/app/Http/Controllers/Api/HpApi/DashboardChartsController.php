@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\HpApi;
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Services\MobileDashboardService;
 use App\Services\ReportingService;
+use App\Support\BranchScope;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -23,7 +24,7 @@ class DashboardChartsController extends BaseController
             'metric' => ['sometimes', Rule::in(MobileDashboardService::METRICS)],
             'page' => ['sometimes', 'integer', 'min:1'],
         ]);
-        $branch = $request->user()->BC;
+        $branch = BranchScope::codes($request);
         return $this->successResponse(isset($input['metric'])
             ? $service->details($input['metric'], $branch, $input['from'], $input['to'])
             : $service->overview($branch, $input['from'], $input['to']));
@@ -38,6 +39,6 @@ class DashboardChartsController extends BaseController
         $from = $validated['from'] ?? Carbon::today()->startOfMonth()->format('Y-m-d');
         $to = $validated['to'] ?? Carbon::today()->format('Y-m-d');
 
-        return $this->successResponse($this->reportingService->dashboardCharts($request->user(), $from, $to));
+        return $this->successResponse($this->reportingService->forBranches(BranchScope::codes($request))->dashboardCharts($request->user(), $from, $to));
     }
 }

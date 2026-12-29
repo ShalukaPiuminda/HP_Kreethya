@@ -8,9 +8,13 @@ use App\Models\RolePermission;
 use App\Models\SerialWarranty;
 use App\Models\Store;
 use App\Models\WarrantyClaim;
+use App\Rules\SriLankanNic;
+use App\Rules\SriLankanPhone;
 use App\Services\StockService;
 use App\Services\WarrantyClaimService;
 use App\Services\WarrantyService;
+use App\Support\Nic;
+use App\Support\Phone;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -52,8 +56,8 @@ class WarrantyClaimController extends BaseController
                     ? $query->whereIn('wc.status', WarrantyClaimService::OPEN_STATUSES)
                     : $query->where('wc.status', $status);
             })
-            ->when($request->query('from'), fn ($query, $from) => $query->whereDate('wc.claim_date', '>=', $from))
-            ->when($request->query('to'), fn ($query, $to) => $query->whereDate('wc.claim_date', '<=', $to))
+            ->when($request->query('from'), fn ($query, $from) => $query->whereDateIndexed('wc.claim_date', '>=', $from))
+            ->when($request->query('to'), fn ($query, $to) => $query->whereDateIndexed('wc.claim_date', '<=', $to))
             ->select('wc.*', 'i.item_description', 's.name as supplier_name')
             // Other claims on the same unit: same serial, or the same invoice line for non-serial items.
             ->selectSub(function ($query) {
@@ -91,7 +95,7 @@ class WarrantyClaimController extends BaseController
         $overdue = WarrantyClaim::query()
             ->where('BC', $request->user()->BC)
             ->where('status', 'sent_to_supplier')
-            ->whereDate('sent_date', '<', now()->subDays(30))
+            ->whereDateIndexed('sent_date', '<', now()->subDays(30))
             ->count();
 
         return $this->successResponse([
@@ -197,17 +201,18 @@ class WarrantyClaimController extends BaseController
         $branchCode = $request->user()->BC;
         $validated = $request->validate([
             'claim_date' => ['required', 'date'],
-            'item_code' => ['required', 'string', Rule::exists('items', 'item_code')->where('BC', $branchCode)],
+            'item_code' => ['required', 'string', Rule::exists('items', 'item_code')],
             'item_serial_no' => ['nullable', 'required_without:serial_warranty_id', 'string', 'max:100'],
             'serial_warranty_id' => ['nullable', 'required_without:item_serial_no', 'integer'],
             'qty' => ['nullable', 'integer', 'min:1'],
             'customer_code' => ['nullable', 'string', 'max:50'],
             'customer_name' => ['nullable', 'string', 'max:150'],
-            'customer_phone' => ['nullable', 'string', 'max:50'],
+            'customer_phone' => ['nullable', 'string', 'max:50', SriLankanPhone::any()],
             'fault_description' => ['required', 'string', 'min:3', 'max:2000'],
             'accessories_received' => ['nullable', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:2000'],
         ]);
+        $validated = $this->normaliseContact($validated);
 
         $claim = $this->claimService->create($validated, $request->user());
 
@@ -219,12 +224,13 @@ class WarrantyClaimController extends BaseController
         $claim = $this->findClaim($request, $id);
         $validated = $request->validate([
             'customer_name' => ['nullable', 'string', 'max:150'],
-            'customer_phone' => ['nullable', 'string', 'max:50'],
+            'customer_phone' => ['nullable', 'string', 'max:50', SriLankanPhone::any($claim->customer_phone)],
             'fault_description' => ['sometimes', 'required', 'string', 'min:3', 'max:2000'],
             'accessories_received' => ['nullable', 'string', 'max:255'],
             'supplier_ref_no' => ['nullable', 'string', 'max:50'],
             'remarks' => ['nullable', 'string', 'max:2000'],
         ]);
+        $validated = $this->normaliseContact($validated);
 
         $claim = $this->claimService->update($claim, $validated, $request->user());
 
@@ -247,13 +253,27 @@ class WarrantyClaimController extends BaseController
             'remarks' => ['nullable', 'string', 'max:2000'],
             'handed_over_at' => ['nullable', 'date'],
             'handed_over_to' => ['nullable', 'required_if:status,closed', 'string', 'min:2', 'max:150'],
-            'handed_over_nic' => ['nullable', 'string', 'max:20'],
+            'handed_over_nic' => ['nullable', 'string', 'max:20', new SriLankanNic],
             'handover_note' => ['nullable', 'string', 'max:2000'],
         ]);
+        $validated = $this->normaliseContact($validated);
 
         $claim = $this->claimService->changeStatus($claim, $validated, $request->user());
 
         return $this->successResponse($claim, 'Warranty claim updated successfully.');
+    }
+
+    /** Store phone as 0XXXXXXXXX and NIC without spaces / with uppercase V or X. */
+    private function normaliseContact(array $validated): array
+    {
+        if (array_key_exists('customer_phone', $validated)) {
+            $validated['customer_phone'] = Phone::normalise($validated['customer_phone']);
+        }
+        if (filled($validated['handed_over_nic'] ?? null)) {
+            $validated['handed_over_nic'] = Nic::normalise($validated['handed_over_nic']);
+        }
+
+        return $validated;
     }
 
     public function sendToService(Request $request, int $id): JsonResponse
@@ -273,7 +293,7 @@ class WarrantyClaimController extends BaseController
         }
 
         $validated = $request->validate([
-            'customer_code' => ['nullable', 'string', Rule::exists('customers', 'Code')->where('BC', $user->BC)],
+            'customer_code' => ['nullable', 'string', Rule::exists('customers', 'Code')],
             'action_date' => ['nullable', 'date'],
             'expected_completion_date' => ['nullable', 'date'],
             'note' => ['nullable', 'string', 'max:1000'],

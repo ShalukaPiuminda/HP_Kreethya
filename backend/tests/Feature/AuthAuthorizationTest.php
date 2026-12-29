@@ -52,6 +52,26 @@ class AuthAuthorizationTest extends TestCase
         $this->assertDatabaseCount('personal_access_tokens', 1);
     }
 
+    public function test_api_tokens_expire(): void
+    {
+        $role = Role::create(['name' => 'Manager', 'description' => 'Branch manager']);
+        $user = User::create([
+            'username' => 'manager',
+            'email' => 'manager@erp.com',
+            'password' => 'password',
+            'role_id' => $role->id,
+            'BC' => 'HQ',
+        ]);
+        $token = $user->createToken('test-browser')->plainTextToken;
+
+        $this->withToken($token)->getJson('/api/v1/user')->assertOk();
+
+        $this->travel((int) config('sanctum.expiration') + 1)->minutes();
+        $this->app['auth']->forgetGuards();
+
+        $this->withToken($token)->getJson('/api/v1/user')->assertUnauthorized();
+    }
+
     public function test_invalid_credentials_return_validation_error(): void
     {
         $this->postJson('/api/v1/login', [

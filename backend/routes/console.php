@@ -8,6 +8,7 @@ use Database\Seeders\DeveloperUserSeeder;
 use App\Models\CustomReport;
 use App\Models\Customer;
 use App\Services\CustomerSnapshotService;
+use App\Services\OpeningImportDraftStore;
 use App\Services\ReportDemoDataService;
 use App\Services\WarrantyService;
 use App\Services\Reports\CustomReportFileStore;
@@ -136,13 +137,44 @@ Artisan::command('sms:installment-reminders', function (InstallmentReminderServi
     }
 })->purpose('Send arrears and upcoming-installment SMS reminders (SMS feature must be enabled).');
 
+Artisan::command('snapshot:monthly {--bc= : Only this branch code} {--period= : Month as YYYY-MM (default: current month)}', function (\App\Services\MonthlySnapshotService $service) {
+    $period = \App\Services\MonthlySnapshotService::periodStart($this->option('period') ?: null);
+    $branches = $this->option('bc') ? [(string) $this->option('bc')] : $service->branches();
+
+    foreach ($branches as $bc) {
+        $snapshot = $service->snapshot($bc, $period);
+        $this->line(sprintf(
+            '%s %s  cash %s  bank %s  stock %s  HP due %s  credit %s',
+            $bc,
+            $period->format('Y-m'),
+            number_format($snapshot->cash_in_hand, 2),
+            number_format($snapshot->bank_total, 2),
+            number_format($snapshot->stock_value, 2),
+            number_format($snapshot->hp_due_month, 2),
+            number_format($snapshot->credit_outstanding, 2),
+        ));
+    }
+
+    $this->info('Monthly opening snapshot saved for '.count($branches).' branch(es).');
+})->purpose('Freeze the opening cash, bank, stock, collections and expense position for the month.');
+
+Artisan::command('opening-imports:prune {--days=7}', function (OpeningImportDraftStore $drafts) {
+    $this->info('Deleted '.$drafts->prune(max(1, (int) $this->option('days'))).' abandoned import draft(s).');
+})->purpose('Delete bulk import drafts that were never published (they hold NIC and phone numbers).');
+
+// Opening position is frozen just after midnight on the 1st of every month.
+Schedule::command('snapshot:monthly')->monthlyOn(1, '00:05')->withoutOverlapping();
+
 // Needs the OS scheduler to run `php artisan schedule:run` every minute (cron / Windows Task Scheduler).
 Schedule::command('sms:installment-reminders')->dailyAt(config('services.notifylk.reminder_time', '09:00'))->withoutOverlapping();
 Schedule::command('recovery:due-reminders')->dailyAt(config('recovery.due_reminder_time', '08:00'))->withoutOverlapping();
 // Runs every 30 minutes rather than once a day so a collector's target stays
 // close to real-time as agreements/payments change throughout the day.
 Schedule::command('recovery:recalculate-targets')->everyThirtyMinutes()->withoutOverlapping();
+Schedule::command('opening-imports:prune')->dailyAt('02:15')->withoutOverlapping();
 Schedule::command('activity-logs:prune')->dailyAt('02:30')->withoutOverlapping();
+// Delete API tokens that expired more than a day ago (see sanctum.expiration).
+Schedule::command('sanctum:prune-expired --hours=24')->dailyAt('02:45')->withoutOverlapping();
 
 // notify:daily-summary is no longer scheduled — it now fires from
 // ReportingController::closeDay when a branch actually closes its business

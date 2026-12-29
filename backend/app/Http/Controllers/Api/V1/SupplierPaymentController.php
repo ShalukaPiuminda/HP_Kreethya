@@ -9,6 +9,8 @@ use Illuminate\Validation\Rule;
 
 class SupplierPaymentController extends BaseController
 {
+    private const RELATIONS = ['supplier', 'allocations.purchase', 'bankAccount', 'cheques.sourceBranch', 'revisions'];
+
     public function __construct(private readonly PurchaseService $purchaseService)
     {
     }
@@ -17,7 +19,7 @@ class SupplierPaymentController extends BaseController
     {
         $payments = TSupplierPayment::query()
             ->where('BC', $request->user()->BC)
-            ->with(['supplier', 'allocations.purchase', 'bankAccount'])
+            ->with(self::RELATIONS)
             ->when($request->query('search'), function ($query, string $search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('Payment_no', 'like', "%{$search}%")
@@ -25,8 +27,9 @@ class SupplierPaymentController extends BaseController
                 });
             })
             ->when($request->query('supplier_code'), fn ($query, string $supplierCode) => $query->where('Supplier_Code', $supplierCode))
-            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDate('Payment_date', '>=', $date))
-            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDate('Payment_date', '<=', $date))
+            ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
+            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('Payment_date', '>=', $date))
+            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('Payment_date', '<=', $date))
             ->orderByDesc('Payment_date')
             ->orderByDesc('id')
             ->paginate(min(max((int) $request->integer('per_page', 25), 1), 100));
@@ -40,7 +43,7 @@ class SupplierPaymentController extends BaseController
             'supplier_code' => [
                 'required',
                 'string',
-                Rule::exists('suppliers', 'Code')->where('BC', $request->user()->BC),
+                Rule::exists('suppliers', 'Code'),
             ],
         ]);
 
@@ -50,6 +53,31 @@ class SupplierPaymentController extends BaseController
                 $request->user()->BC
             ),
             'Supplier outstanding invoices retrieved successfully.'
+        );
+    }
+
+    public function statement(Request $request)
+    {
+        $validated = $request->validate([
+            'supplier_code' => [
+                'required',
+                'string',
+                Rule::exists('suppliers', 'Code'),
+            ],
+            'date_from' => ['nullable', 'date'],
+            'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
+            'include_cancelled' => ['nullable', 'boolean'],
+        ]);
+
+        return $this->successResponse(
+            $this->purchaseService->supplierPaymentStatement(
+                $validated['supplier_code'],
+                $validated['date_from'] ?? null,
+                $validated['date_to'] ?? null,
+                (bool) ($validated['include_cancelled'] ?? true),
+                $request->user()->BC
+            ),
+            'Supplier payment statement retrieved successfully.'
         );
     }
 
@@ -68,22 +96,55 @@ class SupplierPaymentController extends BaseController
         $payment = TSupplierPayment::query()
             ->whereKey($supplierPayment)
             ->where('BC', $request->user()->BC)
-            ->with(['supplier', 'allocations.purchase', 'bankAccount'])
+            ->with(self::RELATIONS)
             ->firstOrFail();
 
         return $this->successResponse($payment);
     }
 
-    private function validatePayment(Request $request): array
+    public function correctionCheck(Request $request, int $supplierPayment)
+    {
+        return $this->successResponse(
+            $this->purchaseService->paymentCorrectionCheck($supplierPayment, $request->user())
+        );
+    }
+
+    public function update(Request $request, int $supplierPayment)
+    {
+        $data = $this->validatePayment($request, true);
+
+        $payment = $this->purchaseService->updatePayment($supplierPayment, $data, $request->user());
+
+        return $this->successResponse($payment, 'Supplier payment updated successfully.');
+    }
+
+    public function cancel(Request $request, int $supplierPayment)
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:2000'],
+            'override_closed_day' => ['nullable', 'boolean'],
+        ]);
+
+        $payment = $this->purchaseService->cancelPayment(
+            $supplierPayment,
+            $validated['reason'],
+            (bool) ($validated['override_closed_day'] ?? false),
+            $request->user()
+        );
+
+        return $this->successResponse($payment, 'Supplier payment cancelled successfully.');
+    }
+
+    private function validatePayment(Request $request, bool $editing = false): array
     {
         $branchCode = $request->user()->BC;
 
-        return $request->validate([
+        $rules = [
             'payment_date' => ['required', 'date'],
             'supplier_code' => [
-                'required',
+                $editing ? 'nullable' : 'required',
                 'string',
-                Rule::exists('suppliers', 'Code')->where('BC', $branchCode),
+                Rule::exists('suppliers', 'Code'),
             ],
             'payment_note' => ['nullable', 'string', 'max:2000'],
             'payment_amount' => ['required', 'numeric', 'min:0.01'],
@@ -100,12 +161,28 @@ class SupplierPaymentController extends BaseController
                 Rule::exists('t_purchases_sums', 'Invoice_no')->where('BC', $branchCode),
             ],
             'allocations.*.amount' => ['required', 'numeric', 'min:0.01'],
+            // Several cheques, each with its own amount.
+            'cheques' => ['nullable', 'array', 'max:50'],
+            'cheques.*.bank_id' => ['required', 'integer'],
+            'cheques.*.bank_branch_id' => ['required', 'integer'],
+            'cheques.*.cheque_no' => ['required', 'string', 'max:50'],
+            'cheques.*.account_no' => ['nullable', 'string', 'max:50'],
+            'cheques.*.release_date' => ['required', 'date'],
+            'cheques.*.amount' => ['required', 'numeric', 'min:0.01'],
+            // Legacy single cheque (takes the whole cheque_payment).
             'cheque' => ['nullable', 'array'],
             'cheque.bank_id' => ['nullable', 'integer'],
             'cheque.bank_branch_id' => ['nullable', 'integer'],
             'cheque.cheque_no' => ['nullable', 'string', 'max:50'],
             'cheque.account_no' => ['nullable', 'string', 'max:50'],
             'cheque.release_date' => ['nullable', 'date'],
-        ]);
+        ];
+
+        if ($editing) {
+            $rules['reason'] = ['required', 'string', 'min:3', 'max:2000'];
+            $rules['override_closed_day'] = ['nullable', 'boolean'];
+        }
+
+        return $request->validate($rules);
     }
 }

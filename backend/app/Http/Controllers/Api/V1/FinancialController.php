@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\MChartofAccount;
-use App\Models\TBankEntry;
 use App\Models\TExpense;
 use App\Models\TPaymentVoucher;
+use App\Services\AccountingService;
 use App\Services\FinancialService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -28,19 +28,34 @@ class FinancialController extends BaseController
 
     public function accounts(Request $request)
     {
+        $bc = $request->user()->BC;
+        $branchRows = fn ($query) => $query->where('BC', $bc);
+        $system = $this->financialService->systemAccountCodes();
+
         $accounts = MChartofAccount::query()
-            ->where('BC', $request->user()->BC)
             ->with('type.category')
-            ->withSum('transactions as debit_total', 'dr_amount')
-            ->withSum('transactions as credit_total', 'cr_amount')
+            ->withSum(['transactions as debit_total' => $branchRows], 'dr_amount')
+            ->withSum(['transactions as credit_total' => $branchRows], 'cr_amount')
             ->orderBy('code')
-            ->get()
-            ->each(function (MChartofAccount $account) {
-                $account->setAttribute(
-                    'balance',
-                    round((float) $account->opening_balance + (float) $account->debit_total - (float) $account->credit_total, 2)
-                );
-            });
+            ->get();
+        $codes = $accounts->pluck('code')->all();
+        $locks = $this->financialService->openingBalanceLockReasons($codes, $bc);
+        // The chart is shared by every branch; each branch has its own opening balances.
+        $openings = $this->financialService->branchOpeningBalances($codes, $bc);
+
+        $accounts->each(function (MChartofAccount $account) use ($system, $locks, $openings) {
+            $account->setAttribute('opening_balance', number_format($openings[$account->code] ?? 0, 2, '.', ''));
+            // Opening balances are ledger postings (OPENING_BALANCE), so the ledger alone gives the balance.
+            $balance = round((float) $account->debit_total - (float) $account->credit_total, 2);
+            $nature = $account->nature();
+            $account->setAttribute('balance', $balance);
+            $account->setAttribute('nature', $nature);
+            $account->setAttribute('display_balance', $nature === 'credit' ? -$balance : $balance);
+            $account->setAttribute('balance_side', $balance > 0 ? 'Dr' : ($balance < 0 ? 'Cr' : ''));
+            $account->setAttribute('is_system', in_array($account->code, $system, true));
+            $account->setAttribute('is_control', array_key_exists($account->code, AccountingService::CONTROL_ACCOUNTS));
+            $account->setAttribute('opening_balance_lock', $locks[$account->code] ?? null);
+        });
 
         return $this->successResponse($accounts);
     }
@@ -63,7 +78,7 @@ class FinancialController extends BaseController
 
     public function updateAccount(Request $request, int $id)
     {
-        $account = MChartofAccount::query()->whereKey($id)->where('BC', $request->user()->BC)->firstOrFail();
+        $account = MChartofAccount::query()->whereKey($id)->firstOrFail();
         $validated = $request->validate([
             'description' => ['required', 'string', 'max:150'],
             'type_id' => ['required', 'integer', 'exists:m_main_account_types,id'],
@@ -75,7 +90,7 @@ class FinancialController extends BaseController
 
     public function deleteAccount(Request $request, int $id)
     {
-        $account = MChartofAccount::query()->whereKey($id)->where('BC', $request->user()->BC)->firstOrFail();
+        $account = MChartofAccount::query()->whereKey($id)->firstOrFail();
         $this->financialService->deleteAccount($account);
         return $this->successResponse(null, 'Account deleted.');
     }
@@ -88,8 +103,59 @@ class FinancialController extends BaseController
             ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
             ->orderByDesc('date')
             ->orderByDesc('id')
-            ->paginate(100);
+            ->paginate(100)
+            ->through(fn (TPaymentVoucher $voucher) => $this->presentVoucher($voucher));
         return $this->paginatedResponse($rows);
+    }
+
+    public function updateVoucher(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'date' => ['required', 'date'],
+            'debit_account_code' => ['required', 'string'],
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'payment_method' => ['required', Rule::in(['cash', 'bank'])],
+            'bank_detail_id' => ['nullable', 'integer'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'reason' => ['nullable', 'string', 'min:3', 'max:1000'],
+            'override_day_end' => ['nullable', 'boolean'],
+        ]);
+        $voucher = TPaymentVoucher::query()->whereKey($id)->where('BC', $request->user()->BC)->firstOrFail();
+        $updated = $this->financialService->updateVoucher($voucher, $validated, $validated['reason'] ?? null, $request->user());
+
+        return $this->successResponse($this->presentVoucher($updated), 'Voucher updated.');
+    }
+
+    public function deleteVoucher(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'min:3', 'max:1000'],
+            'override_day_end' => ['nullable', 'boolean'],
+        ]);
+        $voucher = TPaymentVoucher::query()->whereKey($id)->where('BC', $request->user()->BC)->firstOrFail();
+        $result = $this->financialService->deleteVoucher(
+            $voucher,
+            $validated['reason'] ?? null,
+            (bool) ($validated['override_day_end'] ?? false),
+            $request->user()
+        );
+
+        return $this->successResponse(
+            ['result' => $result],
+            $result === 'voided' ? 'Voucher deleted. Its ledger posting was reversed and it is kept as void.' : 'Voucher deleted.'
+        );
+    }
+
+    /** API shape: adds what the user may do with the voucher. */
+    private function presentVoucher(TPaymentVoucher $voucher): array
+    {
+        $blockers = $this->financialService->voucherBlockers($voucher);
+
+        return $voucher->toArray() + [
+            'can_edit' => $blockers === [],
+            'can_delete' => $voucher->status === 'cancelled' || $blockers === [],
+            'change_blockers' => $blockers,
+        ];
     }
 
     public function storeVoucher(Request $request)
@@ -123,10 +189,59 @@ class FinancialController extends BaseController
         $rows = TExpense::query()
             ->where('BC', $request->user()->BC)
             ->with(['account', 'bankAccount'])
+            ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
             ->orderByDesc('Expense_date')
             ->orderByDesc('id')
-            ->paginate(100);
+            ->paginate(100)
+            ->through(fn (TExpense $expense) => $this->presentExpense($expense));
         return $this->paginatedResponse($rows);
+    }
+
+    public function updateExpense(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'expense_date' => ['required', 'date'],
+            'expense_account_code' => ['required', 'string'],
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'payment_method' => ['required', Rule::in(['cash', 'bank'])],
+            'bank_detail_id' => ['nullable', 'integer'],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'reason' => ['nullable', 'string', 'min:3', 'max:1000'],
+            'override_day_end' => ['nullable', 'boolean'],
+        ]);
+        $expense = TExpense::query()->whereKey($id)->where('BC', $request->user()->BC)->firstOrFail();
+        $updated = $this->financialService->updateExpense($expense, $validated, $validated['reason'] ?? null, $request->user());
+
+        return $this->successResponse($this->presentExpense($updated), 'Expense updated.');
+    }
+
+    public function deleteExpense(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'min:3', 'max:1000'],
+            'override_day_end' => ['nullable', 'boolean'],
+        ]);
+        $expense = TExpense::query()->whereKey($id)->where('BC', $request->user()->BC)->firstOrFail();
+        $this->financialService->deleteExpense(
+            $expense,
+            $validated['reason'] ?? null,
+            (bool) ($validated['override_day_end'] ?? false),
+            $request->user()
+        );
+
+        return $this->successResponse(null, 'Expense deleted. Its ledger posting was reversed and it is kept as void.');
+    }
+
+    /** API shape: adds what the user may do with the expense. */
+    private function presentExpense(TExpense $expense): array
+    {
+        $blockers = $this->financialService->expenseBlockers($expense);
+
+        return $expense->toArray() + [
+            'can_edit' => $blockers === [],
+            'can_delete' => $blockers === [],
+            'change_blockers' => $blockers,
+        ];
     }
 
     public function storeExpense(Request $request)
@@ -142,28 +257,5 @@ class FinancialController extends BaseController
         return $this->successResponse($this->financialService->createExpense($validated, $request->user()), 'Expense posted.', 201);
     }
 
-    public function bankEntries(Request $request)
-    {
-        $rows = TBankEntry::query()
-            ->where('BC', $request->user()->BC)
-            ->with(['bankAccount', 'debitAccount', 'creditAccount'])
-            ->orderByDesc('date')
-            ->orderByDesc('id')
-            ->paginate(100);
-        return $this->paginatedResponse($rows);
-    }
-
-    public function storeBankEntry(Request $request)
-    {
-        $validated = $request->validate([
-            'date' => ['required', 'date'],
-            'bank_detail_id' => ['required', 'integer'],
-            'entry_type' => ['required', Rule::in(['deposit', 'withdrawal'])],
-            'offset_account_code' => ['required', 'string'],
-            'amount' => ['required', 'numeric', 'min:0.01'],
-            'bank_charges' => ['nullable', 'numeric', 'min:0'],
-            'description' => ['nullable', 'string', 'max:1000'],
-        ]);
-        return $this->successResponse($this->financialService->createBankEntry($validated, $request->user()), 'Bank entry posted.', 201);
-    }
+    // Bank entries are handled by BankingController.
 }

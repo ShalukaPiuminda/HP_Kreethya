@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\MSchema;
+use App\Support\Features;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,7 +31,7 @@ class SchemaController extends BranchScopedCrudController
     {
         parent::normaliseRequest($request);
 
-        foreach (['IncludeDocumentCharge', 'DownpaymentRequired', 'CollectFirstInstallment'] as $field) {
+        foreach (['IncludeDocumentCharge', 'DownpaymentRequired', 'CollectFirstInstallment', 'InterestOnDocumentCharge'] as $field) {
             if ($request->has($field)) {
                 $val = $request->input($field);
                 if (is_string($val)) {
@@ -52,7 +53,14 @@ class SchemaController extends BranchScopedCrudController
         $chargeType = request('DocumentChargeType', $model?->DocumentChargeType ?? 'percentage');
 
         return [
-            'SchemaType' => [
+            'SchemaType' => $model?->is_custom ? [
+                // The built-in Custom scheme keeps its name; only its default values change.
+                function (string $attribute, mixed $value, \Closure $fail) use ($model): void {
+                    if ($value !== $model->SchemaType) {
+                        $fail('The Custom scheme is built in and cannot be renamed.');
+                    }
+                },
+            ] : [
                 $model ? 'sometimes' : 'required',
                 'string',
                 'max:50',
@@ -153,7 +161,19 @@ class SchemaController extends BranchScopedCrudController
             'IncludeDocumentCharge' => ['sometimes', 'boolean'],
             'DownpaymentRequired' => ['sometimes', 'boolean'],
             'CollectFirstInstallment' => ['sometimes', 'boolean'],
+            'InterestOnDocumentCharge' => ['sometimes', 'boolean'],
         ];
+    }
+
+    protected function prepareValidatedData(array $validated, ?Model $model = null): array
+    {
+        $validated = parent::prepareValidatedData($validated, $model);
+        // While the feature is off the saved setting is kept, so switching it back on restores it.
+        if (! Features::enabled(Features::HP_INTEREST_ON_DOCUMENT_CHARGE)) {
+            unset($validated['InterestOnDocumentCharge']);
+        }
+
+        return $validated;
     }
 
     public function store(Request $request): JsonResponse
@@ -215,6 +235,30 @@ class SchemaController extends BranchScopedCrudController
                 $record->documentChargeRanges()->delete();
             }
         });
+    }
+
+    /** Make sure the branch's built-in Custom scheme exists before listing. */
+    public function index(Request $request): JsonResponse
+    {
+        if (MSchema::customEnabled()) {
+            MSchema::ensureCustom($this->branchCode(), auth()->user()?->username);
+        }
+
+        return parent::index($request);
+    }
+
+    protected function query(): \Illuminate\Database\Eloquent\Builder
+    {
+        return parent::query()->availableForHp();
+    }
+
+    protected function beforeDelete(Model $model): ?JsonResponse
+    {
+        if ($model->is_custom) {
+            return $this->errorResponse('The Custom scheme is built in and cannot be deleted.', 422);
+        }
+
+        return null;
     }
 
     private function syncRanges(MSchema $schema, array $ranges): void

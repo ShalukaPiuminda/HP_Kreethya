@@ -51,11 +51,107 @@ export interface HpSchema {
   DownpaymentRequired?: boolean | number;
   /** ON: the 1st installment is collected when the HP sale is posted. */
   CollectFirstInstallment?: boolean | number;
+  /** ON: the document charge joins the balance before interest is calculated (only a Custom agreement can change it). */
+  InterestOnDocumentCharge?: boolean | number;
+  /** The built-in Custom scheme: its values are defaults the HP form can change per agreement. */
+  is_custom?: boolean | number;
 }
 
 /** Scheme flags arrive as booleans (or 0/1); a missing flag keeps the default. */
 export function schemeFlag(value: boolean | number | undefined, fallback: boolean) {
   return value === undefined || value === null ? fallback : Boolean(Number(value));
+}
+
+/** Name shown for a scheme: the built-in Custom scheme is always "Custom". */
+export function schemeLabel(schema: Pick<HpSchema, 'SchemaType' | 'is_custom'>) {
+  return schema.is_custom ? 'Custom' : schema.SchemaType;
+}
+
+/** Scheme dropdown options: the built-in Custom scheme first and highlighted. */
+export function schemeOptions(
+  schemas: HpSchema[],
+  { editable = true, describe = (schema: HpSchema) => `${schema.NoOfInstallment} months` }: { editable?: boolean; describe?: (schema: HpSchema) => string | undefined } = {}
+) {
+  return [...schemas]
+    .sort((a, b) => Number(Boolean(b.is_custom)) - Number(Boolean(a.is_custom)))
+    .map((schema) => ({
+      value: schema.SchemaType,
+      label: schemeLabel(schema),
+      description: schema.is_custom
+        ? (editable ? 'Enter your own terms for this agreement' : 'Uses the Custom scheme defaults')
+        : describe(schema),
+      highlight: Boolean(schema.is_custom),
+      tag: schema.is_custom ? (editable ? 'Editable' : 'Built-in') : undefined,
+    }));
+}
+
+/** The agreement's own terms when the Custom scheme is used (sent as `scheme`). */
+export interface HpSchemeTerms {
+  NoOfInstallment: string;
+  InstallmentRate: string;
+  DownpaymentRequired: boolean;
+  DownpaymentPrecentage: string;
+  DocumentChargeType: 'percentage' | 'fixed';
+  DocumentCharagePrecentage: string;
+  DocumentChargeAmount: string;
+  IncludeDocumentCharge: boolean;
+  CollectFirstInstallment: boolean;
+  PanaltyCharage: string;
+  GracePeriodDays: string;
+}
+
+/** Load a scheme's saved values as the starting terms (ranges start as 0%). */
+export function schemeTermsFrom(schema: HpSchema): HpSchemeTerms {
+  const isRange = schema.DocumentChargeType === 'range';
+  return {
+    NoOfInstallment: String(schema.NoOfInstallment ?? 1),
+    InstallmentRate: String(Number(schema.InstallmentRate ?? 0)),
+    DownpaymentRequired: schemeFlag(schema.DownpaymentRequired, true),
+    DownpaymentPrecentage: String(Number(schema.DownpaymentPrecentage ?? 0)),
+    DocumentChargeType: schema.DocumentChargeType === 'fixed' ? 'fixed' : 'percentage',
+    DocumentCharagePrecentage: isRange ? '0' : String(Number(schema.DocumentCharagePrecentage ?? 0)),
+    DocumentChargeAmount: String(Number(schema.DocumentChargeAmount ?? 0)),
+    IncludeDocumentCharge: schemeFlag(schema.IncludeDocumentCharge, true),
+    CollectFirstInstallment: schemeFlag(schema.CollectFirstInstallment, false),
+    PanaltyCharage: String(Number(schema.PanaltyCharage ?? 0)),
+    GracePeriodDays: String(schema.GracePeriodDays ?? 5),
+  };
+}
+
+/** Terms as the API expects them (numbers, not input strings). */
+export function schemeTermsPayload(terms: HpSchemeTerms) {
+  return {
+    NoOfInstallment: Math.max(1, Math.floor(Number(terms.NoOfInstallment || 1))),
+    InstallmentRate: Number(terms.InstallmentRate || 0),
+    DownpaymentRequired: terms.DownpaymentRequired,
+    DownpaymentPrecentage: Number(terms.DownpaymentPrecentage || 0),
+    DocumentChargeType: terms.DocumentChargeType,
+    DocumentCharagePrecentage: Number(terms.DocumentCharagePrecentage || 0),
+    DocumentChargeAmount: Number(terms.DocumentChargeAmount || 0),
+    IncludeDocumentCharge: terms.IncludeDocumentCharge,
+    CollectFirstInstallment: terms.CollectFirstInstallment,
+    PanaltyCharage: Number(terms.PanaltyCharage || 0),
+    GracePeriodDays: Math.max(0, Math.floor(Number(terms.GracePeriodDays || 0))),
+  };
+}
+
+/** A problem with the entered terms, or null when they can be sent. */
+export function schemeTermsError(terms: HpSchemeTerms): string | null {
+  const installments = Number(terms.NoOfInstallment);
+  if (!Number.isInteger(installments) || installments < 1 || installments > 120) return 'Number of installments must be a whole number from 1 to 120.';
+  for (const [label, value] of [
+    ['Interest rate', terms.InstallmentRate],
+    ['Down payment %', terms.DownpaymentPrecentage],
+    ['Document charge %', terms.DocumentCharagePrecentage],
+    ['Penalty %', terms.PanaltyCharage],
+  ] as const) {
+    const number = Number(value || 0);
+    if (!Number.isFinite(number) || number < 0 || number > 100) return `${label} must be between 0 and 100.`;
+  }
+  if (Number(terms.DocumentChargeAmount || 0) < 0) return 'Document charge cannot be negative.';
+  const grace = Number(terms.GracePeriodDays || 0);
+  if (!Number.isInteger(grace) || grace < 0) return 'Grace period must be 0 or more whole days.';
+  return null;
 }
 
 export interface HpBankAccount {
@@ -84,8 +180,44 @@ export interface HpPayment {
   discount_amount: string | number;
   total_amount: string | number;
   payment_method: string;
+  bank_detail_id?: number | null;
   note?: string | null;
+  /** posted | returned (bounced cheque) | cancelled (receipt correction) */
+  status?: string | null;
+  source?: 'collection' | 'agreement' | null;
+  cancel_reason?: string | null;
+  cancelled_by?: string | null;
+  cancelled_at?: string | null;
+  replaced_by_receipt?: string | null;
+  replaces_receipt?: string | null;
+  UID?: string | null;
 }
+
+/** Whether an installment receipt can be edited / cancelled right now. */
+export interface HpReceiptCorrectionCheck {
+  receipt_no: string;
+  can_edit: boolean;
+  can_cancel: boolean;
+  blockers: string[];
+  day_closed: boolean;
+  can_override_closed_day: boolean;
+}
+
+/** Compact description of a receipt (used by edit preview and the activity log). */
+export interface HpReceiptSnapshot {
+  payment_date: string;
+  payment_method: string;
+  amount: number;
+  principal: number;
+  penalty: number;
+  discount: number;
+  note?: string | null;
+  lines: string;
+}
+
+/** Receipt number a payment row belongs to (collection number, legacy rows use the payment number). */
+export const paymentReceiptNo = (payment: Pick<HpPayment, 'collection_no' | 'payment_no'>) =>
+  payment.collection_no || payment.payment_no;
 
 export interface HpInstallment {
   id: number;
@@ -163,6 +295,8 @@ export interface HpStatementTotals {
   arrears_amount: number;
   arrears_count: number;
   estimated_penalty: number;
+  /** Opening HP: penalty still owed from the previous system (included in payable_now). */
+  previous_penalty?: number;
   payable_now: number;
   next_instalment_id: number | null;
   next_due_date: string | null;
@@ -182,11 +316,14 @@ export interface HpDetail {
   qty: number;
   returned_qty: number;
   unit_price: string | number;
+  price_type?: 'retail' | 'wholesale';
   discount: string | number;
   discount_type?: 'amount' | 'percent';
   discount_value?: string | number;
   net_value: string | number;
   serial_numbers?: string[] | null;
+  /** Seized (repossessed) unit this line sold. */
+  seizure_detail_id?: number | null;
 }
 
 export interface HpHistory {
@@ -219,23 +356,56 @@ export interface HpReturn {
 
 export interface HpAgreement {
   id: number;
+  /** Branch of the agreement (shown when several branches are listed). */
+  BC?: string;
+  /** Set when the agreement was opened from another branch: view only. */
+  read_only_other_branch?: boolean;
   warranties?: SerialWarranty[];
   invoice_no: string;
   agreement_no: string;
   reference_no?: string | null;
+  /** Typed on the HP form; printed on the agreement and the invoice. */
+  agreement_note?: string | null;
   opening_reference_no?: string | null;
   opening_note?: string | null;
+  /** Penalty owed from the previous system when the opening HP was created, and what is still unpaid. */
+  opening_penalty?: string | number;
+  opening_penalty_balance?: string | number;
   invoice_date: string;
   customer_code: string;
   customer_name: string;
   customer_nic: string;
   customer_phone?: string | null;
+  customer_address?: string | null;
+  guarantor_1_code?: string | null;
+  guarantor_2_code?: string | null;
   schema_type: string;
   store_id: number;
   store?: Store | null;
+  /** The agreement's own terms, kept so scheme edits do not change it. */
+  document_charge_type?: 'percentage' | 'fixed' | 'range' | null;
+  document_charge_rate?: string | number | null;
+  document_charge_in_capital?: boolean;
+  interest_on_document_charge?: boolean;
+  down_payment_rate?: string | number | null;
+  instalment_rate?: string | number | null;
+  instalment_due_date?: number | null;
+  first_installment_collected?: string | number | null;
+  penalty_rate?: string | number | null;
+  grace_period_days?: number | null;
   document_charge: string | number;
   down_payment: string | number;
   advance_applied: string | number;
+  /** Down payment receipts: sale-time ({posting}-DP) and later collections (-DP2, ...). */
+  down_payments?: {
+    id: number;
+    receipt_no: string;
+    payment_date: string;
+    amount: string | number;
+    payment_method: string;
+    bank_detail_id: number | null;
+    status: string;
+  }[];
   down_payment_outstanding: string | number;
   transport: string | number;
   instalment_amount: string | number;
@@ -256,6 +426,15 @@ export interface HpAgreement {
   collector?: { id: number; name: string } | null;
   is_cash_converted: boolean;
   is_opening: boolean;
+  edit_count?: number;
+  last_edited_at?: string | null;
+  last_edited_by?: string | null;
+  /** Reschedule links: the agreement this one replaced, and the one that replaced it. */
+  rescheduled_from_invoice_no?: string | null;
+  rescheduled_to_invoice_no?: string | null;
+  rescheduled_from?: HpAgreementLink | null;
+  rescheduled_to?: HpAgreementLink | null;
+  seizures?: HpSeizureSummary[];
   details: HpDetail[];
   instalments: HpInstallment[];
   histories: HpHistory[];
@@ -263,11 +442,29 @@ export interface HpAgreement {
   returns: HpReturn[];
 }
 
+export interface HpAgreementLink {
+  id: number;
+  invoice_no: string;
+  agreement_no: string;
+  status: string;
+}
+
+/** Seizing order as shown on the agreement (full type in lib/hp-seizures). */
+export interface HpSeizureSummary {
+  id: number;
+  seizure_no: string;
+  status: 'ordered' | 'collected' | 'cancelled';
+  order_date: string;
+  collected_date?: string | null;
+}
+
 export interface HpSummary {
   active_agreements: number;
   completed_agreements: number;
   converted_agreements: number;
   returned_agreements: number;
+  seized_agreements?: number;
+  rescheduled_agreements?: number;
   total_outstanding: number;
   total_collected: number;
   overdue_installments: number;
@@ -277,7 +474,10 @@ export interface HpSummary {
 export interface HpCalculation {
   principal: number;
   down_payment: number;
+  /** Amount interest is charged on: the principal, plus the document charge when that option is on. */
+  interest_base: number;
   interest_amount: number;
+  interest_on_document_charge: boolean;
   document_charge: number;
   upfront_document_charge: number;
   document_charge_in_capital: boolean;
@@ -294,7 +494,98 @@ export interface HpCalculation {
   grace_period_days: number;
 }
 
+export type OpeningScheduleRow = {
+  instalment_no: string;
+  instalment_date: string;
+  base_amount: string;
+  amount_pay: string;
+  balance_amount: string;
+};
+
+/** Agreement date + N months on the agreement day, clamped to short months (matches the backend schedule). */
+export function addMonthsOnDay(date: string, months: number): string {
+  const [year, month, day] = date.slice(0, 10).split('-').map(Number);
+  const totalMonths = year * 12 + (month - 1) + months;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = (totalMonths % 12) + 1;
+  const daysInMonth = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+  const targetDay = Math.min(day, daysInMonth);
+  return `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
+}
+
+const cents = (value: number) => Math.round(value * 100);
+const fromCents = (value: number) => String(value / 100);
+
+/** Installments due on or before the opening date. */
+export function openingOverdueCount(agreementDate: string, openingDate: string, installmentCount: number): number {
+  let count = 0;
+  for (let number = 1; number <= installmentCount; number++) {
+    if (addMonthsOnDay(agreementDate, number) <= openingDate) count = number;
+  }
+  return count;
+}
+
+/**
+ * Builds an opening HP schedule from the scheme calculation:
+ * installments 1..paidCount are fully paid; the other installments due by the opening date
+ * keep `arrears` unpaid (the rest of their amount is paid oldest first); later installments are unpaid.
+ */
+export function generateOpeningSchedule(
+  calc: Pick<HpCalculation, 'gross_hp_amount' | 'installment_monthly' | 'no_of_installments'>,
+  inputs: { agreementDate: string; openingDate: string; paidCount: number; arrears: number }
+): OpeningScheduleRow[] {
+  const count = Math.max(1, calc.no_of_installments);
+  const paidCount = Math.min(Math.max(0, Math.floor(inputs.paidCount)), count);
+  const overdueCount = Math.max(paidCount, openingOverdueCount(inputs.agreementDate, inputs.openingDate, count));
+  let remaining = cents(calc.gross_hp_amount);
+  const monthly = cents(calc.installment_monthly);
+
+  const amounts = Array.from({ length: count }, (_, index) => {
+    const amount = index === count - 1 ? remaining : Math.min(monthly, remaining);
+    remaining -= amount;
+    return amount;
+  });
+
+  const overdueTotal = amounts.slice(paidCount, overdueCount).reduce((sum, amount) => sum + amount, 0);
+  let paidPool = Math.max(0, overdueTotal - Math.min(cents(Math.max(0, inputs.arrears)), overdueTotal));
+
+  return amounts.map((amount, index) => {
+    let paid = 0;
+    if (index < paidCount) {
+      paid = amount;
+    } else if (index < overdueCount) {
+      paid = Math.min(amount, paidPool);
+      paidPool -= paid;
+    }
+    return {
+      instalment_no: String(index + 1),
+      instalment_date: addMonthsOnDay(inputs.agreementDate, index + 1),
+      base_amount: fromCents(amount),
+      amount_pay: fromCents(paid),
+      balance_amount: fromCents(amount - paid),
+    };
+  });
+}
+
+/** Total due (not yet paid) on installments after paidCount that fall due by the opening date. */
+export function openingMaxArrears(
+  calc: Pick<HpCalculation, 'gross_hp_amount' | 'installment_monthly' | 'no_of_installments'>,
+  inputs: { agreementDate: string; openingDate: string; paidCount: number }
+): number {
+  return generateOpeningSchedule(calc, { ...inputs, arrears: Number.MAX_SAFE_INTEGER })
+    .slice(0, openingOverdueCount(inputs.agreementDate, inputs.openingDate, calc.no_of_installments))
+    .reduce((sum, row) => sum + Number(row.balance_amount), 0);
+}
+
 export const today = () => dateInputValue();
+
+/** Printable receipt for one installment collection (collection number, or payment number for older rows). */
+export const installmentReceiptPath = (receiptNo: string) =>
+  `/dashboard/installments/receipt/${encodeURIComponent(receiptNo)}`;
+
+export function openInstallmentReceipt(receiptNo: string) {
+  window.open(installmentReceiptPath(receiptNo), '_blank');
+}
 
 export function money(value: string | number | null | undefined) {
   return new Intl.NumberFormat('en-LK', {

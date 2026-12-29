@@ -1,0 +1,159 @@
+{
+    "format": "erp-custom-report",
+    "version": 1,
+    "slug": "bank-charges-report",
+    "name": "Bank Charges Report",
+    "category": "Banking",
+    "description": "Bank charges from deposits, withdrawals and transfers, plus other postings to the Bank Charges account (5003).",
+    "sql_query": "SELECT *\nFROM (\n    -- Charges entered on bank entries (deposit / withdrawal / transfer)\n    SELECT\n        e.date                                                   AS charge_date,\n        e.invoice_no                                             AS reference_no,\n        CASE e.entry_type\n            WHEN 'deposit'    THEN 'Deposit'\n            WHEN 'withdrawal' THEN 'Withdrawal'\n            WHEN 'transfer'   THEN 'Transfer'\n            ELSE CONCAT(UPPER(LEFT(e.entry_type, 1)), SUBSTRING(e.entry_type, 2))\n        END                                                      AS entry_type,\n        CASE e.source_type\n            WHEN 'customer_cheque' THEN 'Cheque Deposit'\n            WHEN 'supplier_cheque' THEN 'Cheque Issued'\n            ELSE 'Bank Entry'\n        END                                                      AS source,\n        bd.bank_name,\n        bd.account_no,\n        CASE WHEN e.entry_type = 'transfer'\n             THEN CONCAT_WS(' ', 'To', tb.bank_name, tb.account_no, NULLIF(CONCAT('- ', e.description), '- '))\n             ELSE e.description\n        END                                                      AS description,\n        e.amount                                                 AS transaction_amount,\n        e.bank_charges                                           AS bank_charges\n    FROM t_bank_entries e\n    LEFT JOIN bank_details bd ON bd.id = e.bank_detail_id\n    LEFT JOIN bank_details tb ON tb.id = e.to_bank_detail_id\n    WHERE e.BC = :bc\n      AND (e.status IS NULL OR e.status = 'posted')\n      AND COALESCE(e.bank_charges, 0) <> 0\n      AND e.date BETWEEN :from AND :to\n      AND (:bank       IS NULL OR e.bank_detail_id = :bank)\n      AND (:entry_type IS NULL OR e.entry_type = :entry_type)\n\n    UNION ALL\n\n    -- Other postings to Bank Charges (5003), e.g. expenses / vouchers (reversals show as negative)\n    SELECT\n        t.Ddate                                                  AS charge_date,\n        t.trance_no                                              AS reference_no,\n        'Journal'                                                AS entry_type,\n        CASE t.trance_type\n            WHEN 'EXPENSE'         THEN 'Expense'\n            WHEN 'PAYMENT_VOUCHER' THEN 'Payment Voucher'\n            ELSE REPLACE(t.trance_type, '_', ' ')\n        END                                                      AS source,\n        bd.bank_name,\n        bd.account_no,\n        COALESCE(x.Expense_note, pv.description)                 AS description,\n        NULL                                                     AS transaction_amount,\n        COALESCE(t.dr_amount, 0) - COALESCE(t.cr_amount, 0)      AS bank_charges\n    FROM t_account_trans t\n    LEFT JOIN t_expenses x          ON t.trance_type = 'EXPENSE'         AND x.Expense_no = t.trance_no AND x.BC = t.BC\n    LEFT JOIN t_payment_vouchers pv ON t.trance_type = 'PAYMENT_VOUCHER' AND pv.invoice_no = t.trance_no AND pv.BC = t.BC\n    LEFT JOIN bank_details bd       ON bd.id = COALESCE(x.bank_detail_id, pv.bank_detail_id)\n    WHERE t.BC = :bc\n      AND t.AccCode = '5003'\n      AND t.trance_type NOT LIKE 'BANK_ENTRY%'\n      AND t.Ddate BETWEEN :from AND :to\n      AND (:bank IS NULL OR bd.id = :bank)\n      AND (:entry_type IS NULL OR :entry_type = 'journal')\n      AND COALESCE(t.dr_amount, 0) - COALESCE(t.cr_amount, 0) <> 0\n) charges\nORDER BY charge_date, reference_no;",
+    "parameters": [
+        {
+            "name": "from",
+            "label": "From",
+            "type": "date",
+            "required": true,
+            "default": "first day of this month",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "to",
+            "label": "To",
+            "type": "date",
+            "required": true,
+            "default": "today",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "bank",
+            "label": "Bank Account",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "banks",
+            "options": []
+        },
+        {
+            "name": "entry_type",
+            "label": "Entry Type",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "list",
+            "options": [
+                {
+                    "value": "deposit",
+                    "label": "Deposit"
+                },
+                {
+                    "value": "withdrawal",
+                    "label": "Withdrawal"
+                },
+                {
+                    "value": "transfer",
+                    "label": "Transfer"
+                },
+                {
+                    "value": "journal",
+                    "label": "Journal (Expenses / Vouchers)"
+                }
+            ]
+        }
+    ],
+    "columns": [
+        {
+            "key": "charge_date",
+            "label": "Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "reference_no",
+            "label": "Reference No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "entry_type",
+            "label": "Entry Type",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "source",
+            "label": "Source",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "bank_name",
+            "label": "Bank",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "account_no",
+            "label": "Account No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "description",
+            "label": "Description",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "transaction_amount",
+            "label": "Transaction Amount",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "bank_charges",
+            "label": "Bank Charges",
+            "align": "right",
+            "format": "money",
+            "total": true
+        }
+    ],
+    "layout": {
+        "page_size": "A4",
+        "orientation": "auto",
+        "margins": "normal",
+        "font_size": "normal",
+        "wrap_text": true,
+        "table_lines": "grid",
+        "header": {
+            "show_company": true,
+            "show_branch": false,
+            "text": "",
+            "align": "center",
+            "show_filters": true,
+            "repeat": false
+        },
+        "footer": {
+            "text": "",
+            "show_generated": true,
+            "show_page_numbers": true
+        },
+        "colors": {
+            "title": "#0F172A",
+            "header_bg": "#F1F5F9",
+            "header_text": "#334155",
+            "stripe_bg": "",
+            "border": "#E2E8F0"
+        }
+    },
+    "is_published": true,
+    "sort_order": 1
+}

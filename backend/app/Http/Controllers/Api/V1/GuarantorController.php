@@ -28,6 +28,11 @@ class GuarantorController extends GeneratedCodeCrudController
         return 'GUA';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         return [
@@ -36,7 +41,7 @@ class GuarantorController extends GeneratedCodeCrudController
                 ...$this->nicRules($model === null, $model),
                 Rule::unique('m_guarantors', 'NIC')->ignore($model?->getKey()),
             ],
-            'phone' => $this->phoneRules(),
+            'phone' => $this->mobilePhoneRules($model),
             'address' => ['nullable', 'string'],
         ];
     }

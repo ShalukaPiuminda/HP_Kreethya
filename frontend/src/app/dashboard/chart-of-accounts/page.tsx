@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Landmark, Pencil, Plus, Trash2 } from 'lucide-react';
+import Link from 'next/link';
+import { BookText, Landmark, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationActions,
@@ -13,7 +14,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
-import { type FinanceOptions, type FinanceSummary, type LedgerAccount, financeMoney } from '@/lib/finance';
+import { type FinanceOptions, type FinanceSummary, type LedgerAccount, drCr, financeMoney } from '@/lib/finance';
 import { useAuth } from '@/lib/auth-context';
 import { SearchSelect } from '@/components/search-select';
 import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
@@ -74,7 +75,18 @@ export default function ChartOfAccountsPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3">Code</th><th className="px-5 py-3">Account</th><th className="px-5 py-3">Classification</th><th className="px-5 py-3">Balance</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Actions</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {loading ? <LoadingTableRow columns={6} label="Loading accounts..." /> : pagination.pageItems.map((account) => <tr key={account.id}><td className="px-5 py-4 font-mono font-semibold text-indigo-700">{account.code}</td><td className="px-5 py-4 font-medium">{account.description}</td><td className="px-5 py-4"><div>{account.type?.name}</div><div className="text-xs text-slate-500">{account.type?.category?.name}</div></td><td className="px-5 py-4 font-semibold">{financeMoney(account.balance)}</td><td className="px-5 py-4"><StatusPill status={account.is_active ? 'active' : 'inactive'} /></td><td className="px-5 py-4 text-right"><div className="inline-flex gap-1">{hasPermission('accounts', 'can_update') && <button onClick={() => setEditing(account)} className="rounded-lg p-2 text-indigo-600 hover:bg-indigo-50"><Pencil className="h-4 w-4" /></button>}{hasPermission('accounts', 'can_delete') && <button onClick={() => remove(account)} className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>}</div></td></tr>)}
+              {loading ? <LoadingTableRow columns={6} label="Loading accounts..." /> : pagination.pageItems.map((account) => {
+                const ledgerHref = `/dashboard/chart-of-accounts/${encodeURIComponent(account.code)}`;
+                const wrongSide = Number(account.display_balance || 0) < 0;
+                return <tr key={account.id} className="hover:bg-slate-50">
+                  <td className="px-5 py-4 font-mono font-semibold"><Link href={ledgerHref} className="text-indigo-700 hover:underline">{account.code}</Link></td>
+                  <td className="px-5 py-4 font-medium"><Link href={ledgerHref} className="hover:text-indigo-700 hover:underline">{account.description}</Link>{account.is_system && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">system</span>}{account.is_control && <span className="ml-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">control</span>}</td>
+                  <td className="px-5 py-4"><div>{account.type?.name}</div><div className="text-xs text-slate-500">{account.type?.category?.name} · normal {account.nature === 'credit' ? 'Cr' : 'Dr'}</div></td>
+                  <td className={`px-5 py-4 font-semibold ${wrongSide ? 'text-rose-600' : ''}`} title={wrongSide ? 'Balance is on the opposite side to this account\'s normal balance' : undefined}>{drCr(account.balance)}</td>
+                  <td className="px-5 py-4"><StatusPill status={account.is_active ? 'active' : 'inactive'} /></td>
+                  <td className="px-5 py-4 text-right"><div className="inline-flex gap-1"><Link href={ledgerHref} title="View ledger" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"><BookText className="h-4 w-4" /></Link>{hasPermission('accounts', 'can_update') && <button onClick={() => setEditing(account)} title="Edit account" className="rounded-lg p-2 text-indigo-600 hover:bg-indigo-50"><Pencil className="h-4 w-4" /></button>}{hasPermission('accounts', 'can_delete') && !account.is_system && <button onClick={() => remove(account)} title="Delete account" className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>}</div></td>
+                </tr>;
+              })}
             </tbody>
           </table>
         </div>
@@ -122,5 +134,5 @@ function AccountModal({ account, options, onClose, onSaved }: { account: LedgerA
     }
   }
 
-  return <OperationModal title={account ? 'Edit ledger account' : 'New ledger account'} onClose={onClose} width="max-w-xl"><form onSubmit={submit} className="space-y-4 p-6">{error && <OperationNotice type="error">{error}</OperationNotice>}<OperationField label="Account code" required><input value={code} disabled={!!account} onChange={(event) => setCode(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 disabled:bg-slate-100" /></OperationField><OperationField label="Description" required><input value={description} onChange={(event) => setDescription(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField><OperationField label="Account type" required><SearchSelect value={typeId} onChange={setTypeId} options={options.account_types.map((type) => ({ value: String(type.id), label: type.name, description: type.category?.name }))} placeholder="Select classification" searchPlaceholder="Search classifications..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField><OperationField label="Opening balance"><input type="number" value={opening} onChange={(event) => setOpening(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField><label className="flex items-center gap-3 rounded-xl bg-slate-50 px-4 py-3 text-sm font-semibold"><input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} /> Active for new transactions</label><OperationActions saving={saving} submitLabel="Save account" onCancel={onClose} disabled={!code || !description || !typeId} /></form></OperationModal>;
+  return <OperationModal title={account ? 'Edit ledger account' : 'New ledger account'} onClose={onClose} width="max-w-xl"><form onSubmit={submit} className="space-y-4 p-6">{error && <OperationNotice type="error">{error}</OperationNotice>}<OperationField label="Account code" required><input value={code} disabled={!!account} onChange={(event) => setCode(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 disabled:bg-slate-100" /></OperationField><OperationField label="Description" required><input value={description} onChange={(event) => setDescription(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField><OperationField label="Account type" required><SearchSelect value={typeId} onChange={setTypeId} options={options.account_types.map((type) => ({ value: String(type.id), label: type.name, description: type.category?.name }))} placeholder="Select classification" searchPlaceholder="Search classifications..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField><OperationField label="Opening balance" help={account?.opening_balance_lock || 'Positive = debit balance, negative = credit balance. Posted to the ledger against Opening Balance Equity (3001).'}><input type="number" step="0.01" value={opening} disabled={Boolean(account?.opening_balance_lock)} onChange={(event) => setOpening(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 disabled:bg-slate-100" /></OperationField><label className="flex items-center gap-3 rounded-xl bg-slate-50 px-4 py-3 text-sm font-semibold"><input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} /> Active for new transactions</label><OperationActions saving={saving} submitLabel="Save account" onCancel={onClose} disabled={!code || !description || !typeId} /></form></OperationModal>;
 }

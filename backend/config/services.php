@@ -50,7 +50,10 @@ return [
     'task_manager' => [
         'url' => env('TASK_MANAGER_API_URL'),
         'key' => env('TASK_MANAGER_API_KEY'),
+        // Turning this off only works outside production; prefer setting a CA bundle instead.
         'verify_ssl' => env('TASK_MANAGER_VERIFY_SSL', true),
+        // CA certificate bundle path, for PHP builds with none configured (cURL error 60 on Windows/WAMP).
+        'ca_bundle' => env('TASK_MANAGER_CA_BUNDLE', env('NOTIFYLK_CA_BUNDLE')),
     ],
 
     'slack' => [

@@ -2,7 +2,6 @@
 
 import { ContactRound } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
-import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
 
 interface SalespersonRecord extends CrudRecord {
   name: string;
@@ -31,12 +30,8 @@ export default function SalespeoplePage() {
         {
           name: 'phone',
           label: 'Phone',
-          type: 'tel',
+          type: 'mobile',
           nullable: true,
-          placeholder: '07XXXXXXXX',
-          maxLength: 25,
-          pattern: PHONE_PATTERN,
-          patternTitle: PHONE_TITLE,
         },
       ]}
       columns={[

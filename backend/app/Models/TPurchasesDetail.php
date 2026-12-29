@@ -34,4 +34,9 @@ class TPurchasesDetail extends Model
     {
         return $this->belongsTo(Item::class, 'Item_code', 'item_code');
     }
+
+    public function returnDetails()
+    {
+        return $this->hasMany(TPurchaseReturnDetail::class, 'purchase_detail_id');
+    }
 }

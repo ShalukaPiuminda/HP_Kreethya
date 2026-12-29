@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Models\BranchDel;
+use App\Models\Company;
 use App\Models\TPurchaseOrderSum;
 use App\Models\TPurchasesSum;
 use App\Services\PurchaseService;
@@ -18,7 +20,8 @@ class PurchaseReceiptController extends BaseController
     {
         $receipts = TPurchasesSum::query()
             ->where('BC', $request->user()->BC)
-            ->with(['supplier', 'order', 'store', 'details.item'])
+            ->where('is_opening', false)
+            ->with(['supplier', 'order', 'store', 'details.item', 'details.returnDetails'])
             ->when($request->query('search'), function ($query, string $search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('Invoice_no', 'like', "%{$search}%")
@@ -30,8 +33,8 @@ class PurchaseReceiptController extends BaseController
             })
             ->when($request->query('supplier_code'), fn ($query, string $supplierCode) => $query->where('supplier_code', $supplierCode))
             ->when($request->query('payment_status'), fn ($query, string $status) => $query->where('payment_status', $status))
-            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDate('Invoice_date', '>=', $date))
-            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDate('Invoice_date', '<=', $date))
+            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('Invoice_date', '>=', $date))
+            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('Invoice_date', '<=', $date))
             ->orderByDesc('Invoice_date')
             ->orderByDesc('id')
             ->paginate(min(max((int) $request->integer('per_page', 25), 1), 100));
@@ -77,10 +80,25 @@ class PurchaseReceiptController extends BaseController
         $receipt = TPurchasesSum::query()
             ->whereKey($purchaseReceipt)
             ->where('BC', $request->user()->BC)
-            ->with(['supplier', 'order', 'store', 'details.item', 'allocations.payment'])
+            ->with(['supplier', 'order', 'store', 'details.item', 'details.returnDetails', 'allocations.payment'])
             ->firstOrFail();
 
         return $this->successResponse($receipt);
+    }
+
+    public function printData(Request $request, int $purchaseReceipt)
+    {
+        $receipt = TPurchasesSum::query()
+            ->whereKey($purchaseReceipt)
+            ->where('BC', $request->user()->BC)
+            ->with(['supplier', 'order', 'store', 'details.item', 'details.returnDetails'])
+            ->firstOrFail();
+
+        return $this->successResponse([
+            'receipt' => $receipt,
+            'company' => Company::query()->orderBy('id')->first(),
+            'branch' => BranchDel::query()->where('bccode', $receipt->BC)->first(),
+        ]);
     }
 
     public function updateSerials(Request $request, int $purchaseReceipt)
@@ -116,7 +134,7 @@ class PurchaseReceiptController extends BaseController
             'supplier_code' => [
                 'required',
                 'string',
-                Rule::exists('suppliers', 'Code')->where('BC', $branchCode),
+                Rule::exists('suppliers', 'Code'),
             ],
             'purchase_order_no' => [
                 'nullable',
@@ -137,12 +155,21 @@ class PurchaseReceiptController extends BaseController
                 'required',
                 'string',
                 'distinct',
-                Rule::exists('items', 'item_code')->where('BC', $branchCode),
+                Rule::exists('items', 'item_code'),
             ],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.free_qty' => ['nullable', 'integer', 'min:0'],
             'items.*.unit_price' => ['required', 'numeric', 'min:0'],
             'items.*.sales_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.wholesale_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.retail_min_qty' => ['nullable', 'integer', 'min:1'],
+            'items.*.retail_max_qty' => ['nullable', 'integer', 'min:1'],
+            'items.*.retail_min_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.retail_max_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.wholesale_min_qty' => ['nullable', 'integer', 'min:1'],
+            'items.*.wholesale_max_qty' => ['nullable', 'integer', 'min:1'],
+            'items.*.wholesale_min_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.wholesale_max_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.price_mode' => ['nullable', Rule::in(['batch', 'average', 'last'])],
             'items.*.discount' => ['nullable', 'numeric', 'min:0'],
             'items.*.discount_type' => ['nullable', Rule::in(['amount', 'percent'])],

@@ -40,6 +40,15 @@ class ChequeController extends BaseController
         );
     }
 
+    /** What a supplier cheque leaf needs: payee, amount, date and the bank account it is drawn on. */
+    public function supplierPrint(Request $request, int $cheque)
+    {
+        return $this->successResponse(
+            $this->chequeService->supplierChequePrint($cheque, $request->user()->BC),
+            'Cheque print details retrieved successfully.'
+        );
+    }
+
     public function passCustomer(Request $request, int $cheque)
     {
         $validated = $this->validatePass($request);
@@ -72,16 +81,17 @@ class ChequeController extends BaseController
 
     public function passSupplier(Request $request, int $cheque)
     {
-        $validated = $this->validatePass($request);
+        // The bank account is the one the cheque is drawn on; it is optional here.
+        $validated = $this->validatePass($request, false);
 
         return $this->successResponse(
             $this->chequeService->passSupplierCheque(
                 $cheque,
                 $validated['action_date'],
-                $validated['bank_detail_id'],
+                isset($validated['bank_detail_id']) ? (int) $validated['bank_detail_id'] : null,
                 $request->user()
             ),
-            'Supplier cheque cleared successfully.'
+            'Supplier cheque marked as cleared by the bank.'
         );
     }
 
@@ -111,12 +121,12 @@ class ChequeController extends BaseController
         ]);
     }
 
-    private function validatePass(Request $request): array
+    private function validatePass(Request $request, bool $bankRequired = true): array
     {
         return $request->validate([
             'action_date' => ['required', 'date'],
             'bank_detail_id' => [
-                'required',
+                $bankRequired ? 'required' : 'nullable',
                 'integer',
                 Rule::exists('bank_details', 'id')->where('BC', $request->user()->BC),
             ],

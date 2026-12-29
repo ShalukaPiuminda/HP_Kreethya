@@ -29,8 +29,8 @@ class PurchaseOrderController extends BaseController
             })
             ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
             ->when($request->query('supplier_code'), fn ($query, string $supplierCode) => $query->where('supplier_code', $supplierCode))
-            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDate('po_date', '>=', $date))
-            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDate('po_date', '<=', $date))
+            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('po_date', '>=', $date))
+            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('po_date', '<=', $date))
             ->orderByDesc('po_date')
             ->orderByDesc('id')
             ->paginate(min(max((int) $request->integer('per_page', 25), 1), 100));
@@ -111,7 +111,7 @@ class PurchaseOrderController extends BaseController
             'supplier_code' => [
                 'required',
                 'string',
-                Rule::exists('suppliers', 'Code')->where('BC', $branchCode),
+                Rule::exists('suppliers', 'Code'),
             ],
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1'],
@@ -119,7 +119,7 @@ class PurchaseOrderController extends BaseController
                 'required',
                 'string',
                 'distinct',
-                Rule::exists('items', 'item_code')->where('BC', $branchCode),
+                Rule::exists('items', 'item_code'),
             ],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['required', 'numeric', 'min:0.01'],

@@ -67,7 +67,7 @@ class CustomerAdvanceController extends BaseController
             'customer_code' => [
                 'required',
                 'string',
-                Rule::exists('customers', 'Code')->where('BC', $branchCode),
+                Rule::exists('customers', 'Code'),
             ],
             'payment_note' => ['nullable', 'string', 'max:2000'],
             'amount' => ['required', 'numeric', 'min:0.01'],

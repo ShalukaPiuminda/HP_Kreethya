@@ -1,6 +1,7 @@
 'use client';
 
 import { CheckCircle2, Info, LoaderCircle, Percent, Tag, type LucideIcon } from 'lucide-react';
+import { HintTooltip } from '@/components/hint-tooltip';
 
 /** Building blocks shared by the invoice-style entry popups (sales invoices, hire purchase agreements). */
 
@@ -161,14 +162,21 @@ export function DiscountInput({
   value,
   onTypeChange,
   onValueChange,
+  hint,
+  warn = false,
 }: {
   type: DiscountType;
   value: string;
   onTypeChange: (value: DiscountType) => void;
   onValueChange: (value: string) => void;
+  /** Tooltip shown on hover / focus, e.g. the discount range allowed. */
+  hint?: React.ReactNode;
+  /** Red border when the entered discount is outside the allowed range. */
+  warn?: boolean;
 }) {
   return (
-    <div className="flex h-11 min-w-0 overflow-hidden rounded-xl border border-slate-300 bg-white transition focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100">
+    <HintTooltip content={hint}>
+    <div className={`flex h-11 min-w-0 overflow-hidden rounded-xl border bg-white transition focus-within:ring-2 ${warn ? 'border-rose-400 focus-within:border-rose-400 focus-within:ring-rose-100' : 'border-slate-300 focus-within:border-indigo-400 focus-within:ring-indigo-100'}`}>
       <select
         value={type}
         onChange={(event) => onTypeChange(event.target.value as DiscountType)}
@@ -192,6 +200,41 @@ export function DiscountInput({
       <span className="flex items-center pr-3 text-slate-400">
         {type === 'percent' ? <Percent className="h-3.5 w-3.5" /> : <Tag className="h-3.5 w-3.5" />}
       </span>
+    </div>
+    </HintTooltip>
+  );
+}
+
+/** Tooltip text for a line's allowed discount (see discountRange in lib/wholesale). */
+export function DiscountRangeHint({
+  range,
+  format,
+}: {
+  range: { minPrice: number | null; maxAmount: number | null; maxPercent: number | null; currentAmount: number; exceeded: boolean };
+  format: (value: number) => string;
+}) {
+  if (range.maxAmount === null || range.minPrice === null) {
+    return (
+      <div>
+        <p className="font-semibold">Discount range</p>
+        <p className="text-slate-300">No minimum price is set for this item, so there is no discount limit.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <p className="font-semibold">Discount range for this line</p>
+      <p>
+        {format(0)} – {format(range.maxAmount)}
+        <span className="text-slate-300"> (0 – {range.maxPercent}%)</span>
+      </p>
+      <p className="text-slate-300">Minimum unit price {format(range.minPrice)}</p>
+      {range.exceeded && (
+        <p className="mt-1 font-semibold text-rose-300">
+          The {format(range.currentAmount)} discount is over the limit.
+        </p>
+      )}
     </div>
   );
 }

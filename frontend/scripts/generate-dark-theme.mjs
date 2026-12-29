@@ -83,6 +83,12 @@ out('}');
 out(`:root.dark :is(${ISLANDS.join(', ')}) {`);
 for (const v of lightVars) out(`  ${v}`);
 out('}');
+// Printable documents (.paper) always look like paper: the light palette for the
+// sheet and everything in it, including white surfaces inside it.
+out(':root.dark :is(.paper, .paper *) {');
+out('  color-scheme: light;');
+for (const v of lightVars) out(`  ${v}`);
+out('}');
 out('}');
 out('');
 // Overrides live in the utilities layer with :where(.dark) so they carry the same
@@ -150,7 +156,13 @@ out('}');
 out('}');
 out('');
 
-for (let i = ruleStart; i < lines.length; i++) lines[i] = lines[i].replaceAll('.dark ', ':where(.dark) ');
+// :where() keeps the specificity of the utility being replaced. Class and attribute
+// rules also skip .paper sheets, which stay light.
+for (let i = ruleStart; i < lines.length; i++) {
+  lines[i] = lines[i]
+    .replace(/\.dark (?=[.[])/g, ':where(.dark) :not(:where(.paper, .paper *))')
+    .replaceAll('.dark ', ':where(.dark) ');
+}
 
 writeFileSync(outPath, lines.join('\n'));
 console.log(`wrote ${lines.length} lines to ${outPath}`);

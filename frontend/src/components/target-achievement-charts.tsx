@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import { Target } from 'lucide-react';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { useBranchScope } from '@/lib/branch-scope';
 import { financeMoney } from '@/lib/finance';
 import {
   MONTH_LABELS,
@@ -35,6 +36,7 @@ import {
 } from '@/components/dashboard/chart-theme';
 
 export function TargetAchievementCharts({ canEditTargets }: { canEditTargets: boolean }) {
+  const { withBranches } = useBranchScope();
   const [year, setYear] = useState(new Date().getFullYear());
   // Performance rows default to the current month; the charts always show the whole year.
   const [period, setPeriod] = useState<TargetPeriod>(new Date().getMonth());
@@ -44,7 +46,7 @@ export function TargetAchievementCharts({ canEditTargets }: { canEditTargets: bo
   useEffect(() => {
     let cancelled = false;
     api
-      .get<TargetAchievement>(`/v1/reports/targets?year=${year}`)
+      .get<TargetAchievement>(withBranches(`/v1/reports/targets?year=${year}`))
       .then((response) => {
         if (cancelled) return;
         setData(response.data ?? null);
@@ -56,7 +58,7 @@ export function TargetAchievementCharts({ canEditTargets }: { canEditTargets: bo
     return () => {
       cancelled = true;
     };
-  }, [year]);
+  }, [year, withBranches]);
 
   const hasTargets =
     !!data &&

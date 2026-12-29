@@ -20,6 +20,8 @@ interface AuthContextType {
   /** SMS is enabled and the developer has switched on "Show SMS setup to users". */
   smsSetupVisible: boolean;
   refreshFeatures: () => Promise<void>;
+  /** Work in another of the user's branches. Reloads the app so every screen shows that branch. */
+  switchBranch: (bc: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -40,24 +42,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const checkAuth = useCallback(async () => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-    if (!token) {
-      setLoading(false);
-      return;
-    }
+    // The login lives in an httpOnly cookie that JavaScript cannot see, so ask the API.
+    // getUser() does not redirect on 401, so this is safe on the login page too.
     try {
-      // Fetch the user and feature flags in parallel instead of one after the other.
-      const featuresPromise = api.get<FeatureMap>('/v1/features').catch(() => null);
       const res = await api.getUser();
       if (res.success && res.data) {
-        const featuresRes = await featuresPromise;
+        const featuresRes = await api.get<FeatureMap>('/v1/features').catch(() => null);
         setUser(res.data);
         setFeatures(featuresRes?.data ?? {});
       } else {
-        api.clearToken();
+        api.clearSession();
       }
     } catch {
-      api.clearToken();
+      api.clearSession();
     } finally {
       setLoading(false);
     }
@@ -92,6 +89,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setFeatures({});
     }
+  };
+
+  const switchBranch = async (bc: string) => {
+    await api.post('/v1/switch-branch', { bc });
+    // Open screens hold records of the old branch; a full reload (not router.push) drops all of
+    // that client state, and starts again from the dashboard.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign('/dashboard');
   };
 
   const isDeveloper = !!user?.is_developer;
@@ -131,6 +136,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         featureEnabled,
         smsSetupVisible: !!features.sms && !!features.sms_setup,
         refreshFeatures,
+        switchBranch,
       }}
     >
       {children}

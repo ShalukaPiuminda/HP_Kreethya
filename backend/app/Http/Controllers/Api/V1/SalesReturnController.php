@@ -15,21 +15,37 @@ class SalesReturnController extends BaseController
 
     public function index(Request $request)
     {
-        $returns = TSalesReturnSum::query()
+        $filtered = TSalesReturnSum::query()
             ->where('BC', $request->user()->BC)
-            ->with(['invoice.customer', 'reason', 'store', 'details.item'])
             ->when($request->query('search'), function ($query, string $search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('return_no', 'like', "%{$search}%")
                         ->orWhere('invoice_no', 'like', "%{$search}%")
                         ->orWhere('customer_nic', 'like', "%{$search}%");
                 });
-            })
+            });
+
+        // Totals over every matching return, so the page needn't download them all to show the metrics.
+        $summary = (clone $filtered)
+            ->selectRaw('COUNT(*) as returns, COALESCE(SUM(net_amount), 0) as value,'
+                .' COALESCE(SUM(credit_adjustment), 0) as credit, COALESCE(SUM(refund_amount), 0) as refunds')
+            ->toBase()
+            ->first();
+
+        $returns = $filtered
+            ->with(['invoice.customer', 'reason', 'store', 'details.item'])
             ->orderByDesc('return_date')
             ->orderByDesc('id')
             ->paginate(min(max((int) $request->integer('per_page', 25), 1), 100));
 
-        return $this->paginatedResponse($returns, 'Sales returns retrieved successfully.');
+        return $this->paginatedResponse($returns, 'Sales returns retrieved successfully.', [
+            'summary' => [
+                'returns' => (int) $summary->returns,
+                'value' => round((float) $summary->value, 2),
+                'credit' => round((float) $summary->credit, 2),
+                'refunds' => round((float) $summary->refunds, 2),
+            ],
+        ]);
     }
 
     public function store(Request $request)

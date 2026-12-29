@@ -20,6 +20,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import type { FeatureKey } from '@/lib/auth-types';
 import { api, getApiErrorMessage } from '@/lib/api';
 import {
   OperationActions,
@@ -54,6 +55,8 @@ interface ModuleEntry {
   label: string;
   description: string;
   coverage: string[];
+  /** Only listed when the developer has switched this feature on. */
+  feature?: FeatureKey;
 }
 
 interface ModuleCategory {
@@ -190,6 +193,18 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['Stock adjustments', 'Adjustment log'],
       },
       {
+        module: 'branch-transfers',
+        label: 'Branch Transfers',
+        description: 'Send stock to another branch and receive stock sent to this branch.',
+        coverage: ['Transfer list (read)', 'Send stock (create)', 'Receive, reject or cancel (update)'],
+      },
+      {
+        module: 'branch-view-all',
+        label: 'All-branch View',
+        description: 'See reports, the dashboard, financial statements and lists for all assigned branches, or chosen ones, at once. Read only: work is still done in the active branch.',
+        coverage: ['Branch selector on reports, dashboard, statements and lists (read)'],
+      },
+      {
         module: 'suppliers',
         label: 'Suppliers',
         description: 'Supplier master setup and supplier lookups.',
@@ -276,6 +291,12 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         coverage: ['View assignments (read)', 'Create and replace assignments (create)', 'Edit and cancel assignments (update)'],
       },
       {
+        module: 'seizers',
+        label: 'Seizers',
+        description: 'Field staff sent to collect seized HP goods.',
+        coverage: ['Seizers'],
+      },
+      {
         module: 'sales-return-reasons',
         label: 'Return Reasons',
         description: 'Controlled reasons for sales returns.',
@@ -293,14 +314,35 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         ],
       },
       {
+        module: 'sales-invoice-edit',
+        feature: 'sales_invoice_edit',
+        label: 'Edit Sales Invoices',
+        description: 'Change a posted invoice (items, prices, payments, customer). Stock and books are reversed and re-posted under the same number. A reason is required and every edit is logged.',
+        coverage: ['Update = Edit', 'Not possible after returns or customer payments', 'Closed day-end dates need Super Admin', 'Read / Create / Delete are not used'],
+      },
+      {
+        module: 'cashier-sessions',
+        label: 'Cashier Sessions',
+        description: 'Cashier shifts: open with the handed-over float, take cash inside the session, and close with a counted total for the next cashier.',
+        coverage: ['Create = Works as a cashier (must open a session to take cash)', 'Read = Own session history', 'Update = See all sessions and force-close another cashier', 'Delete is not used'],
+      },
+      {
+        module: 'business-day-close',
+        label: 'Business Day Close',
+        description: 'Review the day and close the business day once every cashier session is closed.',
+        coverage: ['Read = View day close summary', 'Create = Close the business day', 'Update / Delete are not used'],
+      },
+      {
         module: 'purchases',
         label: 'Purchases',
         description: 'Procurement flow from PO to supplier settlement.',
-        coverage: [
-          'Purchase orders',
-          'Purchase receipts / GRN',
-          'Supplier payments',
-        ],
+        coverage: ['Purchase orders', 'Purchase receipts / GRN', 'Supplier payments', 'Supplier payment statement'],
+      },
+      {
+        module: 'supplier-payment-corrections',
+        label: 'Edit / Cancel Supplier Payments',
+        description: 'Change or cancel a posted supplier payment. Invoice balances, supplier ledger and pending cheques are reversed and re-posted under the same number. A reason is required and every change is kept in the payment history.',
+        coverage: ['Update = Edit', 'Delete = Cancel (reversed, kept in history)', 'Not possible once a cheque is passed or returned', 'Closed day-end dates need Super Admin', 'Read / Create are not used'],
       },
       {
         module: 'hire-purchase',
@@ -319,10 +361,24 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         ],
       },
       {
+        module: 'hp-edit',
+        feature: 'hp_agreement_edit',
+        label: 'Edit HP Agreements',
+        description: 'Change an active agreement (items, scheme, down payment, guarantors). Stock, schedule and books are reversed and re-posted under the same numbers. A reason is required and every edit is logged.',
+        coverage: ['Update = Edit', 'Only before any installment is collected', 'Closed day-end dates need Super Admin', 'Read / Create / Delete are not used'],
+      },
+      {
         module: 'installments',
         label: 'Installments',
         description: 'Installment due lists and payment posting.',
         coverage: ['Installments'],
+      },
+      {
+        module: 'installment-corrections',
+        feature: 'installment_corrections',
+        label: 'Edit / Cancel Installment Receipts',
+        description: 'Correct or cancel a recorded installment receipt. Update = Edit (re-posts as a new receipt), Delete = Cancel. A reason is required and every change is logged.',
+        coverage: ['Latest receipt of an agreement only', 'Closed day-end dates need Super Admin', 'Read / Create are not used'],
       },
       {
         module: 'reminder-letters',
@@ -333,6 +389,18 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
           'Record letters as printed (create)',
           'Letter formats, timing, next print dates (update)',
         ],
+      },
+      {
+        module: 'hp-seizure',
+        label: 'HP Seizures',
+        description: 'Seizing orders for unpaid agreements and goods brought back to the shop. Collected goods go back into stock at the value entered and the unpaid balance is written off.',
+        coverage: ['Seized Items page & order print (read)', 'Issue seizing orders (create)', 'Collect goods / cancel orders (update)', 'Delete is not used'],
+      },
+      {
+        module: 'hp-reschedule',
+        label: 'HP Reschedule',
+        description: 'Move the remaining balance of an agreement to a new agreement with new installments. The old agreement is closed as rescheduled; the goods stay with the customer.',
+        coverage: ['Create = Reschedule', 'Read / Update / Delete are not used'],
       },
       {
         module: 'warranty-claims',
@@ -397,6 +465,18 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
         ],
       },
       {
+        module: 'opening-balances',
+        label: 'Opening Balances',
+        description: 'Go-live balances brought in from the old system, posted against Opening Balance Equity.',
+        coverage: ['Overview & checklist', 'Customer / supplier outstanding', 'Cheques in hand, advances, seized goods', 'Bank balances (edit)', 'Excel / CSV import', 'Void unused opening entries (delete)'],
+      },
+      {
+        module: 'monthly-snapshot',
+        label: 'Monthly Snapshot',
+        description: 'Opening cash, bank, stock, collections and expenses frozen on the 1st, compared with the live position.',
+        coverage: ['Monthly snapshot dashboard (read)', 'Regenerating a snapshot needs Super Admin'],
+      },
+      {
         module: 'sms',
         label: 'SMS Notifications (Premium)',
         description:
@@ -425,6 +505,20 @@ const MODULE_CATEGORIES: ModuleCategory[] = [
     className: 'from-purple-50 to-transparent',
     borderClassName: 'border-purple-100',
     items: [
+      {
+        module: 'print-designer',
+        feature: 'print_designer',
+        label: 'Print Designer',
+        description: 'Customize the document layouts used for printing.',
+        coverage: ['Open designer, save drafts and publish layouts (edit)', 'Remove saved layouts (edit and delete)'],
+      },
+      {
+        module: 'number-format',
+        feature: 'number_formats',
+        label: 'Number Formats',
+        description: 'Decide how agreement and invoice numbers are built.',
+        coverage: ['View formats and preview numbers (view)', 'Save or switch formats on/off (edit)', 'Go back to the standard number (delete)'],
+      },
       {
         module: 'companies',
         label: 'Companies',
@@ -487,7 +581,7 @@ const DEFAULT_EXPANDED = Object.fromEntries(
 ) as Record<string, boolean>;
 
 export default function RolesPage() {
-  const { isSuperAdmin, loading: authLoading } = useAuth();
+  const { isSuperAdmin, loading: authLoading, featureEnabled } = useAuth();
   const router = useRouter();
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<
@@ -783,6 +877,7 @@ export default function RolesPage() {
       MODULE_CATEGORIES.map((category) => ({
         ...category,
         items: category.items.filter((item) => {
+          if (item.feature && !featureEnabled(item.feature)) return false;
           if (!normalizedSearch) return true;
           const target = [
             item.label,
@@ -795,7 +890,7 @@ export default function RolesPage() {
           return target.includes(normalizedSearch);
         }),
       })).filter((category) => category.items.length > 0),
-    [normalizedSearch],
+    [normalizedSearch, featureEnabled]
   );
 
   const accessibleCount = useMemo(() => {

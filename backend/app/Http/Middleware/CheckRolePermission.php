@@ -50,15 +50,9 @@ class CheckRolePermission
             ], 401);
         }
 
-        if ($user->isSuperAdmin()) {
-            return $next($request);
-        }
-
         $action ??= self::METHOD_ACTION_MAP[$request->method()] ?? 'can_read';
 
-        $permission = RolePermission::cachedForRole($user->role_id)[$module] ?? null;
-
-        if (!$permission || empty($permission[$action])) {
+        if (! $user->canAccessModule($module, $action)) {
             $actionLabel = match($action) {
                 'can_read' => 'view',
                 'can_create' => 'create',

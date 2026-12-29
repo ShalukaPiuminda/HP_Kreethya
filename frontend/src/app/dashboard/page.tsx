@@ -2,9 +2,12 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import {
   BadgeDollarSign,
   Boxes,
+  CalendarCheck2,
+  CalendarClock,
   CalendarRange,
   Check,
   ChevronDown,
@@ -31,8 +34,12 @@ import { GreetingHero } from '@/components/dashboard/greeting-hero';
 import { HPDashboardPanel } from '@/components/dashboard/hp/hp-dashboard';
 import { OutstandingStructure } from '@/components/dashboard/outstanding-structure';
 import { AlertsCard } from '@/components/dashboard/alerts-card';
+import { CashierSessionBanner } from '@/components/cashier-session-provider';
+import { BranchBar } from '@/components/branch-switcher';
+import { useBranchScope } from '@/lib/branch-scope';
 import { CashFlowCard } from '@/components/dashboard/cash-flow-card';
 import { NotificationBellButton } from '@/components/notification-bell';
+import { MonthlySnapshotPanel } from '@/components/dashboard/monthly-snapshot-panel';
 
 // Charts pull in recharts (~430 KB); load them on demand instead of on first paint.
 const chartSkeleton = () => (
@@ -59,25 +66,16 @@ const PRESETS: { value: Preset; label: string }[] = [
   { value: 'custom', label: 'Custom range' },
 ];
 
-type TabId = 'overview' | 'hp' | 'finance' | 'targets' | 'stock';
+type TabId = 'overview' | 'hp' | 'finance' | 'targets' | 'stock' | 'snapshot';
 
 /** Dashboard sections; a tab only shows when the user can read its data. */
-const TABS: {
-  id: TabId;
-  label: string;
-  icon: LucideIcon;
-  needs: 'reports' | 'items' | 'hire-purchase';
-}[] = [
-  {
-    id: 'overview',
-    label: 'Overview',
-    icon: LayoutDashboard,
-    needs: 'reports',
-  },
+const TABS: { id: TabId; label: string; icon: LucideIcon; needs: 'reports' | 'items' | 'hire-purchase' | 'monthly-snapshot' }[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard, needs: 'reports' },
   { id: 'hp', label: 'HP', icon: ScrollText, needs: 'hire-purchase' },
   { id: 'finance', label: 'Finance', icon: Wallet, needs: 'reports' },
   { id: 'targets', label: 'Targets', icon: Target, needs: 'reports' },
   { id: 'stock', label: 'Stock & alerts', icon: Boxes, needs: 'items' },
+  { id: 'snapshot', label: 'Monthly snapshot', icon: CalendarClock, needs: 'monthly-snapshot' },
 ];
 
 function presetRange(preset: Exclude<Preset, 'custom'>): [string, string] {
@@ -106,6 +104,7 @@ export default function DashboardPage() {
   const { user, hasPermission, isSuperAdmin } = useAuth();
   const { notifications, unreadCount, markRead, markAllRead } =
     useNotifications();
+  const { withBranches } = useBranchScope();
   const [preset, setPreset] = useState<Preset>('this-month');
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(reportToday());
@@ -118,6 +117,7 @@ export default function DashboardPage() {
   const canReports = hasPermission('reports', 'can_read');
   const canItems = hasPermission('items', 'can_read');
   const canHp = hasPermission('hire-purchase', 'can_read');
+  const canSnapshot = hasPermission('monthly-snapshot', 'can_read');
 
   // Stock value does not depend on the selected period: fetch the aggregate once.
   useEffect(() => {
@@ -148,11 +148,7 @@ export default function DashboardPage() {
     async function fetchStats() {
       const { api } = await import('@/lib/api');
       const [reportResult] = await Promise.allSettled([
-        canReports
-          ? api.get<OverviewReport>(
-              `/v1/reports/overview?from=${from}&to=${to}`,
-            )
-          : null,
+        canReports ? api.get<OverviewReport>(withBranches(`/v1/reports/overview?from=${from}&to=${to}`)) : null,
       ]);
       if (cancelled) return;
 
@@ -172,7 +168,7 @@ export default function DashboardPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [canReports, from, to, user]);
+  }, [canReports, from, to, user, withBranches]);
 
   function choosePreset(value: Preset) {
     setPreset(value);
@@ -280,7 +276,9 @@ export default function DashboardPage() {
       ? canItems
       : option.needs === 'hire-purchase'
         ? canHp
-        : canReports,
+        : option.needs === 'monthly-snapshot'
+          ? canSnapshot
+          : canReports
   );
   const activeTab: TabId = tabs.some((option) => option.id === tab)
     ? tab
@@ -292,122 +290,104 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <GreetingHero
+        topSlot={
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <BranchBar />
+            </div>
+            <CashierSessionBanner />
+          </div>
+        }
         name={user?.username}
         badges={[
           user?.role?.name,
           user?.BC ? `Branch ${user.BC}` : undefined,
         ].filter((badge): badge is string => !!badge)}
         actions={
-          <div className="flex items-start gap-2">
-            <NotificationBellButton
-              variant="solid"
-              notifications={notifications}
-              unreadCount={unreadCount}
-              onMarkRead={markRead}
-              onMarkAllRead={markAllRead}
-            />
-            {showsPeriod && (
-              <div className="flex flex-col items-end gap-2">
-                <div className="relative">
-                  <button
-                    type="button"
-                    aria-haspopup="listbox"
-                    aria-expanded={periodOpen}
-                    aria-label="Period"
-                    onClick={() => setPeriodOpen((open) => !open)}
-                    onKeyDown={(event) =>
-                      event.key === 'Escape' && setPeriodOpen(false)
-                    }
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 py-2 pl-3 pr-2.5 text-sm font-semibold text-slate-700 shadow-sm backdrop-blur transition hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-200"
-                  >
-                    <CalendarRange
-                      className="h-4 w-4 text-slate-400"
-                      aria-hidden
-                    />
-                    {PRESETS.find((option) => option.value === preset)?.label}
-                    <ChevronDown
-                      className={`h-4 w-4 text-slate-400 transition ${periodOpen ? 'rotate-180' : ''}`}
-                      aria-hidden
-                    />
-                  </button>
-                  {periodOpen && (
-                    <>
-                      <div
-                        className="fixed inset-0 z-10"
-                        aria-hidden
-                        onClick={() => setPeriodOpen(false)}
-                      />
-                      <ul
-                        role="listbox"
-                        aria-label="Period"
-                        className="absolute right-0 top-full z-20 mt-1.5 w-44 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10"
-                      >
-                        {PRESETS.map((option) => {
-                          const selected = option.value === preset;
-                          return (
-                            <li
-                              key={option.value}
-                              role="option"
-                              aria-selected={selected}
+          <>
+          <NotificationBellButton
+            variant="solid"
+            notifications={notifications}
+            unreadCount={unreadCount}
+            onMarkRead={markRead}
+            onMarkAllRead={markAllRead}
+          />
+          {hasPermission('business-day-close', 'can_read') && (
+            <Link
+              href="/dashboard/day-close"
+              className="inline-flex items-center gap-2 self-start rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-[#fff] shadow-sm transition hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-200"
+            >
+              <CalendarCheck2 className="h-4 w-4" aria-hidden />
+              Day close
+            </Link>
+          )}
+          {showsPeriod && (
+            <div className="flex flex-col items-end gap-2">
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={periodOpen}
+                  aria-label="Period"
+                  onClick={() => setPeriodOpen((open) => !open)}
+                  onKeyDown={(event) => event.key === 'Escape' && setPeriodOpen(false)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 py-2 pl-3 pr-2.5 text-sm font-semibold text-slate-700 shadow-sm backdrop-blur transition hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-200"
+                >
+                  <CalendarRange className="h-4 w-4 text-slate-400" aria-hidden />
+                  {PRESETS.find((option) => option.value === preset)?.label}
+                  <ChevronDown className={`h-4 w-4 text-slate-400 transition ${periodOpen ? 'rotate-180' : ''}`} aria-hidden />
+                </button>
+                {periodOpen && (
+                  <>
+                    <div className="fixed inset-0 z-10" aria-hidden onClick={() => setPeriodOpen(false)} />
+                    <ul
+                      role="listbox"
+                      aria-label="Period"
+                      className="absolute right-0 top-full z-20 mt-1.5 w-44 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10"
+                    >
+                      {PRESETS.map((option) => {
+                        const selected = option.value === preset;
+                        return (
+                          <li key={option.value} role="option" aria-selected={selected}>
+                            <button
+                              type="button"
+                              autoFocus={selected}
+                              onClick={() => {
+                                choosePreset(option.value);
+                                setPeriodOpen(false);
+                              }}
+                              onKeyDown={(event) => event.key === 'Escape' && setPeriodOpen(false)}
+                              className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm transition focus:outline-none ${
+                                selected
+                                  ? 'bg-indigo-50 font-semibold text-indigo-700'
+                                  : 'font-medium text-slate-700 hover:bg-slate-100 focus:bg-slate-100'
+                              }`}
                             >
-                              <button
-                                type="button"
-                                autoFocus={selected}
-                                onClick={() => {
-                                  choosePreset(option.value);
-                                  setPeriodOpen(false);
-                                }}
-                                onKeyDown={(event) =>
-                                  event.key === 'Escape' && setPeriodOpen(false)
-                                }
-                                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm transition focus:outline-none ${
-                                  selected
-                                    ? 'bg-indigo-50 font-semibold text-indigo-700'
-                                    : 'font-medium text-slate-700 hover:bg-slate-100 focus:bg-slate-100'
-                                }`}
-                              >
-                                {option.label}
-                                {selected && (
-                                  <Check
-                                    className="h-4 w-4 text-indigo-600"
-                                    aria-hidden
-                                  />
-                                )}
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </>
-                  )}
-                </div>
-                {preset === 'custom' && (
-                  <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl bg-white/80 p-1.5 shadow-sm ring-1 ring-slate-200/70 backdrop-blur">
-                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-                      From
-                      <input
-                        type="date"
-                        value={from}
-                        max={to}
-                        onChange={(event) => setFrom(event.target.value)}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-                      />
-                    </label>
-                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-                      To
-                      <input
-                        type="date"
-                        value={to}
-                        min={from}
-                        onChange={(event) => setTo(event.target.value)}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-                      />
-                    </label>
-                  </div>
+                              {option.label}
+                              {selected && <Check className="h-4 w-4 text-indigo-600" aria-hidden />}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
                 )}
               </div>
-            )}
-          </div>
+              {preset === 'custom' && (
+                <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl bg-white/80 p-1.5 shadow-sm ring-1 ring-slate-200/70 backdrop-blur">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                    From
+                    <input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                    To
+                    <input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
+          </>
         }
       />
 
@@ -534,6 +514,12 @@ export default function DashboardPage() {
         >
           <KpiStrip title="Inventory" cells={stockCells} loading={loading} />
           <AlertsCard />
+        </div>
+      )}
+
+      {activeTab === 'snapshot' && (
+        <div id="dashboard-panel-snapshot" role="tabpanel" aria-labelledby="dashboard-tab-snapshot" className="space-y-6">
+          <MonthlySnapshotPanel embedded />
         </div>
       )}
 

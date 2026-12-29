@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { KeyRound, LoaderCircle, ShieldAlert } from 'lucide-react';
 import { OperationHeader, OperationNotice } from '@/components/operation-ui';
 import { FEATURE_INFO } from '@/components/feature-gate';
-import { SmsSettingsForm } from '@/components/sms-settings-form';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import type { FeatureKey } from '@/lib/auth-types';
@@ -13,12 +12,36 @@ import { useConfirm } from '@/components/confirm-dialog';
 interface FeatureRow {
   key: FeatureKey;
   label: string;
+  description?: string | null;
+  /** Paid add-on (shown locked to clients). Others are hidden while off. */
+  premium?: boolean;
   enabled: boolean;
   enabled_at: string | null;
   enabled_by: string | null;
   /** SMS only: client users can open the SMS setup page. */
   client_setup: boolean | null;
 }
+
+const moduleByFeature: Record<FeatureKey, string> = {
+  sales_invoice_edit: 'Sales',
+  wholesale_pricing: 'Sales',
+  sell_above_max_price: 'Sales',
+  custom_hp_scheme: 'Hire Purchase',
+  hp_agreement_edit: 'Hire Purchase',
+  split_down_payment: 'Hire Purchase',
+  hp_monthly_interest: 'Hire Purchase',
+  hp_interest_on_document_charge: 'Hire Purchase',
+  optional_guarantors: 'Hire Purchase',
+  paid_interest_on_pay_at_once: 'Hire Purchase',
+  hp_extras: 'Hire Purchase',
+  purchase_return: 'Purchases',
+  customers_as_guarantors: 'Customers',
+  installment_receipts: 'Installments',
+  installment_corrections: 'Installments',
+  print_designer: 'Print Designer',
+  number_formats: 'Number Formats',
+  sms: 'SMS',
+};
 
 function Switch({ checked, disabled, label, onToggle }: { checked: boolean; disabled?: boolean; label: string; onToggle: () => void }) {
   return (
@@ -106,65 +129,87 @@ export default function DeveloperPage() {
     );
   }
 
+  const modules = [...new Set([...Object.values(moduleByFeature), 'Other features'])]
+    .map((name) => ({
+      name,
+      rows: features.filter((feature) => (moduleByFeature[feature.key] ?? 'Other features') === name),
+    }))
+    .filter(({ rows }) => rows.length > 0);
+
   return (
     <div className="space-y-6">
       <OperationHeader
         eyebrow="Developer"
         title="Feature Control"
-        description="Enable the paid features this client has bought. Client users (including Super Admin) see locked features but cannot use them until you enable them here."
+        description="Manage the features available to this client. Enabled features follow the permissions assigned to each role."
         icon={KeyRound}
       />
 
       {notice && <OperationNotice type={notice.type}>{notice.text}</OperationNotice>}
 
-      <section className="grid gap-4 md:grid-cols-2">
+      <div className="space-y-6">
         {loading && features.length === 0 ? (
           <div className="col-span-full flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-10 text-sm text-slate-400">
             <LoaderCircle className="h-4 w-4 animate-spin" /> Loading features...
           </div>
         ) : (
-          features.map((feature) => (
-            <div key={feature.key} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <h2 className="font-bold text-slate-950">{feature.label}</h2>
-                  <p className="mt-1 text-sm text-slate-500">{FEATURE_INFO[feature.key]?.description}</p>
-                  <p className="mt-2 text-xs text-slate-400">
-                    {feature.enabled
-                      ? `Enabled${feature.enabled_by ? ` by ${feature.enabled_by}` : ''}${feature.enabled_at ? ` on ${new Date(feature.enabled_at).toLocaleString()}` : ''}`
-                      : 'Locked for this system'}
-                  </p>
-                </div>
-                <Switch
-                  checked={feature.enabled}
-                  disabled={toggling === feature.key}
-                  label={`Enable ${feature.label}`}
-                  onToggle={() => void toggleFeature(feature)}
-                />
-              </div>
+          modules.map(({ name, rows }) => (
+            <section key={name} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <header className="flex items-center justify-between gap-4 bg-slate-50 px-5 py-3">
+                <h2 className="text-base font-bold text-slate-900">{name}</h2>
+                <span className="text-xs font-medium text-slate-600">{rows.filter((row) => row.enabled).length} of {rows.length} enabled</span>
+              </header>
+              <div className="grid gap-px border-t border-slate-200 bg-slate-100 md:grid-cols-2">
+                {rows.map((feature) => (
+                  <div key={feature.key} className={rows.length === 1 ? "bg-white p-5 md:col-span-2" : "bg-white p-5"}>
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-bold text-slate-950">{feature.label}</h3>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${feature.premium ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
+                            {feature.premium ? 'Paid add-on' : 'Optional module'}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sm text-slate-500">{FEATURE_INFO[feature.key]?.description ?? feature.description}</p>
+                        <p className="mt-2 text-xs text-slate-400">
+                          {feature.enabled
+                            ? `Enabled${feature.enabled_by ? ` by ${feature.enabled_by}` : ''}${feature.enabled_at ? ` on ${new Date(feature.enabled_at).toLocaleString()}` : ''}`
+                            : feature.premium ? 'Locked for this system' : 'Off (hidden from users)'}
+                        </p>
+                      </div>
+                      <Switch
+                        checked={feature.enabled}
+                        disabled={toggling !== null}
+                        label={`Enable ${feature.label}`}
+                        onToggle={() => void toggleFeature(feature)}
+                      />
+                    </div>
 
-              {feature.key === 'sms' && feature.enabled && (
-                <div className="mt-4 flex items-start justify-between gap-4 border-t border-slate-100 pt-4">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-slate-900">Show SMS setup to users</h3>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Users with SMS update permission can open the SMS Setup page and edit templates and send settings.
-                    </p>
+                    {feature.key === 'sms' && (
+                      <div className="mt-4 flex items-start justify-between gap-4 border-t border-slate-100 pt-4">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-slate-900">Show SMS setup to users</h3>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {feature.enabled
+                              ? 'Users with SMS Setup permission can open the setup page. Editing requires update permission.'
+                              : 'Turn on SMS Notifications to make SMS setup available to users.'}
+                          </p>
+                        </div>
+                        <Switch
+                          checked={feature.enabled && !!feature.client_setup}
+                          disabled={!feature.enabled || toggling !== null}
+                          label="Show SMS setup to users"
+                          onToggle={() => void toggleClientSetup(feature)}
+                        />
+                      </div>
+                    )}
                   </div>
-                  <Switch
-                    checked={!!feature.client_setup}
-                    disabled={toggling === 'sms-client-setup'}
-                    label="Show SMS setup to users"
-                    onToggle={() => void toggleClientSetup(feature)}
-                  />
-                </div>
-              )}
-            </div>
+                ))}
+              </div>
+            </section>
           ))
         )}
-      </section>
-
-      <SmsSettingsForm settingsUrl="/v1/developer/sms-settings" testUrl="/v1/developer/sms-test" showEnvHint />
+      </div>
     </div>
   );
 }

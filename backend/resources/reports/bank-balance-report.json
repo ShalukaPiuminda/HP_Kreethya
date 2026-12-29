@@ -1,0 +1,140 @@
+{
+    "format": "erp-custom-report",
+    "version": 1,
+    "slug": "bank-balance-report",
+    "name": "Bank Balance Report",
+    "category": "Banking",
+    "description": "Opening balance, money in, money out and closing balance of each bank account, with unpresented cheques and available balance.",
+    "sql_query": "WITH movements AS (\n    -- Sales invoices paid by card / bank transfer\n    SELECT bank_detail_id AS bank_id, Invoice_date AS mv_date,\n           COALESCE(card_payment, 0) + COALESCE(bank_transfer, 0) AS money_in, 0 AS money_out, 0 AS charges\n    FROM t_invoice_sums\n    WHERE BC = :bc AND bank_detail_id IS NOT NULL AND Invoice_date <= :to\n      AND (status IS NULL OR status <> 'cancelled')\n    UNION ALL\n    -- Customer receipts\n    SELECT bank_detail_id, Payment_date, COALESCE(card_payment, 0) + COALESCE(bank_transfer, 0), 0, 0\n    FROM t_customer_payments\n    WHERE BC = :bc AND bank_detail_id IS NOT NULL AND Payment_date <= :to\n    UNION ALL\n    -- Customer advances\n    SELECT bank_detail_id, payment_date, COALESCE(card_payment, 0) + COALESCE(bank_transfer, 0), 0, 0\n    FROM t_advanc_cus_payments\n    WHERE BC = :bc AND bank_detail_id IS NOT NULL AND payment_date <= :to\n    UNION ALL\n    -- HP installments paid by bank transfer / card\n    SELECT bank_detail_id, payment_date, COALESCE(principal_amount, 0) + COALESCE(penalty_amount, 0), 0, 0\n    FROM t_hp_installment_payments\n    WHERE BC = :bc AND bank_detail_id IS NOT NULL AND payment_date <= :to\n      AND status = 'posted' AND payment_method IN ('bank_transfer', 'card')\n    UNION ALL\n    -- Supplier payments\n    SELECT bank_detail_id, Payment_date, 0, COALESCE(card_payment, 0) + COALESCE(bank_transfer, 0), 0\n    FROM t_supplier_payments\n    WHERE BC = :bc AND bank_detail_id IS NOT NULL AND Payment_date <= :to AND status = 'posted'\n    UNION ALL\n    -- Expenses paid from bank\n    SELECT bank_detail_id, Expense_date, 0, COALESCE(Expense_Amount, 0), 0\n    FROM t_expenses\n    WHERE BC = :bc AND bank_detail_id IS NOT NULL AND Expense_date <= :to\n      AND payment_method = 'bank' AND status = 'posted'\n    UNION ALL\n    -- Payment vouchers paid from bank\n    SELECT bank_detail_id, date, 0, COALESCE(amount, 0), 0\n    FROM t_payment_vouchers\n    WHERE BC = :bc AND bank_detail_id IS NOT NULL AND date <= :to\n      AND payment_method = 'bank' AND status = 'posted'\n    UNION ALL\n    -- Bank entries: deposits / withdrawals / cheque deposits & realizations (charges shown as money out)\n    SELECT bank_detail_id, date,\n           CASE WHEN drcode = '1002' THEN COALESCE(dramount, 0) + COALESCE(bank_charges, 0) ELSE 0 END,\n           CASE WHEN crcode = '1002' THEN COALESCE(cramount, 0) ELSE 0 END\n         + CASE WHEN drcode = '1002' THEN COALESCE(bank_charges, 0) ELSE 0 END,\n           CASE WHEN drcode = '1002' OR crcode = '1002' THEN COALESCE(bank_charges, 0) ELSE 0 END\n    FROM t_bank_entries\n    WHERE BC = :bc AND bank_detail_id IS NOT NULL AND date <= :to\n      AND (status IS NULL OR status = 'posted')\n      AND (entry_type IS NULL OR entry_type <> 'transfer')\n    UNION ALL\n    -- Transfers out (amount + charges)\n    SELECT bank_detail_id, date, 0, COALESCE(amount, 0) + COALESCE(bank_charges, 0), COALESCE(bank_charges, 0)\n    FROM t_bank_entries\n    WHERE BC = :bc AND bank_detail_id IS NOT NULL AND date <= :to\n      AND (status IS NULL OR status = 'posted') AND entry_type = 'transfer'\n    UNION ALL\n    -- Transfers in\n    SELECT to_bank_detail_id, date, COALESCE(amount, 0), 0, 0\n    FROM t_bank_entries\n    WHERE BC = :bc AND to_bank_detail_id IS NOT NULL AND date <= :to\n      AND (status IS NULL OR status = 'posted') AND entry_type = 'transfer'\n),\nunpresented AS (\n    -- Supplier cheques written on the account by the To date and not yet cleared at that date\n    SELECT COALESCE(source_bank_detail_id, bank_detail_id) AS bank_id, SUM(amount) AS amount, COUNT(*) AS cheques\n    FROM t_sup_cheques\n    WHERE BC = :bc\n      AND COALESCE(source_bank_detail_id, bank_detail_id) IS NOT NULL\n      AND DATE(created_at) <= :to\n      AND (status = 'pending' OR (status = 'passed' AND realized_date > :to))\n    GROUP BY COALESCE(source_bank_detail_id, bank_detail_id)\n)\nSELECT\n    b.bank_name,\n    b.account_no,\n    ROUND(COALESCE(b.opening_balance, 0)\n        + COALESCE(SUM(CASE WHEN m.mv_date < :from THEN m.money_in - m.money_out END), 0), 2) AS opening_balance,\n    ROUND(COALESCE(SUM(CASE WHEN m.mv_date >= :from THEN m.money_in END), 0), 2)            AS money_in,\n    ROUND(COALESCE(SUM(CASE WHEN m.mv_date >= :from THEN m.money_out END), 0), 2)           AS money_out,\n    ROUND(COALESCE(SUM(CASE WHEN m.mv_date >= :from THEN m.charges END), 0), 2)             AS bank_charges,\n    ROUND(COALESCE(b.opening_balance, 0) + COALESCE(SUM(m.money_in - m.money_out), 0), 2)   AS closing_balance,\n    COALESCE(MAX(u.cheques), 0)                                                             AS unpresented_cheques,\n    ROUND(COALESCE(MAX(u.amount), 0), 2)                                                    AS unpresented_amount,\n    ROUND(COALESCE(b.opening_balance, 0) + COALESCE(SUM(m.money_in - m.money_out), 0)\n        - COALESCE(MAX(u.amount), 0), 2)                                                    AS available_balance\nFROM bank_details b\nLEFT JOIN movements m   ON m.bank_id = b.id\nLEFT JOIN unpresented u ON u.bank_id = b.id\nWHERE b.BC = :bc\n  AND (:bank IS NULL OR b.id = :bank)\nGROUP BY b.id, b.bank_name, b.account_no, b.opening_balance\nORDER BY b.bank_name, b.account_no;",
+    "parameters": [
+        {
+            "name": "from",
+            "label": "From",
+            "type": "date",
+            "required": true,
+            "default": "first day of this month",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "to",
+            "label": "To",
+            "type": "date",
+            "required": true,
+            "default": "today",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "bank",
+            "label": "Bank Account",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "banks",
+            "options": []
+        }
+    ],
+    "columns": [
+        {
+            "key": "bank_name",
+            "label": "Bank",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "account_no",
+            "label": "Account No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "opening_balance",
+            "label": "Opening Balance",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "money_in",
+            "label": "Money In",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "money_out",
+            "label": "Money Out",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "bank_charges",
+            "label": "Bank Charges (in Out)",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "closing_balance",
+            "label": "Closing Balance",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "unpresented_cheques",
+            "label": "Unpresented Cheques",
+            "align": "right",
+            "format": "number",
+            "total": true
+        },
+        {
+            "key": "unpresented_amount",
+            "label": "Unpresented Amount",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "available_balance",
+            "label": "Available Balance",
+            "align": "right",
+            "format": "money",
+            "total": true
+        }
+    ],
+    "layout": {
+        "page_size": "A4",
+        "orientation": "auto",
+        "margins": "normal",
+        "font_size": "normal",
+        "wrap_text": true,
+        "table_lines": "grid",
+        "header": {
+            "show_company": true,
+            "show_branch": false,
+            "text": "",
+            "align": "center",
+            "show_filters": true,
+            "repeat": false
+        },
+        "footer": {
+            "text": "",
+            "show_generated": true,
+            "show_page_numbers": true
+        },
+        "colors": {
+            "title": "#0F172A",
+            "header_bg": "#F1F5F9",
+            "header_text": "#334155",
+            "stripe_bg": "",
+            "border": "#E2E8F0"
+        }
+    },
+    "is_published": true,
+    "sort_order": 2
+}

@@ -3,6 +3,7 @@ export interface SupplierOption {
   Code: string;
   name: string;
   phone: string | null;
+  address?: string | null;
 }
 
 export interface PurchaseItemOption {
@@ -15,6 +16,16 @@ export interface PurchaseItemOption {
   is_serialized: boolean;
   standard_purchase_price: string | number;
   standard_sales_price: string | number;
+  wholesale_enabled?: boolean;
+  standard_wholesale_price?: string | number | null;
+  retail_min_qty?: number | null;
+  retail_max_qty?: number | null;
+  retail_min_price?: string | number | null;
+  retail_max_price?: string | number | null;
+  wholesale_min_qty?: number | null;
+  wholesale_max_qty?: number | null;
+  wholesale_min_price?: string | number | null;
+  wholesale_max_price?: string | number | null;
 }
 
 export interface PurchaseStore {
@@ -70,6 +81,7 @@ export interface PurchaseReceiptDetail {
   barcode_print_count?: number;
   barcode_printed_by?: string | null;
   item?: PurchaseItemOption;
+  return_details?: { qty: number; serial_numbers?: string[] | null }[];
 }
 
 /** A GRN line as listed in Barcode Printing. */
@@ -99,11 +111,64 @@ export interface PurchaseReceipt {
   discount_value?: string | number;
   Net_Amount: string | number;
   paid_amount: string | number;
+  returned_amount?: string | number;
+  cash_payment?: string | number;
+  credit_payment?: string | number;
+  cheque_payment?: string | number;
   payment_status: 'unpaid' | 'partial' | 'paid';
+  UID?: string | null;
   supplier?: SupplierOption;
   store?: PurchaseStore;
   order?: PurchaseOrder;
   details: PurchaseReceiptDetail[];
+  allocations?: {
+    id: number;
+    payment_no: string;
+    purchase_invoice_no: string;
+    amount_allocated: string | number;
+    payment?: {
+      id: number;
+      Payment_no: string;
+      Payment_date: string;
+      Payment_Amount: string | number;
+      Payment_note?: string | null;
+      cash_payment?: string | number;
+      cheque_payment?: string | number;
+      card_payment?: string | number;
+      bank_transfer?: string | number;
+    };
+  }[];
+}
+
+export interface PurchaseReturnDetail {
+  id: number;
+  purchase_detail_id: number;
+  item_code: string;
+  batch_no: string | null;
+  qty: number;
+  unit_cost: string | number;
+  amount: string | number;
+  serial_numbers?: string[] | null;
+  item?: PurchaseItemOption;
+}
+
+export interface PurchaseReturn {
+  id: number;
+  return_no: string;
+  return_date: string;
+  grn_no: string;
+  supplier_code: string;
+  store_id: number | null;
+  reason: string | null;
+  total_amount: string | number;
+  payable_adjustment: string | number;
+  refund_amount: string | number;
+  refund_method: 'cash' | 'bank_transfer' | null;
+  UID?: string | null;
+  supplier?: SupplierOption;
+  store?: PurchaseStore;
+  purchase?: Pick<PurchaseReceipt, 'id' | 'Invoice_no' | 'Invoice_date' | 'Ref_no'> | null;
+  details: PurchaseReturnDetail[];
 }
 
 export interface OutstandingInvoice {
@@ -149,12 +214,93 @@ export interface SupplierPayment {
     account_no: string;
   } | null;
   allocations: SupplierPaymentAllocation[];
+  status?: 'posted' | 'cancelled';
+  edit_count?: number;
+  last_edit_reason?: string | null;
+  last_edited_by?: string | null;
+  last_edited_at?: string | null;
+  cancel_reason?: string | null;
+  cancelled_by?: string | null;
+  cancelled_at?: string | null;
+  UID?: string | null;
+  cheques?: SupplierPaymentCheque[];
+  revisions?: SupplierPaymentRevision[];
+}
+
+export interface SupplierPaymentCheque {
+  id: number;
+  bank: string;
+  branch_code: string | null;
+  cheques_no: string;
+  acc_no: string;
+  release_date: string | null;
+  amount: string | number;
+  status: string;
+  source_bank_detail_id?: number | null;
+  source_bank_branch_id?: number | null;
+  source_branch?: { id: number; branch_name: string; branch_code: string } | null;
+}
+
+export interface SupplierPaymentRevision {
+  id: number;
+  revision_no: number;
+  action: 'created' | 'edited' | 'cancelled';
+  reason: string | null;
+  UID: string | null;
+  created_at: string | null;
+  snapshot: {
+    payment_date?: string;
+    amount?: number;
+    cash?: number;
+    card?: number;
+    cheque?: number;
+    bank_transfer?: number;
+    note?: string | null;
+    allocations?: { invoice_no: string; amount: number }[];
+    cheques?: { cheque_no: string; bank: string; amount: number; status: string }[];
+  } | null;
+}
+
+export interface SupplierPaymentCorrectionCheck {
+  payment_id: number;
+  payment_no: string;
+  can_edit: boolean;
+  can_cancel: boolean;
+  blockers: string[];
+  day_closed: boolean;
+  can_override_closed_day: boolean;
+}
+
+export interface SupplierPaymentStatementRow extends SupplierPayment {
+  running_total: number;
+}
+
+export interface SupplierPaymentStatement {
+  supplier: SupplierOption;
+  date_from: string | null;
+  date_to: string | null;
+  summary: {
+    payment_count: number;
+    cancelled_count: number;
+    total_paid: number;
+    cash: number;
+    card: number;
+    cheque: number;
+    bank_transfer: number;
+    pending_cheques: number;
+    total_purchases: number;
+    current_outstanding: number;
+  };
+  payments: SupplierPaymentStatementRow[];
 }
 
 export function numeric(value: string | number | null | undefined): number {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
 }
+
+/** Round a money amount to 2 decimal places. */
+export const round2 = (value: number) => Math.round(value * 100) / 100;
 
 export function dateInputValue(date = new Date()): string {
   const offset = date.getTimezoneOffset();

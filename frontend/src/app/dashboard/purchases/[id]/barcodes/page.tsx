@@ -8,6 +8,7 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import type { PurchaseReceipt } from '@/lib/purchases';
 import { BarcodeLabel } from '@/components/barcode-label';
 import { PrintConfirmDialog } from '@/components/print-confirm-dialog';
+import { printWithAnimation } from '@/components/print-animation';
 import {
   buildLabels,
   DEFAULT_LABEL_PRESET_ID,
@@ -71,16 +72,15 @@ export default function GrnBarcodeLabelsPage() {
     if (new URLSearchParams(window.location.search).get('auto') !== '1') return;
 
     const timer = window.setTimeout(() => {
-      window.print();
       hasPrinted.current = true;
-      setConfirmingPrint(true);
+      void printWithAnimation().then(() => setConfirmingPrint(true));
     }, 350);
 
     return () => window.clearTimeout(timer);
   }, [labels]);
 
-  const printLabels = () => {
-    window.print();
+  const printLabels = async () => {
+    await printWithAnimation();
     setPrintError(null);
     setConfirmingPrint(true);
   };
@@ -133,7 +133,7 @@ export default function GrnBarcodeLabelsPage() {
     <div className="mx-auto w-fit print:w-auto">
       <style>{`
         @media print {
-          @page { size: A4; margin: 0; }
+          @page { size: A4; margin: 0.01mm; }
           :root { --print-margin: 0; }
         }
       `}</style>
@@ -236,10 +236,11 @@ export default function GrnBarcodeLabelsPage() {
       {pages.map((cells, pageIndex) => (
         <section
           key={pageIndex}
-          className="mb-6 overflow-hidden bg-white shadow-sm ring-1 ring-slate-200 print:mb-0 print:shadow-none print:ring-0"
+          className="paper mb-6 overflow-hidden bg-white shadow-sm ring-1 ring-slate-200 print:mb-0 print:shadow-none print:ring-0"
           style={{
             width: '210mm',
-            height: '297mm',
+            // Just under A4 so the 0.01mm page margin cannot spill onto a blank page.
+            height: '296.8mm',
             paddingTop: `${preset.marginTop}mm`,
             paddingLeft: `${preset.marginLeft}mm`,
             breakAfter: pageIndex < pages.length - 1 ? 'page' : 'auto',

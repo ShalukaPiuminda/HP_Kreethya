@@ -19,6 +19,11 @@ class AreaController extends BranchScopedCrudController
         return 'area';
     }
 
+    protected function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     protected function rules(?Model $model = null): array
     {
         return [
@@ -46,6 +51,13 @@ class AreaController extends BranchScopedCrudController
         if ($model->routes()->exists()) {
             return $this->errorResponse(
                 'Move or delete the routes in this area before deleting it.',
+                422
+            );
+        }
+
+        if ($model->customers()->exists()) {
+            return $this->errorResponse(
+                'Change the area of the customers in this area before deleting it.',
                 422
             );
         }

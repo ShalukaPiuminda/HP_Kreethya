@@ -3,23 +3,30 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, MessageSquareText, Send } from 'lucide-react';
 import { OperationField, OperationNotice } from '@/components/operation-ui';
+import { MobileInput } from '@/components/mobile-input';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
 
-type TemplateKey = 'payment' | 'invoice_payment' | 'advance' | 'arrears' | 'reminder';
+type TemplateKey = 'sale' | 'credit_sale' | 'down_payment' | 'payment' | 'invoice_payment' | 'advance' | 'arrears' | 'reminder';
 
 interface SmsSettings {
   company_name: string;
   send_payment: boolean;
   send_arrears: boolean;
   send_reminder: boolean;
+  send_sale: boolean;
+  send_credit_sale: boolean;
+  send_down_payment: boolean;
   reminder_days_before: number;
   arrears_repeat_days: number;
   templates: Record<TemplateKey, string>;
 }
 
 const TEMPLATE_LABELS: Record<TemplateKey, { label: string; help: string }> = {
-  payment: { label: 'HP payment received', help: 'Installment, down payment and pay-at-once. Sent immediately.' },
+  sale: { label: 'Invoice (cash sale)', help: 'Sent when a fully paid sales invoice is created.' },
+  credit_sale: { label: 'Credit sale', help: 'Sent when a sales invoice with a credit balance is created.' },
+  down_payment: { label: 'Down payment received', help: 'Sent when a hire purchase agreement is created.' },
+  payment: { label: 'HP payment received', help: 'Installment and pay-at-once receipts. Sent immediately.' },
   invoice_payment: { label: 'Invoice payment received', help: 'Customer payments against sales invoices. Sent immediately.' },
   advance: { label: 'Advance received', help: 'Customer advance payments. Sent immediately.' },
   arrears: { label: 'Arrears (overdue)', help: 'Daily job + manual "Send reminder" button.' },
@@ -145,6 +152,9 @@ export function SmsSettingsForm({ settingsUrl, testUrl, showEnvHint = false, rea
 
           <div className="flex flex-wrap gap-5 text-sm font-medium text-slate-700">
             {([
+              ['send_sale', 'Invoice SMS'],
+              ['send_credit_sale', 'Credit sale SMS'],
+              ['send_down_payment', 'Down payment SMS'],
               ['send_payment', 'Payment receipts'],
               ['send_arrears', 'Automatic arrears SMS'],
               ['send_reminder', 'Due-date reminders'],
@@ -194,7 +204,7 @@ export function SmsSettingsForm({ settingsUrl, testUrl, showEnvHint = false, rea
       {!readOnly && (
       <form onSubmit={sendTest} className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:grid-cols-[1fr_2fr_auto] md:items-end">
         <OperationField label="Test phone number" required>
-          <input className={inputClass} placeholder="07XXXXXXXX" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} required />
+          <MobileInput className={inputClass} value={testPhone} onChange={setTestPhone} required />
         </OperationField>
         <OperationField label="Message" required>
           <input className={inputClass} maxLength={480} value={testMessage} onChange={(e) => setTestMessage(e.target.value)} required />

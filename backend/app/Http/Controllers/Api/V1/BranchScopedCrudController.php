@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Services\Sms\NotifyLkClient;
+use App\Rules\SriLankanNic;
+use App\Rules\SriLankanPhone;
 use App\Support\Nic;
+use App\Support\Phone;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
@@ -12,6 +14,8 @@ use Illuminate\Http\Request;
 
 abstract class BranchScopedCrudController extends BaseController
 {
+    protected const ALL_RECORDS_LIMIT = 5000;
+
     abstract protected function modelClass(): string;
 
     abstract protected function rules(?Model $model = null): array;
@@ -24,6 +28,15 @@ abstract class BranchScopedCrudController extends BaseController
     protected function branchScoped(): bool
     {
         return true;
+    }
+
+    /**
+     * A master shared by every branch (items, customers, …): every branch lists and edits the
+     * same rows. New rows still record the branch that created them in BC.
+     */
+    protected function sharedAcrossBranches(): bool
+    {
+        return false;
     }
 
     protected function relationships(): array
@@ -53,9 +66,16 @@ abstract class BranchScopedCrudController extends BaseController
 
     protected function prepareValidatedData(array $validated, ?Model $model = null): array
     {
-        foreach (['NIC', 'phone', 'email'] as $field) {
+        foreach (['NIC', 'nic', 'email'] as $field) {
             if (isset($validated[$field]) && is_string($validated[$field])) {
                 $validated[$field] = trim($validated[$field]);
+            }
+        }
+
+        // Store phone numbers in one form (0771234567), so searches and SMS find them.
+        foreach (['phone', 'phone2'] as $field) {
+            if (array_key_exists($field, $validated) && ($validated[$field] === null || is_string($validated[$field]))) {
+                $validated[$field] = Phone::normalise($validated[$field]);
             }
         }
 
@@ -79,78 +99,49 @@ abstract class BranchScopedCrudController extends BaseController
      * When editing, an unchanged NIC is not re-checked, so records created
      * before this rule can still have their other details updated.
      * $optional: the NIC may be left empty, but must be valid when entered.
+     * $column:   the model attribute holding the NIC ('NIC', or 'nic' for seizers).
      */
-    protected function nicRules(bool $required, ?Model $model = null, bool $optional = false): array
+    protected function nicRules(bool $required, ?Model $model = null, bool $optional = false, string $column = 'NIC'): array
     {
         return [
             $optional ? 'nullable' : ($required ? 'required' : 'sometimes'),
             'string',
             'max:15',
-            function (string $attribute, mixed $value, callable $fail) use ($model): void {
-                if ($model !== null && Nic::normalise((string) $value) === Nic::normalise((string) $model->NIC)) {
-                    return;
-                }
-
-                if (! Nic::isValid((string) $value)) {
-                    $fail('Enter a valid NIC: 9 digits followed by V or X (e.g. 901234567V), or 12 digits (e.g. 199012304567).');
-                }
-            },
+            new SriLankanNic($model?->getAttribute($column)),
         ];
     }
 
     /**
-     * Normalise the NIC (no spaces, uppercase V/X) before validation, so the
+     * Normalise NICs (no spaces, uppercase V/X) before validation, so the
      * format and uniqueness checks see the value that will be stored.
      */
     protected function normaliseRequest(Request $request): void
     {
-        if (is_string($request->input('NIC'))) {
-            $nic = Nic::normalise($request->input('NIC'));
-            // An empty NIC is stored as NULL: many NULLs are allowed by the unique index, '' is not.
-            $request->merge(['NIC' => $nic === '' ? null : $nic]);
+        foreach (['NIC', 'nic'] as $field) {
+            if (is_string($request->input($field))) {
+                $nic = Nic::normalise($request->input($field));
+                // An empty NIC is stored as NULL: many NULLs are allowed by the unique index, '' is not.
+                $request->merge([$field => $nic === '' ? null : $nic]);
+            }
         }
     }
 
-    protected function phoneRules(): array
+    /**
+     * Sri Lankan phone number, mobile or landline (e.g. 0771234567 or 0112345678).
+     * Stored as 0XXXXXXXXX. An unchanged value on edit is not re-checked.
+     */
+    protected function phoneRules(?Model $model = null, string $column = 'phone'): array
     {
-        return [
-            'nullable',
-            'string',
-            'max:25',
-            function (string $attribute, mixed $value, callable $fail): void {
-                if ($value === null || $value === '') {
-                    return;
-                }
-
-                $digits = preg_replace('/\D+/', '', (string) $value) ?? '';
-
-                if (strlen($digits) < 8) {
-                    $fail('The '.$attribute.' must contain at least 8 digits.');
-                }
-            },
-        ];
+        return ['nullable', 'string', 'max:25', SriLankanPhone::any($model?->getAttribute($column))];
     }
 
     /**
-     * Sri Lankan mobile number (used for customer SMS), e.g. 0771234567 or +94771234567.
+     * Sri Lankan mobile number (07XXXXXXXX), needed for SMS.
+     * Stored as 07XXXXXXXX. An unchanged value on edit is not re-checked.
      */
-    protected function mobilePhoneRules(): array
+    protected function mobilePhoneRules(?Model $model = null, string $column = 'phone'): array
     {
-        return [
-            'nullable',
-            'string',
-            'max:25',
-            function (string $attribute, mixed $value, callable $fail): void {
-                if ($value === null || $value === '') {
-                    return;
-                }
-
-                $normalised = NotifyLkClient::normalisePhone((string) $value);
-                if (!$normalised || $normalised[2] !== '7') {
-                    $fail('Enter a valid Sri Lankan mobile number, e.g. 0771234567 or +94771234567.');
-                }
-            },
-        ];
+        return ['nullable', 'string', 'max:25', SriLankanPhone::mobile($model?->getAttribute($column))];
     }
 
     /**
@@ -159,6 +150,15 @@ abstract class BranchScopedCrudController extends BaseController
     protected function performUpdate(Model $record, array $validated): void
     {
         $record->update($validated);
+    }
+
+    /**
+     * Adjust records before they are sent (index, show, store, update). Default: unchanged.
+     *
+     * @param  iterable<int, Model>  $records
+     */
+    protected function presentRecords(iterable $records): void
+    {
     }
 
     protected function beforeDelete(Model $model): ?JsonResponse
@@ -171,7 +171,7 @@ abstract class BranchScopedCrudController extends BaseController
         $modelClass = $this->modelClass();
         $query = $modelClass::query();
 
-        if ($this->branchScoped()) {
+        if ($this->branchScoped() && ! $this->sharedAcrossBranches()) {
             $query->where('BC', $this->branchCode());
         }
 
@@ -196,15 +196,28 @@ abstract class BranchScopedCrudController extends BaseController
         return auth()->user()->BC;
     }
 
+    /**
+     * Alternative spellings of the search text; a row matches when any searchable column contains any of them.
+     *
+     * @return array<int, string>
+     */
+    protected function searchTerms(string $search): array
+    {
+        return [$search];
+    }
+
     public function index(Request $request): JsonResponse
     {
         $query = $this->query();
         $search = trim((string) $request->query('search', ''));
 
         if ($search !== '' && $this->searchableColumns() !== []) {
-            $query->where(function (Builder $searchQuery) use ($search) {
+            $terms = array_values(array_unique(array_filter($this->searchTerms($search), fn ($term) => $term !== '')));
+            $query->where(function (Builder $searchQuery) use ($terms) {
                 foreach ($this->searchableColumns() as $column) {
-                    $searchQuery->orWhere($column, 'like', "%{$search}%");
+                    foreach ($terms as $term) {
+                        $searchQuery->orWhere($column, 'like', "%{$term}%");
+                    }
                 }
             });
         }
@@ -215,16 +228,23 @@ abstract class BranchScopedCrudController extends BaseController
         );
 
         if ($request->boolean('all')) {
+            // Hard ceiling so ?all=1 on a large table (customers, items) cannot
+            // pull the whole table into memory. Dropdown masters stay far below it.
+            $records = $query->limit(self::ALL_RECORDS_LIMIT)->get();
+            $this->presentRecords($records);
+
             return $this->successResponse(
-                $query->get(),
+                $records,
                 ucfirst($this->resourceName()).' records retrieved successfully.'
             );
         }
 
         $perPage = max(1, min((int) $request->query('per_page', 50), 100));
+        $page = $query->paginate($perPage);
+        $this->presentRecords($page->getCollection());
 
         return $this->paginatedResponse(
-            $query->paginate($perPage),
+            $page,
             ucfirst($this->resourceName()).' records retrieved successfully.'
         );
     }
@@ -239,6 +259,8 @@ abstract class BranchScopedCrudController extends BaseController
                 404
             );
         }
+
+        $this->presentRecords([$record]);
 
         return $this->successResponse(
             $record,
@@ -256,6 +278,7 @@ abstract class BranchScopedCrudController extends BaseController
         $record = $modelClass::create($validated);
         $record->load($this->relationships());
         $record->loadCount($this->relationshipCounts());
+        $this->presentRecords([$record]);
 
         return $this->successResponse(
             $record,
@@ -284,6 +307,7 @@ abstract class BranchScopedCrudController extends BaseController
         $this->performUpdate($record, $validated);
         $record->load($this->relationships());
         $record->loadCount($this->relationshipCounts());
+        $this->presentRecords([$record]);
 
         return $this->successResponse(
             $record,

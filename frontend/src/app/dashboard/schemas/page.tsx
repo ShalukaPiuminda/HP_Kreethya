@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
 import type { HpDocumentChargeRange } from '@/lib/hp';
+import { useAuth } from '@/lib/auth-context';
 
 interface SchemeRecord extends CrudRecord {
   SchemaType: string;
@@ -32,14 +33,21 @@ interface SchemeRecord extends CrudRecord {
   PanaltyCharage: string;
   GracePeriodDays: number;
   IncludeDocumentCharge: boolean | number;
+  InterestOnDocumentCharge?: boolean | number;
   DownpaymentRequired: boolean | number;
   CollectFirstInstallment: boolean | number;
+  /** Built-in Custom scheme: cannot be deleted or renamed; its values load into the HP form. */
+  is_custom?: boolean | number;
 }
 
 const isOn = (value: unknown) =>
   value === true || value === 1 || value === '1' || value === 'true';
 
 export default function SchemasPage() {
+  // Developer switch: rate is monthly (x installments) or a flat total rate.
+  const { featureEnabled } = useAuth();
+  const monthly = featureEnabled('hp_monthly_interest');
+  const interestOnDocFeature = featureEnabled('hp_interest_on_document_charge');
   return (
     <CrudWorkspace<SchemeRecord>
       title="Hire Purchase Schemes"
@@ -61,11 +69,13 @@ export default function SchemasPage() {
         DocumentChargeAmount: '',
         ranges_json: '[]',
         IncludeDocumentCharge: '1',
+        InterestOnDocumentCharge: '0',
         PanaltyCharage: '',
         GracePeriodDays: '5',
         CollectFirstInstallment: '0',
       }}
       searchKeys={['SchemaType']}
+      canDeleteRecord={(record) => !isOn(record.is_custom)}
       transformRecords={(records) =>
         records.map((record) => ({
           ...record,
@@ -77,6 +87,7 @@ export default function SchemasPage() {
         const next = { ...payload };
         next.DownpaymentRequired = isOn(next.DownpaymentRequired);
         next.IncludeDocumentCharge = isOn(next.IncludeDocumentCharge);
+        next.InterestOnDocumentCharge = isOn(next.InterestOnDocumentCharge);
         next.CollectFirstInstallment = isOn(next.CollectFirstInstallment);
 
         if (next.DownpaymentRequired === false) {
@@ -186,13 +197,14 @@ export default function SchemasPage() {
         { name: 'SchemaType', label: 'Scheme Name' },
         { name: 'DownpaymentRequired', label: 'Down Payment Required', type: 'toggle' },
         { name: 'DownpaymentPrecentage', label: 'Down Payment %', type: 'number' },
-        { name: 'InstallmentRate', label: 'Interest Rate %', type: 'number' },
+        { name: 'InstallmentRate', label: monthly ? 'Monthly Interest Rate %' : 'Interest Rate %', type: 'number' },
         { name: 'NoOfInstallment', label: 'Installments', type: 'number' },
         { name: 'DocumentChargeType', label: 'Document Charge Type' },
         { name: 'DocumentCharagePrecentage', label: 'Document Charge %', type: 'number' },
         { name: 'DocumentChargeAmount', label: 'Fixed Document Charge', type: 'number' },
         { name: 'ranges_json', label: 'Ranges', type: 'hidden' },
         { name: 'IncludeDocumentCharge', label: 'In Capital', type: 'toggle' },
+        { name: 'InterestOnDocumentCharge', label: 'Interest On Document Charge', type: 'toggle' },
         { name: 'PanaltyCharage', label: 'Penalty %', type: 'number' },
         { name: 'GracePeriodDays', label: 'Grace Period Days', type: 'number' },
         { name: 'CollectFirstInstallment', label: 'Collect 1st Inst', type: 'toggle' },
@@ -204,10 +216,15 @@ export default function SchemasPage() {
           render: (record) => (
             <div>
               <span className="font-semibold text-slate-900">
-                {record.SchemaType}
+                {isOn(record.is_custom) ? 'Custom' : record.SchemaType}
               </span>
+              {isOn(record.is_custom) && (
+                <span className="ml-2 inline-flex items-center rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-100">
+                  Built-in · editable in HP form
+                </span>
+              )}
               <div className="text-xs text-slate-500">
-                {record.NoOfInstallment} months @ {record.InstallmentRate}% interest
+                {isOn(record.is_custom) ? 'Defaults: ' : ''}{record.NoOfInstallment} months @ {record.InstallmentRate}% interest{monthly ? ' per month' : ''}
               </div>
             </div>
           ),
@@ -228,8 +245,8 @@ export default function SchemasPage() {
         },
         {
           key: 'InstallmentRate',
-          label: 'Interest Rate',
-          render: (record) => `${record.InstallmentRate}%`,
+          label: monthly ? 'Monthly Interest' : 'Interest Rate',
+          render: (record) => (monthly ? `${record.InstallmentRate}% / month` : `${record.InstallmentRate}%`),
         },
         {
           key: 'NoOfInstallment',
@@ -241,9 +258,11 @@ export default function SchemasPage() {
           label: 'Doc Charge',
           render: (record) => {
             const type = record.DocumentChargeType || 'percentage';
-            const suffix = isOn(record.IncludeDocumentCharge)
-              ? 'in capital'
-              : 'upfront';
+            const suffix = interestOnDocFeature && isOn(record.InterestOnDocumentCharge)
+              ? 'in capital + interest'
+              : isOn(record.IncludeDocumentCharge)
+                ? 'in capital'
+                : 'upfront';
 
             if (type === 'fixed') {
               return (
@@ -320,14 +339,20 @@ function SchemeCustomForm({
   saving: boolean;
   onCancel: () => void;
 }) {
+  const { featureEnabled } = useAuth();
+  const monthly = featureEnabled('hp_monthly_interest');
+  const interestOnDocFeature = featureEnabled('hp_interest_on_document_charge');
   const update = (key: string, val: string) =>
     setValues((prev) => ({ ...prev, [key]: val }));
 
   const toggle = (key: string) =>
     setValues((prev) => ({ ...prev, [key]: isOn(prev[key]) ? '0' : '1' }));
 
+  const isCustom = isOn(editingRecord?.is_custom);
   const dpRequired = isOn(values.DownpaymentRequired);
-  const docInCapital = isOn(values.IncludeDocumentCharge);
+  const interestOnDoc = interestOnDocFeature && isOn(values.InterestOnDocumentCharge);
+  // Interest on the document charge needs it in the balance, so it is always financed then.
+  const docInCapital = interestOnDoc || isOn(values.IncludeDocumentCharge);
   const collectFirst = isOn(values.CollectFirstInstallment);
   const docChargeType =
     (values.DocumentChargeType as 'percentage' | 'fixed' | 'range') ||
@@ -372,10 +397,16 @@ function SchemeCustomForm({
                   type="text"
                   required
                   placeholder="e.g. 12 Month Standard Scheme"
-                  value={values.SchemaType}
+                  value={isCustom ? 'Custom' : values.SchemaType}
+                  disabled={isCustom}
                   onChange={(e) => update('SchemaType', e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                 />
+                {isCustom && (
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    Built-in scheme. These values are the defaults loaded into the HP form when Custom is selected, and can be changed there for each agreement.
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3.5">
@@ -402,7 +433,7 @@ function SchemeCustomForm({
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Interest Rate <span className="text-rose-500">*</span>
+                    {monthly ? 'Monthly Interest Rate' : 'Interest Rate'} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
                     <input
@@ -635,8 +666,10 @@ function SchemeCustomForm({
                   type="button"
                   role="switch"
                   aria-checked={docInCapital}
+                  aria-label="Add charge to financed capital"
+                  disabled={interestOnDoc}
                   onClick={() => toggle('IncludeDocumentCharge')}
-                  className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
+                  className={`disabled:cursor-not-allowed disabled:opacity-60 relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
                     docInCapital ? 'bg-indigo-600' : 'bg-slate-300'
                   }`}
                 >
@@ -647,6 +680,38 @@ function SchemeCustomForm({
                   />
                 </button>
               </div>
+
+              {interestOnDocFeature && (
+                <div className="flex items-start justify-between gap-4 rounded-xl border border-indigo-200/80 bg-white p-3.5 shadow-2xs">
+                  <div className="min-w-0">
+                    <span className="block text-xs font-bold text-slate-900">
+                      Interest on document charge
+                    </span>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {interestOnDoc
+                        ? 'Interest is calculated on the balance after down payment + document charge.'
+                        : 'Interest is calculated on the balance after down payment only.'}
+                      {isCustom && ' Can be changed on each agreement.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={interestOnDoc}
+                    aria-label="Interest on document charge"
+                    onClick={() => toggle('InterestOnDocumentCharge')}
+                    className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
+                      interestOnDoc ? 'bg-indigo-600' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition ${
+                        interestOnDoc ? 'translate-x-5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
 
               {/* Mode Selector Radio Cards */}
               <div>
@@ -810,7 +875,7 @@ function SchemeCustomForm({
             </span>
             <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200">
               <Percent className="h-3.5 w-3.5 text-indigo-600" />
-              {values.InstallmentRate || 0}% Interest
+              {values.InstallmentRate || 0}% Interest{monthly ? ' / month' : ''}
             </span>
             <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200">
               <Coins className="h-3.5 w-3.5 text-emerald-600" />
@@ -826,7 +891,7 @@ function SchemeCustomForm({
                 : docChargeType === 'range'
                 ? `Tiered (${rangesCount} tiers)`
                 : `${values.DocumentCharagePrecentage || 0}%`}{' '}
-              · {docInCapital ? 'in capital' : 'upfront'}
+              · {interestOnDoc ? 'in capital + interest' : docInCapital ? 'in capital' : 'upfront'}
             </span>
             {collectFirst && (
               <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 shadow-2xs ring-1 ring-emerald-200">

@@ -21,7 +21,7 @@ class SalesmanController extends BranchScopedCrudController
     {
         return [
             'name' => [$model ? 'sometimes' : 'required', 'string', 'max:100'],
-            'phone' => $this->phoneRules(),
+            'phone' => $this->mobilePhoneRules($model),
         ];
     }
 

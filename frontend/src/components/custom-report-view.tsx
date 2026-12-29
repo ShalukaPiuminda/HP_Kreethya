@@ -22,6 +22,7 @@ import {
   type PublishedCustomReport,
 } from '@/lib/custom-reports';
 import { SearchSelect } from '@/components/search-select';
+import { useBranchScope } from '@/lib/branch-scope';
 
 /** Table colours from a report layout. */
 export function layoutTheme(layout: CustomReportLayout): ReportTableTheme {
@@ -254,15 +255,18 @@ export function CustomReportView({
   const knownTotal = useRef<number | null>(null);
   const knownTotals = useRef<CustomReportResult['totals']>(null);
   const requestId = useRef(0);
+  // Managers may run the report over several branches (read only).
+  const { param: branchParam } = useBranchScope();
 
   const missingRequired = report.parameters.some((param) => param.required && !values[param.name]);
 
   const queryFor = useCallback((filters: Record<string, string>, extra: Record<string, string>) => {
     return new URLSearchParams({
       ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== '')),
+      ...(branchParam ? { branches: branchParam } : {}),
       ...extra,
     }).toString();
-  }, []);
+  }, [branchParam]);
 
   const load = useCallback(
     async (filters: Record<string, string>, next: ViewState, recount: boolean) => {

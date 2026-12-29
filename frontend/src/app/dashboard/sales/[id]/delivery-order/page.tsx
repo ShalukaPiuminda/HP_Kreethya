@@ -7,6 +7,9 @@ import { useParams } from 'next/navigation';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { displayDate } from '@/lib/purchases';
 import type { SalesInvoice } from '@/lib/sales';
+import { printPageCss, usePrintSize } from '@/lib/print-settings';
+import { CustomPrint, usePrintDesign } from '@/components/print-design/custom-print';
+import { salesData } from '@/lib/print-design/data';
 
 interface CompanyProfile {
   id: number;
@@ -34,6 +37,8 @@ export default function SalesDeliveryOrderPage() {
   const params = useParams<{ id: string }>();
   const [payload, setPayload] = useState<InvoicePrintPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const paper = usePrintSize('sales_delivery_order');
+  const design = usePrintDesign('sales_delivery_order');
   const hasPrinted = useRef(false);
 
   useEffect(() => {
@@ -52,7 +57,7 @@ export default function SalesDeliveryOrderPage() {
   }, [params.id]);
 
   useEffect(() => {
-    if (!payload || hasPrinted.current) return;
+    if (!payload || !design.canPrint || hasPrinted.current) return;
 
     const timer = window.setTimeout(() => {
       window.print();
@@ -60,7 +65,7 @@ export default function SalesDeliveryOrderPage() {
     }, 350);
 
     return () => window.clearTimeout(timer);
-  }, [payload]);
+  }, [payload, design.canPrint]);
 
   if (error) {
     return <div className="rounded-xl bg-rose-50 p-5 text-rose-700">{error}</div>;
@@ -74,7 +79,8 @@ export default function SalesDeliveryOrderPage() {
   const totalQty = invoice.details.reduce((sum, detail) => sum + Number(detail.QTY || 0), 0);
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-5xl print:max-w-none">
+      <style>{`@media print { ${printPageCss(paper)} }`}</style>
       <div className="mb-5 flex items-center justify-between print:hidden">
         <Link href="/dashboard/sales" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600">
           <ArrowLeft className="h-4 w-4" />
@@ -86,7 +92,8 @@ export default function SalesDeliveryOrderPage() {
         </button>
       </div>
 
-      <article className="min-h-[1100px] bg-white p-10 text-slate-950 shadow-sm ring-1 ring-slate-200 print:min-h-0 print:p-0 print:shadow-none print:ring-0">
+      <CustomPrint state={design} documents={() => [salesData(invoice)]}>
+      <article className="paper min-h-[1100px] bg-white p-10 text-slate-950 shadow-sm ring-1 ring-slate-200 print:min-h-0 print:p-0 print:shadow-none print:ring-0">
         <header className="flex items-start justify-between border-b-2 border-slate-900 pb-6">
           <div>
             <div className="text-2xl font-black tracking-tight">
@@ -189,6 +196,7 @@ export default function SalesDeliveryOrderPage() {
           System generated on {new Date().toLocaleString('en-LK')} · {invoice.Invoice_no}
         </footer>
       </article>
+      </CustomPrint>
     </div>
   );
 }

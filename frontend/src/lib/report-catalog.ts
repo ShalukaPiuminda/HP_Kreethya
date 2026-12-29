@@ -3,6 +3,7 @@ import type { PublishedCustomReport } from '@/lib/custom-reports';
 export type BuiltInReportKey =
   | 'overview'
   | 'trial'
+  | 'balance-sheet'
   | 'day-end'
   | 'stock-in-hand'
   | 'bin-card'
@@ -23,6 +24,7 @@ export interface BuiltInReport {
 export const BUILT_IN_REPORTS: BuiltInReport[] = [
   { key: 'overview', name: 'Overview', category: null, description: 'Sales, purchases, collections and cash position for a period.' },
   { key: 'trial', name: 'Trial Balance', category: 'Financial', description: 'Debit and credit balances of every account as of a date.' },
+  { key: 'balance-sheet', name: 'Balance Sheet', category: 'Financial', description: 'Assets, liabilities and equity as at a date, in report, account, net assets, comparative and common-size formats.' },
   { key: 'cash-in-out', name: 'Cash In / Out', category: 'Financial', description: 'Cash and bank movements with running balance.' },
   { key: 'day-end', name: 'Day End', category: 'Financial', description: 'Closed business days and their balances.' },
   { key: 'stock-in-hand', name: 'Stock In Hand', category: 'Inventory', description: 'Current stock by item, store, batch and serial.' },

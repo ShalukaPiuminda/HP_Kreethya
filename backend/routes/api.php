@@ -28,11 +28,39 @@ Route::middleware('auth:sanctum')->group(function () {
     // Auth
     Route::post('/v1/logout', [App\Http\Controllers\Api\V1\Auth\AuthController::class, 'logout']);
     Route::get('/v1/user', [App\Http\Controllers\Api\V1\Auth\AuthController::class, 'user']);
+    Route::post('/v1/switch-branch', [App\Http\Controllers\Api\V1\Auth\AuthController::class, 'switchBranch'])
+        ->middleware('throttle:30,1');
     Route::get('/v1/features', [App\Http\Controllers\Api\V1\DeveloperController::class, 'enabledFeatures']);
+    Route::get('/v1/print-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'printSettings']);
+    Route::get('/v1/print-designs/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'active']);
+
+    Route::prefix('v1/print-designer')->middleware(['feature:print_designer', 'role.permission:print-designer,can_update'])->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'index']);
+        Route::get('/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'show']);
+        Route::put('/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'update']);
+        Route::delete('/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'destroy'])
+            ->middleware('role.permission:print-designer,can_delete');
+    });
+
+    // Number Formats: user-defined agreement / invoice numbering (no format = standard numbering)
+    Route::prefix('v1/number-formats')->middleware('feature:number_formats')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\V1\DocumentNumberFormatController::class, 'index'])
+            ->middleware('role.permission:number-format,can_read');
+        Route::post('/{document}/preview', [App\Http\Controllers\Api\V1\DocumentNumberFormatController::class, 'preview'])
+            ->middleware('role.permission:number-format,can_read');
+        Route::put('/{document}', [App\Http\Controllers\Api\V1\DocumentNumberFormatController::class, 'update'])
+            ->middleware('role.permission:number-format,can_update');
+        Route::delete('/{document}', [App\Http\Controllers\Api\V1\DocumentNumberFormatController::class, 'destroy'])
+            ->middleware('role.permission:number-format,can_delete');
+    });
 
     // Push notification device tokens
     Route::post('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'store']);
     Route::delete('/v1/device-tokens', [App\Http\Controllers\Api\V1\DeviceTokenController::class, 'destroy']);
+
+    // Universal search (Ctrl+K palette); each result group checks its own module permission.
+    Route::get('/v1/search', [App\Http\Controllers\Api\V1\GlobalSearchController::class, 'index'])
+        ->middleware('throttle:120,1');
 
     // In-app notification history
     Route::get('/v1/notifications', [App\Http\Controllers\Api\V1\NotificationController::class, 'index']);
@@ -41,6 +69,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/notifications/{notification}/read', [App\Http\Controllers\Api\V1\NotificationController::class, 'markRead']);
 
     // Help desk: support requests forwarded to the vendor's Task Manager
+    Route::get('/v1/help-desk/announcements', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'announcements'])
+        ->middleware('role.permission:help-desk,can_read');
+    Route::post('/v1/help-desk/announcements/{id}/read', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'readAnnouncement'])
+        ->whereNumber('id')->middleware('role.permission:help-desk,can_read');
     Route::get('/v1/help-desk/meta', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'meta'])
         ->middleware('role.permission:help-desk,can_read');
     Route::get('/v1/help-desk/requests', [App\Http\Controllers\Api\V1\HelpDeskController::class, 'index'])
@@ -56,6 +88,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/v1/developer/features', [App\Http\Controllers\Api\V1\DeveloperController::class, 'features']);
         Route::put('/v1/developer/features/sms/client-setup', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateSmsClientSetup']);
         Route::put('/v1/developer/features/{key}', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateFeature']);
+        Route::put('/v1/developer/print-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updatePrintSettings']);
+        Route::get('/v1/developer/print-designs', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'index']);
+        Route::get('/v1/developer/print-designs/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'show']);
+        Route::put('/v1/developer/print-designs/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'update']);
+        Route::delete('/v1/developer/print-designs/{document}', [App\Http\Controllers\Api\V1\PrintDesignController::class, 'destroy']);
         Route::get('/v1/developer/sms-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'smsSettings']);
         Route::put('/v1/developer/sms-settings', [App\Http\Controllers\Api\V1\DeveloperController::class, 'updateSmsSettings']);
         Route::post('/v1/developer/sms-test', [App\Http\Controllers\Api\V1\DeveloperController::class, 'testSms']);
@@ -119,6 +156,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('/v1/items', App\Http\Controllers\Api\V1\ItemController::class)->middleware('role.permission:items');
     Route::post('/v1/customers/resolve-location-link', [App\Http\Controllers\Api\V1\CustomerController::class, 'resolveLocationLink'])
         ->middleware('role.permission:customers,can_read');
+    // Before the resource, so "area-options" is not read as a customer id.
+    Route::get('/v1/customers/area-options', [App\Http\Controllers\Api\V1\CustomerController::class, 'areaOptions'])->middleware('role.permission:customers');
     Route::apiResource('/v1/customers', App\Http\Controllers\Api\V1\CustomerController::class)->middleware('role.permission:customers');
     Route::apiResource('/v1/suppliers', App\Http\Controllers\Api\V1\SupplierController::class)->middleware('role.permission:suppliers');
     Route::apiResource('/v1/schemas', App\Http\Controllers\Api\V1\SchemaController::class)->middleware('role.permission:schemas');
@@ -131,6 +170,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('/v1/collectors', App\Http\Controllers\Api\V1\CollectorController::class)->middleware('role.permission:collectors');
     Route::post('/v1/collectors/{id}/offboard', [App\Http\Controllers\Api\V1\CollectorController::class, 'offboard'])
         ->whereNumber('id')->middleware('role.permission:collectors,can_update');
+    Route::apiResource('/v1/seizers', App\Http\Controllers\Api\V1\SeizerController::class)->middleware('role.permission:seizers');
     Route::apiResource('/v1/roles', App\Http\Controllers\Api\V1\RoleController::class)->middleware('super.admin');
     Route::apiResource('/v1/users', App\Http\Controllers\Api\V1\UserController::class)->middleware('super.admin');
     Route::apiResource('/v1/sales-return-reasons', App\Http\Controllers\Api\V1\SalesReturnReasonController::class)->middleware('role.permission:sales-return-reasons');
@@ -152,6 +192,30 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:stock-adjustments');
     Route::post('/v1/stock-adjustments', [App\Http\Controllers\Api\V1\StockAdjustmentController::class, 'store'])
         ->middleware('role.permission:stock-adjustments');
+    // Stock sent between branches: send (create), receive / cancel / reject (update).
+    Route::prefix('v1/branch-transfers')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'index'])
+            ->middleware('role.permission:branch-transfers');
+        Route::get('/options', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'options'])
+            ->middleware('role.permission:branch-transfers');
+        Route::get('/{id}', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'show'])
+            ->whereNumber('id')
+            ->middleware('role.permission:branch-transfers');
+        Route::post('/', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'store'])
+            ->middleware('role.permission:branch-transfers,can_create');
+        Route::post('/{id}/receive', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'receive'])
+            ->whereNumber('id')
+            ->middleware('role.permission:branch-transfers,can_update');
+        Route::post('/{id}/cancel', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'cancel'])
+            ->whereNumber('id')
+            ->middleware('role.permission:branch-transfers,can_update');
+        Route::post('/{id}/reject', [App\Http\Controllers\Api\V1\BranchTransferController::class, 'reject'])
+            ->whereNumber('id')
+            ->middleware('role.permission:branch-transfers,can_update');
+    });
+    // Where else an item is in stock, so staff can send the customer there or ask for a transfer.
+    Route::get('/v1/stock/{itemCode}/branches', [App\Http\Controllers\Api\V1\StockController::class, 'otherBranches'])
+        ->middleware('role.permission:items');
     Route::get('/v1/stock/{itemCode}', [App\Http\Controllers\Api\V1\StockController::class, 'stockLevel'])
         ->middleware('role.permission:items');
     Route::get('/v1/stock/{itemCode}/batches', [App\Http\Controllers\Api\V1\StockController::class, 'batches'])
@@ -189,8 +253,26 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:purchases');
     Route::get('/v1/purchase-receipts/{purchaseReceipt}', [App\Http\Controllers\Api\V1\PurchaseReceiptController::class, 'show'])
         ->middleware('role.permission:purchases');
+    Route::get('/v1/purchase-receipts/{purchaseReceipt}/print-data', [App\Http\Controllers\Api\V1\PurchaseReceiptController::class, 'printData'])
+        ->middleware('role.permission:purchases');
     Route::patch('/v1/purchase-receipts/{purchaseReceipt}/serials', [App\Http\Controllers\Api\V1\PurchaseReceiptController::class, 'updateSerials'])
         ->middleware('role.permission:purchases');
+
+    Route::get('/v1/items/{itemCode}/purchase-price-history', [App\Http\Controllers\Api\V1\PurchasePriceHistoryController::class, 'index'])
+        ->where('itemCode', '[^/]+')
+        ->middleware('role.permission:purchases');
+    Route::get('/v1/items/{itemCode}/purchase-price-summary', [App\Http\Controllers\Api\V1\PurchasePriceHistoryController::class, 'summary'])
+        ->where('itemCode', '[^/]+')
+        ->middleware('role.permission:purchases');
+
+    Route::get('/v1/purchase-returns', [App\Http\Controllers\Api\V1\PurchaseReturnController::class, 'index'])
+        ->middleware(['feature:purchase_return', 'role.permission:purchases']);
+    Route::post('/v1/purchase-returns', [App\Http\Controllers\Api\V1\PurchaseReturnController::class, 'store'])
+        ->middleware(['feature:purchase_return', 'role.permission:purchases']);
+    Route::get('/v1/purchase-returns/{purchaseReturn}', [App\Http\Controllers\Api\V1\PurchaseReturnController::class, 'show'])
+        ->middleware(['feature:purchase_return', 'role.permission:purchases']);
+    Route::get('/v1/purchase-returns/{purchaseReturn}/print-data', [App\Http\Controllers\Api\V1\PurchaseReturnController::class, 'printData'])
+        ->middleware(['feature:purchase_return', 'role.permission:purchases']);
 
     Route::get('/v1/barcode-prints', [App\Http\Controllers\Api\V1\BarcodePrintController::class, 'index'])
         ->middleware('role.permission:purchases');
@@ -209,10 +291,23 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:purchases');
     Route::get('/v1/supplier-payments', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'index'])
         ->middleware('role.permission:purchases');
+    Route::get('/v1/supplier-payments/statement', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'statement'])
+        ->middleware('role.permission:purchases');
     Route::post('/v1/supplier-payments', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'store'])
-        ->middleware('role.permission:purchases');
+        ->middleware('role.permission:purchases,can_create');
     Route::get('/v1/supplier-payments/{supplierPayment}', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'show'])
+        ->whereNumber('supplierPayment')
         ->middleware('role.permission:purchases');
+    // Edit / cancel posted supplier payments ('supplier-payment-corrections' role permission).
+    Route::get('/v1/supplier-payments/{supplierPayment}/correction-check', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'correctionCheck'])
+        ->whereNumber('supplierPayment')
+        ->middleware('role.permission:purchases');
+    Route::put('/v1/supplier-payments/{supplierPayment}', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'update'])
+        ->whereNumber('supplierPayment')
+        ->middleware('role.permission:supplier-payment-corrections,can_update');
+    Route::post('/v1/supplier-payments/{supplierPayment}/cancel', [App\Http\Controllers\Api\V1\SupplierPaymentController::class, 'cancel'])
+        ->whereNumber('supplierPayment')
+        ->middleware('role.permission:supplier-payment-corrections,can_delete');
 
     // Sales and customer accounts
     Route::get('/v1/sales-invoices', [App\Http\Controllers\Api\V1\SalesInvoiceController::class, 'index'])
@@ -221,6 +316,15 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:sales');
     Route::get('/v1/sales-invoices/{salesInvoice}/print-data', [App\Http\Controllers\Api\V1\SalesInvoiceController::class, 'printData'])
         ->middleware('role.permission:sales');
+    // Invoice edits: switched on per installation by the developer ('sales-invoice-edit' role permission).
+    Route::middleware('feature:sales_invoice_edit')->group(function () {
+        Route::get('/v1/sales-invoices/{salesInvoice}/edit-check', [App\Http\Controllers\Api\V1\SalesInvoiceController::class, 'editCheck'])
+            ->whereNumber('salesInvoice')
+            ->middleware('role.permission:sales-invoice-edit,can_update');
+        Route::put('/v1/sales-invoices/{salesInvoice}', [App\Http\Controllers\Api\V1\SalesInvoiceController::class, 'update'])
+            ->whereNumber('salesInvoice')
+            ->middleware('role.permission:sales-invoice-edit,can_update');
+    });
     Route::get('/v1/sales-invoices/{salesInvoice}', [App\Http\Controllers\Api\V1\SalesInvoiceController::class, 'show'])
         ->middleware('role.permission:sales');
 
@@ -231,7 +335,50 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/customer-advances/{customerAdvance}', [App\Http\Controllers\Api\V1\CustomerAdvanceController::class, 'show'])
         ->middleware('role.permission:sales');
 
+    // Opening Balances (go-live): every entry posts against 3001 Opening Balance Equity.
+    Route::prefix('/v1/opening-balances')
+        ->middleware('role.permission:opening-balances')
+        ->controller(App\Http\Controllers\Api\V1\OpeningBalanceController::class)
+        ->group(function () {
+            Route::get('/summary', 'summary');
+            Route::get('/customers', 'customers');
+            Route::post('/customers', 'storeCustomer');
+            Route::delete('/customers/{id}', 'destroyCustomer')->whereNumber('id');
+            Route::get('/suppliers', 'suppliers');
+            Route::post('/suppliers', 'storeSupplier');
+            Route::delete('/suppliers/{id}', 'destroySupplier')->whereNumber('id');
+            Route::get('/import-types', 'importTypes');
+            Route::get('/import/{type}/template', 'importTemplate');
+            Route::get('/seized', 'seized');
+            Route::post('/seized', 'storeSeized');
+            Route::delete('/seized/{id}', 'destroySeized')->whereNumber('id');
+            Route::get('/banks', 'banks');
+            Route::put('/banks/{id}', 'updateBank')->whereNumber('id');
+            Route::get('/cheques', 'cheques');
+            Route::post('/cheques', 'storeCheque');
+            Route::delete('/cheques/{id}', 'destroyCheque')->whereNumber('id');
+            Route::get('/advances', 'advances');
+            Route::post('/advances', 'storeAdvance');
+            Route::delete('/advances/{id}', 'destroyAdvance')->whereNumber('id');
+        });
+
+    // Bulk import review: the draft is a temporary file, so editing or discarding it only needs the right to import.
+    Route::prefix('/v1/opening-balances/import/{type}/draft')
+        ->middleware('role.permission:opening-balances,can_create')
+        ->controller(App\Http\Controllers\Api\V1\OpeningBalanceController::class)
+        ->group(function () {
+            Route::post('/', 'uploadImportDraft');
+            Route::get('/', 'showImportDraft');
+            Route::put('/', 'updateImportDraft');
+            Route::delete('/', 'discardImportDraft');
+            Route::post('/publish', 'publishImportDraft');
+        });
+    Route::get('/v1/opening-balances/import/{type}/lookup/{column}', [App\Http\Controllers\Api\V1\OpeningBalanceController::class, 'importLookup'])
+        ->middleware('role.permission:opening-balances,can_create');
+
     Route::get('/v1/customer-payments/outstanding', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'outstanding'])
+        ->middleware('role.permission:sales');
+    Route::get('/v1/customer-payments/credit-customers', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'creditCustomers'])
         ->middleware('role.permission:sales');
     Route::get('/v1/customer-payments', [App\Http\Controllers\Api\V1\CustomerPaymentController::class, 'index'])
         ->middleware('role.permission:sales');
@@ -257,6 +404,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/cheques/customer/{cheque}/return', [App\Http\Controllers\Api\V1\ChequeController::class, 'returnCustomer'])
         ->middleware('role.permission:accounts,can_update');
     Route::get('/v1/cheques/supplier', [App\Http\Controllers\Api\V1\ChequeController::class, 'supplierIndex'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/cheques/supplier/{cheque}/print', [App\Http\Controllers\Api\V1\ChequeController::class, 'supplierPrint'])
+        ->whereNumber('cheque')
         ->middleware('role.permission:accounts');
     Route::post('/v1/cheques/supplier/{cheque}/pass', [App\Http\Controllers\Api\V1\ChequeController::class, 'passSupplier'])
         ->middleware('role.permission:accounts,can_update');
@@ -358,19 +508,100 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:accounts,can_update');
     Route::post('/v1/vouchers/{id}/cancel', [App\Http\Controllers\Api\V1\FinancialController::class, 'cancelVoucher'])
         ->middleware('role.permission:accounts,can_update');
+    Route::put('/v1/vouchers/{id}', [App\Http\Controllers\Api\V1\FinancialController::class, 'updateVoucher'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/vouchers/{id}/delete', [App\Http\Controllers\Api\V1\FinancialController::class, 'deleteVoucher'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_delete');
+    // Journal entries (manual JVs), GL register and account ledger
+    Route::get('/v1/journals', [App\Http\Controllers\Api\V1\JournalController::class, 'index'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/journals/register', [App\Http\Controllers\Api\V1\JournalController::class, 'register'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/journals/register/types', [App\Http\Controllers\Api\V1\JournalController::class, 'registerTypes'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/journals/{id}', [App\Http\Controllers\Api\V1\JournalController::class, 'show'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts');
+    Route::post('/v1/journals', [App\Http\Controllers\Api\V1\JournalController::class, 'store'])
+        ->middleware('role.permission:accounts,can_create');
+    Route::put('/v1/journals/{id}', [App\Http\Controllers\Api\V1\JournalController::class, 'update'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/journals/{id}/post', [App\Http\Controllers\Api\V1\JournalController::class, 'post'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/journals/{id}/delete', [App\Http\Controllers\Api\V1\JournalController::class, 'destroy'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_delete');
+    Route::get('/v1/accounts/{code}/ledger', [App\Http\Controllers\Api\V1\JournalController::class, 'accountLedger'])
+        ->where('code', '[A-Za-z0-9._-]+')
+        ->middleware('role.permission:accounts');
     Route::get('/v1/expenses', [App\Http\Controllers\Api\V1\FinancialController::class, 'expenses'])
         ->middleware('role.permission:accounts');
     Route::post('/v1/expenses', [App\Http\Controllers\Api\V1\FinancialController::class, 'storeExpense'])
         ->middleware('role.permission:accounts,can_create');
-    Route::get('/v1/bank-entries', [App\Http\Controllers\Api\V1\FinancialController::class, 'bankEntries'])
+    Route::put('/v1/expenses/{id}', [App\Http\Controllers\Api\V1\FinancialController::class, 'updateExpense'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/expenses/{id}/delete', [App\Http\Controllers\Api\V1\FinancialController::class, 'deleteExpense'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_delete');
+    // Banking: bank entries, bank book, account summary, reconciliation
+    Route::get('/v1/bank-entries', [App\Http\Controllers\Api\V1\BankingController::class, 'entries'])
         ->middleware('role.permission:accounts');
-    Route::post('/v1/bank-entries', [App\Http\Controllers\Api\V1\FinancialController::class, 'storeBankEntry'])
+    Route::post('/v1/bank-entries', [App\Http\Controllers\Api\V1\BankingController::class, 'storeEntry'])
         ->middleware('role.permission:accounts,can_create');
+    Route::get('/v1/bank-entries/{id}', [App\Http\Controllers\Api\V1\BankingController::class, 'showEntry'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts');
+    Route::put('/v1/bank-entries/{id}', [App\Http\Controllers\Api\V1\BankingController::class, 'updateEntry'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/bank-entries/{id}/void', [App\Http\Controllers\Api\V1\BankingController::class, 'voidEntry'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_delete');
+    Route::get('/v1/bank-entries/{id}/history', [App\Http\Controllers\Api\V1\BankingController::class, 'entryHistory'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/banking/summary', [App\Http\Controllers\Api\V1\BankingController::class, 'summary'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/banking/book', [App\Http\Controllers\Api\V1\BankingController::class, 'book'])
+        ->middleware('role.permission:accounts');
+    Route::get('/v1/bank-reconciliations', [App\Http\Controllers\Api\V1\BankingController::class, 'reconciliations'])
+        ->middleware('role.permission:accounts');
+    Route::post('/v1/bank-reconciliations', [App\Http\Controllers\Api\V1\BankingController::class, 'startReconciliation'])
+        ->middleware('role.permission:accounts,can_create');
+    Route::get('/v1/bank-reconciliations/{id}', [App\Http\Controllers\Api\V1\BankingController::class, 'showReconciliation'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts');
+    Route::put('/v1/bank-reconciliations/{id}', [App\Http\Controllers\Api\V1\BankingController::class, 'updateReconciliation'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/bank-reconciliations/{id}/items', [App\Http\Controllers\Api\V1\BankingController::class, 'reconciliationItems'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::post('/v1/bank-reconciliations/{id}/finalize', [App\Http\Controllers\Api\V1\BankingController::class, 'finalizeReconciliation'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    Route::delete('/v1/bank-reconciliations/{id}', [App\Http\Controllers\Api\V1\BankingController::class, 'discardReconciliation'])
+        ->whereNumber('id')
+        ->middleware('role.permission:accounts,can_update');
+    // Monthly opening snapshot dashboard: Super Admin + roles granted 'monthly-snapshot'
+    Route::get('/v1/monthly-snapshot', [App\Http\Controllers\Api\V1\MonthlySnapshotController::class, 'show'])
+        ->middleware('role.permission:monthly-snapshot');
+    Route::get('/v1/monthly-snapshot/periods', [App\Http\Controllers\Api\V1\MonthlySnapshotController::class, 'periods'])
+        ->middleware('role.permission:monthly-snapshot');
+    Route::post('/v1/monthly-snapshot/regenerate', [App\Http\Controllers\Api\V1\MonthlySnapshotController::class, 'regenerate'])
+        ->middleware('super.admin');
     Route::get('/v1/reports/overview', [App\Http\Controllers\Api\V1\ReportingController::class, 'overview'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/targets', [App\Http\Controllers\Api\V1\ReportingController::class, 'targets'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/trial-balance', [App\Http\Controllers\Api\V1\ReportingController::class, 'trialBalance'])
+        ->middleware('role.permission:reports');
+    Route::get('/v1/reports/balance-sheet', [App\Http\Controllers\Api\V1\ReportingController::class, 'balanceSheet'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/options', [App\Http\Controllers\Api\V1\ReportingController::class, 'options'])
         ->middleware('role.permission:reports');
@@ -389,9 +620,26 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/reports/cash-flow', [App\Http\Controllers\Api\V1\ReportingController::class, 'cashFlow'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/day-end-preview', [App\Http\Controllers\Api\V1\ReportingController::class, 'dayEndPreview'])
-        ->middleware('role.permission:reports');
+        ->middleware('role.permission:business-day-close');
+
+    // Cashier sessions (shift open, close and handover). Closing someone else's session needs
+    // can_update, which the service checks; the owner only needs read access.
+    Route::get('/v1/cashier-sessions/current', [App\Http\Controllers\Api\V1\CashierSessionController::class, 'current'])
+        ->middleware('role.permission:cashier-sessions,can_read');
+    Route::post('/v1/cashier-sessions/open', [App\Http\Controllers\Api\V1\CashierSessionController::class, 'open'])
+        ->middleware('role.permission:cashier-sessions,can_create');
+    Route::post('/v1/cashier-sessions/{id}/close', [App\Http\Controllers\Api\V1\CashierSessionController::class, 'close'])
+        ->whereNumber('id')
+        ->middleware('role.permission:cashier-sessions,can_read');
+    Route::get('/v1/cashier-sessions', [App\Http\Controllers\Api\V1\CashierSessionController::class, 'index'])
+        ->middleware('role.permission:cashier-sessions,can_read');
+    Route::get('/v1/cashier-sessions/{id}', [App\Http\Controllers\Api\V1\CashierSessionController::class, 'show'])
+        ->whereNumber('id')
+        ->middleware('role.permission:cashier-sessions,can_read');
     Route::get('/v1/hp-api/dashboard-overview', [App\Http\Controllers\Api\HpApi\DashboardChartsController::class, 'overview'])
         ->middleware('role.permission:reports');
+    Route::get('/v1/reports/day-end-summary', [App\Http\Controllers\Api\V1\ReportingController::class, 'dayEndSummary'])
+        ->middleware('role.permission:business-day-close');
     Route::get('/v1/hp-api/dashboard-charts', [App\Http\Controllers\Api\HpApi\DashboardChartsController::class, 'index'])
         ->middleware('role.permission:reports');
     Route::get('/v1/hp-api/report-rows', [App\Http\Controllers\Api\HpApi\ReportRowsController::class, 'index'])
@@ -401,7 +649,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/v1/hp-api/recent-transactions', [App\Http\Controllers\Api\HpApi\ReportRowsController::class, 'recent'])
         ->middleware('role.permission:reports');
     Route::post('/v1/reports/day-end-close', [App\Http\Controllers\Api\V1\ReportingController::class, 'closeDay'])
-        ->middleware('role.permission:reports,can_create');
+        ->middleware('role.permission:business-day-close,can_create');
     Route::get('/v1/reports/custom', [App\Http\Controllers\Api\V1\CustomReportController::class, 'published'])
         ->middleware('role.permission:reports');
     Route::get('/v1/reports/filter-options', [App\Http\Controllers\Api\V1\CustomReportController::class, 'filterOptions'])
@@ -445,7 +693,22 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:installments');
     Route::get('/v1/hp/installments/agreements', [App\Http\Controllers\Api\V1\HPController::class, 'installmentAgreements'])
         ->middleware('role.permission:installments');
-    Route::get('/v1/hp/installments/agreements/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'installmentStatement'])
+    // Printable installment receipts: switched on per installation by the developer.
+    Route::middleware('feature:installment_receipts')->group(function () {
+        Route::get('/v1/hp/installment-receipts/{receiptNo}', [App\Http\Controllers\Api\V1\HPController::class, 'installmentReceipt'])
+            ->middleware('role.permission:installments');
+    });
+
+    // Receipt corrections: switched on per installation by the developer ('installment-corrections' role permission).
+    Route::middleware('feature:installment_corrections')->group(function () {
+        Route::get('/v1/hp/installment-receipts/{receiptNo}/correction-check', [App\Http\Controllers\Api\V1\HPController::class, 'installmentReceiptCorrectionCheck'])
+            ->middleware('role.permission:installments,can_read');
+        Route::post('/v1/hp/installment-receipts/{receiptNo}/cancel', [App\Http\Controllers\Api\V1\HPController::class, 'cancelInstallmentReceipt'])
+            ->middleware('role.permission:installment-corrections,can_delete');
+        Route::post('/v1/hp/installment-receipts/{receiptNo}/edit', [App\Http\Controllers\Api\V1\HPController::class, 'editInstallmentReceipt'])
+            ->middleware('role.permission:installment-corrections,can_update');
+    });
+    Route::get('/v1/hp/installments/agreements/{id}',[App\Http\Controllers\Api\V1\HPController::class, 'installmentStatement'])
         ->whereNumber('id')
         ->middleware('role.permission:installments');
     Route::get('/v1/hp', [App\Http\Controllers\Api\V1\HPController::class, 'index'])
@@ -460,6 +723,25 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role.permission:hire-purchase,can_update');
     Route::post('/v1/hp/{id}/return', [App\Http\Controllers\Api\V1\HPController::class, 'returnAgreement'])
         ->middleware('role.permission:hire-purchase,can_update');
+    Route::post('/v1/hp/{id}/down-payment', [App\Http\Controllers\Api\V1\HPController::class, 'collectDownPayment'])
+        ->whereNumber('id')
+        ->middleware('role.permission:hire-purchase,can_update');
+    // Reschedule: the remaining balance becomes a new linked agreement ('hp-reschedule' role permission).
+    Route::post('/v1/hp/{id}/reschedule/preview', [App\Http\Controllers\Api\V1\HPController::class, 'reschedulePreview'])
+        ->whereNumber('id')
+        ->middleware('role.permission:hp-reschedule,can_create');
+    Route::post('/v1/hp/{id}/reschedule', [App\Http\Controllers\Api\V1\HPController::class, 'reschedule'])
+        ->whereNumber('id')
+        ->middleware('role.permission:hp-reschedule,can_create');
+    // Agreement edits: switched on per installation by the developer ('hp-edit' role permission).
+    Route::middleware('feature:hp_agreement_edit')->group(function () {
+        Route::get('/v1/hp/{id}/edit-check', [App\Http\Controllers\Api\V1\HPController::class, 'editCheck'])
+            ->whereNumber('id')
+            ->middleware('role.permission:hp-edit,can_update');
+        Route::put('/v1/hp/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'update'])
+            ->whereNumber('id')
+            ->middleware('role.permission:hp-edit,can_update');
+    });
     Route::get('/v1/hp/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'show'])
         ->middleware('role.permission:hire-purchase');
     Route::get('/v1/hp/customers/{code}/last-collector', [App\Http\Controllers\Api\V1\HPController::class, 'lastCollectorForCustomer'])
@@ -549,6 +831,25 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/{id}/cancel', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'cancel'])
             ->whereNumber('id')->middleware('role.permission:collector-assignments,can_update');
     });
+
+    // ─── HP Seizures (seizing orders, collected goods) ────────
+    Route::get('/v1/hp-seizures', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'index'])
+        ->middleware('role.permission:hp-seizure');
+    Route::post('/v1/hp-seizures', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'store'])
+        ->middleware('role.permission:hp-seizure,can_create');
+    Route::get('/v1/hp-seizures/{seizureNo}', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'show'])
+        ->middleware('role.permission:hp-seizure');
+    Route::get('/v1/hp-seizures/{seizureNo}/print', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'printData'])
+        ->middleware('role.permission:hp-seizure');
+    Route::post('/v1/hp-seizures/{seizureNo}/printed', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'markPrinted'])
+        ->middleware('role.permission:hp-seizure');
+    Route::post('/v1/hp-seizures/{seizureNo}/collect', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'collect'])
+        ->middleware('role.permission:hp-seizure,can_update');
+    Route::post('/v1/hp-seizures/{seizureNo}/cancel', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'cancel'])
+        ->middleware('role.permission:hp-seizure,can_update');
+    Route::patch('/v1/hp-seizures/{seizureNo}/details/{detail}/price', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'updatePrice'])
+        ->whereNumber('detail')
+        ->middleware('role.permission:hp-seizure,can_update');
 
     // ─── Reminder Letters (arrears) ───────────────────────────
     Route::get('/v1/reminder-letters', [App\Http\Controllers\Api\V1\ReminderLetterController::class, 'index'])

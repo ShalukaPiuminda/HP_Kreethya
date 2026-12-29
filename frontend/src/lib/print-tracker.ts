@@ -10,7 +10,11 @@ export type TrackedDocumentType =
   | 'warranty-intake'
   | 'warranty-handover'
   | 'hp-invoice'
-  | 'hp-downpayment';
+  | 'hp-downpayment'
+  | 'hp-installment-receipt'
+  | 'purchase-grn'
+  | 'purchase-return'
+  | 'supplier-cheque';
 
 interface PrintStatus {
   print_count: number;

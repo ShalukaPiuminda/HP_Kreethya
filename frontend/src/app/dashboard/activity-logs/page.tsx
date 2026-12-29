@@ -11,6 +11,7 @@ import {
   OperationNotice,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
+import { dateInputValue } from '@/lib/purchases';
 import { useAuth } from '@/lib/auth-context';
 
 type ActivityRow = {
@@ -56,7 +57,6 @@ type Filters = {
   search: string;
 };
 
-const today = () => new Date().toLocaleDateString('en-CA');
 
 const INPUT =
   'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
@@ -64,7 +64,7 @@ const INPUT =
 export default function ActivityLogsPage() {
   const { isSuperAdmin, loading: authLoading } = useAuth();
   const router = useRouter();
-  const [filters, setFilters] = useState<Filters>({ from: today(), to: today(), user_id: '', bc: '', module: '', event: '', search: '' });
+  const [filters, setFilters] = useState<Filters>({ from: dateInputValue(), to: dateInputValue(), user_id: '', bc: '', module: '', event: '', search: '' });
   const [applied, setApplied] = useState<Filters>(filters);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<ActivityRow[]>([]);
@@ -176,7 +176,7 @@ export default function ActivityLogsPage() {
         <OperationField label="Action">
           <select value={filters.event} onChange={set('event')} className={INPUT}>
             <option value="">All actions</option>
-            {(options?.events ?? ['created', 'updated', 'cancelled', 'deleted']).map((event) => (
+            {(options?.events ?? ['created', 'updated', 'cancelled', 'deleted', 'receipt_edited', 'receipt_cancelled']).map((event) => (
               <option key={event} value={event}>{humanize(event)}</option>
             ))}
           </select>
@@ -348,6 +348,8 @@ function EventPill({ event }: { event: string }) {
     updated: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
     cancelled: 'bg-amber-50 text-amber-700 ring-amber-200',
     deleted: 'bg-rose-50 text-rose-700 ring-rose-200',
+    receipt_edited: 'bg-violet-50 text-violet-700 ring-violet-200',
+    receipt_cancelled: 'bg-rose-50 text-rose-700 ring-rose-200',
   };
   return (
     <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ring-1 ring-inset ${styles[event] ?? 'bg-slate-100 text-slate-600 ring-slate-200'}`}>

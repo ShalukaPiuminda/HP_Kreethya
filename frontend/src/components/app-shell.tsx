@@ -10,8 +10,12 @@ import {
   BadgeCheck,
   BadgePercent,
   Banknote,
+  CalendarCheck2,
+  Wallet,
   Barcode,
+  BookOpen,
   Boxes,
+  Calculator,
   BriefcaseBusiness,
   Building2,
   CalendarClock,
@@ -26,6 +30,7 @@ import {
   FileClock,
   FileWarning,
   FolderTree,
+  Gavel,
   GitBranch,
   HandCoins,
   History,
@@ -39,6 +44,7 @@ import {
   MessageSquareWarning,
   Package,
   PackageCheck,
+  PackageX,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
@@ -56,6 +62,8 @@ import {
   UserRoundCheck,
   UsersRound,
   WalletCards,
+  FolderInput,
+  FileUp,
   Wrench,
   X,
   FileCode2,
@@ -64,11 +72,15 @@ import {
   MessageSquareText,
   SlidersHorizontal,
   Target,
+  Printer,
+  Hash,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useFieldTabbing } from '@/lib/use-popup-keyboard';
+import { GlobalSearch, GlobalSearchTrigger, type SearchablePage } from '@/components/global-search';
 import type { FeatureKey } from '@/lib/auth-types';
+import { FEATURE_INFO } from '@/components/feature-gate';
 import { HelpDeskRobotCompanion } from '@/components/helpdesk-robot-companion';
 import { NotificationToastStack } from '@/components/notification-toast-stack';
 import { ThemeSegmented, ThemeToggleButton } from '@/components/theme-toggle';
@@ -76,6 +88,9 @@ import {
   NotificationsProvider,
   useNotifications,
 } from '@/lib/notifications-context';
+import { CashierSessionBanner, useCashierSession } from '@/components/cashier-session-provider';
+import { BranchBar, BranchPicker, useBranchSwitch } from '@/components/branch-switcher';
+import { useConfirm } from '@/components/confirm-dialog';
 
 interface NavItem {
   label: string;
@@ -84,6 +99,7 @@ interface NavItem {
   module?: string;
   superAdminOnly?: boolean;
   developerOnly?: boolean;
+  action?: 'can_read' | 'can_create' | 'can_update';
   /** Paid feature: shown to everyone with a lock badge until the developer enables it. */
   feature?: FeatureKey;
   /** Only shown when the developer allows client users to open the SMS setup page. */
@@ -132,12 +148,31 @@ const NAV_GROUPS: NavGroup[] = [
         icon: UserRoundCheck,
         module: 'guarantors',
       },
+      { label: 'Seizers', href: '/dashboard/seizers', icon: Gavel, module: 'seizers' },
       {
         label: 'Schemes',
         href: '/dashboard/schemas',
         icon: FileChartColumn,
         module: 'schemas',
       },
+    ],
+  },
+  {
+    // Go-live: everything brought in from the old system, each posted against 3001 Opening Balance Equity.
+    label: 'Opening Balances',
+    icon: FolderInput,
+    items: [
+      { label: 'Overview & Checklist', href: '/dashboard/opening-balances', icon: ClipboardList, module: 'opening-balances', exact: true },
+      { label: 'Ledger Balances', href: '/dashboard/opening-balances/ledger', icon: Landmark, module: 'accounts' },
+      { label: 'Bank Balances', href: '/dashboard/opening-balances/banks', icon: Banknote, module: 'opening-balances' },
+      { label: 'Opening Stock', href: '/dashboard/opening-balances/stock', icon: Boxes, module: 'items' },
+      { label: 'Opening HP Agreements', href: '/dashboard/opening-balances/hp', icon: ScrollText, module: 'hire-purchase' },
+      { label: 'Customer Outstanding', href: '/dashboard/opening-balances/customers', icon: UsersRound, module: 'opening-balances' },
+      { label: 'Supplier Outstanding', href: '/dashboard/opening-balances/suppliers', icon: Truck, module: 'opening-balances' },
+      { label: 'Cheques in Hand', href: '/dashboard/opening-balances/cheques', icon: BadgeCheck, module: 'opening-balances' },
+      { label: 'Customer Advances', href: '/dashboard/opening-balances/advances', icon: WalletCards, module: 'opening-balances' },
+      { label: 'Seized Goods', href: '/dashboard/opening-balances/seized', icon: PackageX, module: 'opening-balances' },
+      { label: 'Bulk Import (Excel/CSV)', href: '/dashboard/opening-balances/import', icon: FileUp, module: 'opening-balances' },
     ],
   },
   {
@@ -258,6 +293,7 @@ const NAV_GROUPS: NavGroup[] = [
         icon: WalletCards,
         module: 'sales',
       },
+      { label: 'Credit Customers', href: '/dashboard/credit-customers', icon: UserRoundCheck, module: 'sales' },
     ],
   },
   {
@@ -306,6 +342,7 @@ const NAV_GROUPS: NavGroup[] = [
         icon: FileWarning,
         module: 'reminder-letters',
       },
+      { label: 'Seized Items', href: '/dashboard/hp-seizures', icon: PackageX, module: 'hp-seizure' },
     ],
   },
   {
@@ -324,12 +361,15 @@ const NAV_GROUPS: NavGroup[] = [
         icon: PackageCheck,
         module: 'purchases',
       },
+      { label: 'Purchase Returns', href: '/dashboard/purchase-returns', icon: RotateCcw, module: 'purchases', feature: 'purchase_return' },
       {
         label: 'Supplier Payments',
         href: '/dashboard/supplier-payments',
         icon: HandCoins,
         module: 'purchases',
+        exact: true,
       },
+      { label: 'Supplier Statement', href: '/dashboard/supplier-payments/statement', icon: ReceiptText, module: 'purchases' },
       {
         label: 'Barcode Printing',
         href: '/dashboard/barcode-printing',
@@ -354,6 +394,7 @@ const NAV_GROUPS: NavGroup[] = [
         icon: ArrowLeftRight,
         module: 'items',
       },
+      { label: 'Branch Transfers', href: '/dashboard/branch-transfers', icon: Truck, module: 'branch-transfers' },
 
       {
         label: 'Price Revisions',
@@ -407,39 +448,40 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'Accounts',
+    label: 'Cashier',
+    icon: Wallet,
+    items: [
+      { label: 'Cashier Close', href: '/dashboard/cashier-close', icon: Wallet, module: 'cashier-sessions', action: 'can_create' },
+      { label: 'Cashier Sessions', href: '/dashboard/cashier-sessions', icon: History, module: 'cashier-sessions' },
+      { label: 'Business Day Close', href: '/dashboard/day-close', icon: CalendarCheck2, module: 'business-day-close' },
+    ],
+  },
+  {
+    label: 'Banking',
     icon: Landmark,
     items: [
-      {
-        label: 'Cheque Clearing',
-        href: '/dashboard/cheques',
-        icon: BadgeCheck,
-        module: 'accounts',
-      },
-      {
-        label: 'Chart of Accounts',
-        href: '/dashboard/chart-of-accounts',
-        icon: Landmark,
-        module: 'accounts',
-      },
-      {
-        label: 'Payment Vouchers',
-        href: '/dashboard/vouchers',
-        icon: Banknote,
-        module: 'accounts',
-      },
-      {
-        label: 'Expenses',
-        href: '/dashboard/expenses',
-        icon: BadgeDollarSign,
-        module: 'accounts',
-      },
-      {
-        label: 'Banking',
-        href: '/dashboard/banking',
-        icon: Landmark,
-        module: 'accounts',
-      },
+      { label: 'Bank Accounts & Book', href: '/dashboard/banking', icon: BookOpen, module: 'accounts' },
+      { label: 'Cheque Clearing', href: '/dashboard/cheques', icon: BadgeCheck, module: 'accounts' },
+      { label: 'Print Cheques', href: '/dashboard/print-cheques', icon: Banknote, module: 'accounts' },
+    ],
+  },
+  {
+    label: 'Accounts',
+    icon: Calculator,
+    items: [
+      { label: 'Chart of Accounts', href: '/dashboard/chart-of-accounts', icon: Landmark, module: 'accounts' },
+      { label: 'Journal Entries', href: '/dashboard/journals', icon: BookOpen, module: 'accounts' },
+      { label: 'Payment Vouchers', href: '/dashboard/vouchers', icon: Banknote, module: 'accounts' },
+      { label: 'Expenses', href: '/dashboard/expenses', icon: BadgeDollarSign, module: 'accounts' },
+    ],
+  },
+  {
+    label: 'Reports',
+    icon: ChartNoAxesCombined,
+    items: [
+      { label: 'All Reports', href: '/dashboard/reports', icon: ChartNoAxesCombined, module: 'reports' },
+      { label: 'Monthly Snapshot', href: '/dashboard/monthly-snapshot', icon: CalendarClock, module: 'monthly-snapshot' },
+      { label: 'Report Builder', href: '/dashboard/report-builder', icon: FileCode2, developerOnly: true },
     ],
   },
   {
@@ -476,18 +518,8 @@ const NAV_GROUPS: NavGroup[] = [
         icon: Target,
         superAdminOnly: true,
       },
-      {
-        label: 'Reports',
-        href: '/dashboard/reports',
-        icon: ChartNoAxesCombined,
-        module: 'reports',
-      },
-      {
-        label: 'Report Builder',
-        href: '/dashboard/report-builder',
-        icon: FileCode2,
-        developerOnly: true,
-      },
+      { label: 'Print Designer', href: '/dashboard/developer/print-designer', icon: Printer, module: 'print-designer', feature: 'print_designer', action: 'can_update' },
+      { label: 'Number Formats', href: '/dashboard/number-formats', icon: Hash, module: 'number-format', feature: 'number_formats' },
       {
         label: 'SMS Notifications',
         href: '/dashboard/sms',
@@ -508,12 +540,9 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Developer',
     icon: KeyRound,
     items: [
-      {
-        label: 'Feature Control',
-        href: '/dashboard/developer',
-        icon: KeyRound,
-        developerOnly: true,
-      },
+      { label: 'Feature Control', href: '/dashboard/developer', icon: KeyRound, developerOnly: true, exact: true },
+      { label: 'Print Designer', href: '/dashboard/developer/print-designer', icon: Printer, developerOnly: true },
+      { label: 'SMS Settings', href: '/dashboard/developer/sms-settings', icon: SlidersHorizontal, developerOnly: true },
     ],
   },
 ];
@@ -537,38 +566,70 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     featureEnabled,
     smsSetupVisible,
   } = useAuth();
+  const {
+    branches: branchOptions,
+    switching: switchingBranch,
+    error: branchError,
+    change: changeBranch,
+  } = useBranchSwitch();
   const router = useRouter();
   const pathname = usePathname();
+  const isPrintDesigner = pathname?.startsWith('/dashboard/developer/print-designer');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const cashier = useCashierSession();
+  const confirm = useConfirm();
+
+  // A cashier who signs out with an open session leaves the drawer unreconciled; warn first.
+  const signOut = async () => {
+    if (cashier.session) {
+      const leave = await confirm({
+        title: 'Your cashier session is still open',
+        message:
+          'Close your cashier session before signing out so the next cashier can take over the cash. Sign out anyway? You can close it when you sign in again.',
+        confirmLabel: 'Sign out anyway',
+        tone: 'warning',
+      });
+      if (!leave) {
+        router.push('/dashboard/cashier-close');
+        return;
+      }
+    }
+    logout();
+  };
   const navGroups = useMemo(
     () =>
       NAV_GROUPS.map((group) => ({
         ...group,
         items: group.items.filter((item) => {
           if (item.developerOnly) return isDeveloper;
-          if (item.requiresSmsSetup)
-            return smsSetupVisible && hasPermission('sms-setup', 'can_read');
-          // Locked paid features stay visible so users know they can be bought.
-          if (item.feature && !featureEnabled(item.feature)) return true;
+          if (item.requiresSmsSetup) return smsSetupVisible && hasPermission('sms-setup', 'can_read');
+          // Locked paid features stay visible so users know they can be bought; optional modules stay hidden.
+          if (item.feature && !featureEnabled(item.feature)) return !!FEATURE_INFO[item.feature]?.premium;
           if (item.superAdminOnly) return isSuperAdmin;
           if (!item.module) return true;
-          return hasPermission(item.module, 'can_read');
+          return hasPermission(item.module, item.action ?? 'can_read');
         }),
       })).filter((group) => group.items.length > 0),
     [featureEnabled, hasPermission, isDeveloper, isSuperAdmin, smsSetupVisible],
   );
-  const activeGroupLabel = useMemo(
+  // Universal search offers the same screens the sidebar shows this user.
+  const searchablePages = useMemo<SearchablePage[]>(
     () =>
-      navGroups.find((group) =>
-        group.items.some((item) =>
-          isActivePath(pathname, item.href, item.exact),
-        ),
-      )?.label ||
-      navGroups[0]?.label ||
-      'Main',
-    [navGroups, pathname],
+      navGroups.flatMap((group) =>
+        group.items.map((item) => ({ label: item.label, href: item.href, group: group.label, icon: item.icon }))
+      ),
+    [navGroups]
+  );
+  const activeGroupLabel = useMemo(
+    () => {
+      if (isDeveloper && isPrintDesigner) return 'Developer';
+      return navGroups.find((group) =>
+        group.items.some((item) => isActivePath(pathname, item.href, item.exact))
+      )?.label || navGroups[0]?.label || 'Main';
+    },
+    [isDeveloper, isPrintDesigner, navGroups, pathname]
   );
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const selectedGroup = expandedGroup ?? activeGroupLabel;
@@ -631,308 +692,332 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           />
         )}
 
-        <aside
-          className={`fixed inset-y-0 left-0 z-50 flex shrink-0 p-3 transition-all duration-300 print:hidden lg:absolute lg:inset-y-0 lg:left-0 lg:translate-x-0 ${
-            mobileOpen ? 'translate-x-0' : '-translate-x-full'
-          } ${collapsed ? 'w-[100px]' : 'w-[296px]'}`}
-        >
-          <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_8px_30px_-12px_rgba(15,23,42,0.15)]">
-            {/* Brand */}
-            <div
-              className={`flex items-center gap-2 pb-5 pt-5 ${collapsed ? 'flex-col px-2' : 'justify-between px-5'}`}
-            >
-              <Link
-                href="/dashboard"
-                className="flex min-w-0 items-center gap-3"
-                title="HP-Kreethya"
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-white shadow-sm">
-                  <ShoppingCart className="h-5 w-5" strokeWidth={2.2} />
-                </span>
-                {!collapsed && (
-                  <span className="min-w-0">
-                    <span className="block truncate text-[15px] font-extrabold uppercase tracking-[0.08em] text-slate-950">
-                      HP-Kreethya
-                    </span>
-                    <span className="block truncate text-[11px] font-medium text-slate-500">
-                      Operations workspace
-                    </span>
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex shrink-0 p-3 transition-all duration-300 print:hidden lg:absolute lg:inset-y-0 lg:left-0 ${
+          isPrintDesigner
+            ? '-translate-x-full lg:-translate-x-full'
+            : mobileOpen
+            ? 'translate-x-0'
+            : '-translate-x-full lg:translate-x-0'
+        } ${collapsed ? 'w-[100px]' : 'w-[296px]'}`}
+      >
+        <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_8px_30px_-12px_rgba(15,23,42,0.15)]">
+          {/* Brand */}
+          <div className={`flex items-center gap-2 pb-5 pt-5 ${collapsed ? 'flex-col px-2' : 'justify-between px-5'}`}>
+            <Link href="/dashboard" className="flex min-w-0 items-center gap-3" title="HP-Kreethya">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-white shadow-sm">
+                <ShoppingCart className="h-5 w-5" strokeWidth={2.2} />
+              </span>
+              {!collapsed && (
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px] font-extrabold uppercase tracking-[0.08em] text-slate-950">
+                    HP-Kreethya
                   </span>
-                )}
-              </Link>
+                  <span className="block truncate text-[11px] font-medium text-slate-500">Operations workspace</span>
+                </span>
+              )}
+            </Link>
 
-              <button
-                type="button"
-                title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                className="hidden rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 lg:inline-flex"
-                onClick={() => setCollapsed((value) => !value)}
-              >
-                {collapsed ? (
-                  <PanelLeftOpen className="h-4 w-4" />
-                ) : (
-                  <PanelLeftClose className="h-4 w-4" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                aria-label="Close navigation"
-                className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-950 lg:hidden"
-                onClick={() => setMobileOpen(false)}
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Navigation */}
-            <nav
-              className={`sidebar-scrollbar min-h-0 flex-1 overflow-y-auto pb-3 ${collapsed ? 'px-3' : 'px-3 pr-2'}`}
+            <button
+              type="button"
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="hidden rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 lg:inline-flex"
+              onClick={() => setCollapsed((value) => !value)}
             >
-              {navGroups.map((group, groupIndex) => {
-                // A group without an icon (Main) is shown as plain top-level items.
-                const flat = !group.icon;
-                const open = collapsed || flat || selectedGroup === group.label;
-                const groupActive = group.items.some((item) =>
-                  isActivePath(pathname, item.href, item.exact),
-                );
-                const GroupIcon = group.icon;
+              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            </button>
 
-                return (
-                  <div
-                    key={group.label}
-                    className={
-                      groupIndex === 0
-                        ? ''
-                        : collapsed
-                          ? 'mt-2 border-t border-slate-100 pt-2'
-                          : 'mt-0.5'
-                    }
-                  >
-                    {!collapsed && GroupIcon && (
-                      <button
-                        type="button"
-                        aria-expanded={open}
-                        onClick={() =>
-                          setExpandedGroup((current) =>
-                            (current ?? activeGroupLabel) === group.label
-                              ? ''
-                              : group.label,
-                          )
-                        }
-                        className={`group/label flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-[13.5px] transition ${
-                          groupActive
-                            ? 'font-semibold text-slate-950'
-                            : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-950'
-                        }`}
-                      >
-                        <GroupIcon
-                          className={`h-[18px] w-[18px] shrink-0 ${groupActive ? 'text-indigo-600' : 'text-slate-500 group-hover/label:text-slate-800'}`}
-                          strokeWidth={1.8}
-                        />
-                        <span className="min-w-0 flex-1 truncate">
-                          {group.label}
-                        </span>
-                        <ChevronDown
-                          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
-                        />
-                      </button>
-                    )}
+            <button
+              type="button"
+              aria-label="Close navigation"
+              className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-950 lg:hidden"
+              onClick={() => setMobileOpen(false)}
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
 
-                    <div
-                      className={`${open ? 'block' : 'hidden'} ${
-                        !collapsed && !flat
-                          ? 'mb-1 ml-[22px] mt-0.5 space-y-0.5 border-l border-slate-200 pl-2.5'
-                          : 'space-y-0.5'
-                      }`}
-                    >
-                      {group.items.map((item) => {
-                        const active = isActivePath(
-                          pathname,
-                          item.href,
-                          item.exact,
-                        );
-                        const Icon = item.icon;
-                        const locked =
-                          !!item.feature && !featureEnabled(item.feature);
-                        const child = !collapsed && !flat;
+          {/* Universal search (Ctrl+K) */}
+          <div className={`pb-3 ${collapsed ? 'px-2' : 'px-4'}`}>
+            <GlobalSearchTrigger collapsed={collapsed} />
+          </div>
 
-                        return (
-                          <Link
-                            key={item.href}
-                            href={item.href}
-                            aria-current={active ? 'page' : undefined}
-                            title={
-                              locked
-                                ? `${item.label} (Premium - contact us to enable)`
-                                : collapsed
-                                  ? item.label
-                                  : undefined
-                            }
-                            className={`group relative flex items-center rounded-xl transition ${
-                              collapsed
-                                ? 'mx-auto h-11 w-11 justify-center rounded-2xl'
-                                : child
-                                  ? 'gap-2.5 px-2.5 py-1.5 text-[13px]'
-                                  : 'gap-3 rounded-2xl px-3 py-2 text-[13.5px]'
-                            } ${
-                              active
-                                ? 'nav-beam bg-indigo-50 font-semibold text-indigo-700'
-                                : 'nav-beam-hover font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-950'
-                            }`}
-                          >
-                            <Icon
-                              className={`shrink-0 transition ${child ? 'h-4 w-4' : 'h-[18px] w-[18px]'} ${
-                                active
-                                  ? 'text-indigo-600'
-                                  : 'text-slate-400 group-hover:text-slate-700'
-                              }`}
-                              strokeWidth={1.8}
-                            />
-                            {!collapsed && (
-                              <>
-                                <span className="min-w-0 flex-1 truncate">
-                                  {item.label}
-                                </span>
-                                {locked && (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
-                                    <LockKeyhole className="h-3 w-3" />
-                                    Premium
-                                  </span>
-                                )}
-                              </>
-                            )}
-                            {collapsed && locked && (
-                              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-white" />
-                            )}
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </nav>
+          {/* Navigation */}
+          <nav className={`sidebar-scrollbar min-h-0 flex-1 overflow-y-auto pb-3 ${collapsed ? 'px-3' : 'px-3 pr-2'}`}>
+            {navGroups.map((group, groupIndex) => {
+              // A group without an icon (Main) is shown as plain top-level items.
+              const flat = !group.icon;
+              const open = collapsed || flat || selectedGroup === group.label;
+              const groupActive = group.items.some((item) => isActivePath(pathname, item.href, item.exact));
+              const GroupIcon = group.icon;
 
-            {/* User */}
-            <div className="relative p-3 pt-2">
-              {userMenuOpen && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Close account menu"
-                    className="fixed inset-0 z-10 cursor-default"
-                    onClick={() => setUserMenuOpen(false)}
-                  />
-                  <div
-                    role="menu"
-                    className={`absolute bottom-full left-3 z-20 mb-2 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10 ${
-                      collapsed ? 'w-56' : 'right-3'
-                    }`}
-                  >
-                    <div className="px-3 py-2">
-                      <p className="truncate text-sm font-semibold text-slate-900">
-                        {user?.username}
-                      </p>
-                      <p className="truncate text-xs text-slate-500">
-                        {user?.role?.name} · Branch {user?.BC}
-                      </p>
-                    </div>
-                    <div className="my-1 h-px bg-slate-100" />
-                    <div className="px-1.5 pb-1.5 pt-1">
-                      <p className="mb-1.5 px-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                        Theme
-                      </p>
-                      <ThemeSegmented />
-                    </div>
-                    <div className="my-1 h-px bg-slate-100" />
+              return (
+                <div
+                  key={group.label}
+                  className={groupIndex === 0 ? '' : collapsed ? 'mt-2 border-t border-slate-100 pt-2' : 'mt-0.5'}
+                >
+                  {!collapsed && GroupIcon && (
                     <button
                       type="button"
-                      role="menuitem"
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-rose-600 transition hover:bg-rose-50"
-                      onClick={() => {
-                        setUserMenuOpen(false);
-                        logout();
-                      }}
+                      aria-expanded={open}
+                      onClick={() =>
+                        setExpandedGroup((current) => ((current ?? activeGroupLabel) === group.label ? '' : group.label))
+                      }
+                      className={`group/label flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-[13.5px] transition ${
+                        groupActive ? 'font-semibold text-slate-950' : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-950'
+                      }`}
                     >
-                      <LogOut className="h-4 w-4" /> Sign out
+                      <GroupIcon
+                        className={`h-[18px] w-[18px] shrink-0 ${groupActive ? 'text-indigo-600' : 'text-slate-500 group-hover/label:text-slate-800'}`}
+                        strokeWidth={1.8}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{group.label}</span>
+                      <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+                      />
                     </button>
-                  </div>
-                </>
-              )}
+                  )}
 
-              {collapsed ? (
+                  <div
+                    className={`${open ? 'block' : 'hidden'} ${
+                      !collapsed && !flat ? 'mb-1 ml-[22px] mt-0.5 space-y-0.5 border-l border-slate-200 pl-2.5' : 'space-y-0.5'
+                    }`}
+                  >
+                    {group.items.map((item) => {
+                      const active = isActivePath(pathname, item.href, item.exact);
+                      const Icon = item.icon;
+                      const locked = !!item.feature && !featureEnabled(item.feature);
+                      const child = !collapsed && !flat;
+
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          aria-current={active ? 'page' : undefined}
+                          title={locked ? `${item.label} (Premium - contact us to enable)` : collapsed ? item.label : undefined}
+                          className={`group relative flex items-center rounded-xl transition ${
+                            collapsed
+                              ? 'mx-auto h-11 w-11 justify-center rounded-2xl'
+                              : child
+                                ? 'gap-2.5 px-2.5 py-1.5 text-[13px]'
+                                : 'gap-3 rounded-2xl px-3 py-2 text-[13.5px]'
+                          } ${
+                            active
+                              ? 'nav-beam bg-indigo-50 font-semibold text-indigo-700'
+                              : 'nav-beam-hover font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-950'
+                          }`}
+                        >
+                          <Icon
+                            className={`shrink-0 transition ${child ? 'h-4 w-4' : 'h-[18px] w-[18px]'} ${
+                              active ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-700'
+                            }`}
+                            strokeWidth={1.8}
+                          />
+                          {!collapsed && (
+                            <>
+                              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                              {locked && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+                                  <LockKeyhole className="h-3 w-3" />
+                                  Premium
+                                </span>
+                              )}
+                            </>
+                          )}
+                          {collapsed && locked && (
+                            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-white" />
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </nav>
+
+          {/* User */}
+          <div className="relative p-3 pt-2">
+            {userMenuOpen && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Close account menu"
+                  className="fixed inset-0 z-10 cursor-default"
+                  onClick={() => setUserMenuOpen(false)}
+                />
+                <div
+                  role="menu"
+                  className={`absolute bottom-full left-3 z-20 mb-2 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10 ${
+                    collapsed ? 'w-56' : 'right-3'
+                  }`}
+                >
+                  <div className="px-3 py-2">
+                    <p className="truncate text-sm font-semibold text-slate-900">{user?.username}</p>
+                    <p className="truncate text-xs text-slate-500">
+                      {user?.role?.name} · Branch {user?.BC}
+                    </p>
+                  </div>
+                  {branchOptions.length > 1 && (
+                    <>
+                      <div className="my-1 h-px bg-slate-100" />
+                      <div className="px-1.5 pb-1 pt-1">
+                        <p className="mb-1 px-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Branch</p>
+                        <div className="max-h-48 overflow-y-auto">
+                          {branchOptions.map((branch) => {
+                            const current = branch.bccode === user?.BC;
+                            return (
+                              <button
+                                key={branch.bccode}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={current}
+                                disabled={current || switchingBranch !== null}
+                                onClick={() => void changeBranch(branch.bccode)}
+                                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-sm transition ${
+                                  current ? 'bg-indigo-50 font-semibold text-indigo-700' : 'text-slate-700 hover:bg-slate-50'
+                                } disabled:cursor-default`}
+                              >
+                                <span className="w-12 shrink-0 font-mono text-xs">{branch.bccode}</span>
+                                <span className="min-w-0 flex-1 truncate">{branch.name}</span>
+                                {switchingBranch === branch.bccode && <span className="text-xs text-slate-400">…</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {branchError && <p className="px-1.5 pt-1 text-xs text-rose-600">{branchError}</p>}
+                      </div>
+                    </>
+                  )}
+                  <div className="my-1 h-px bg-slate-100" />
+                  <div className="px-1.5 pb-1.5 pt-1">
+                    <p className="mb-1.5 px-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Theme</p>
+                    <ThemeSegmented />
+                  </div>
+                  <div className="my-1 h-px bg-slate-100" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-rose-600 transition hover:bg-rose-50"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      void signOut();
+                    }}
+                  >
+                    <LogOut className="h-4 w-4" /> Sign out
+                  </button>
+                </div>
+              </>
+            )}
+
+            {collapsed ? (
+              <button
+                type="button"
+                aria-label="Account menu"
+                aria-haspopup="menu"
+                aria-expanded={userMenuOpen}
+                title={user?.username}
+                onClick={() => setUserMenuOpen((value) => !value)}
+                className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-xs font-bold text-white shadow-sm ring-4 ring-white transition hover:brightness-110"
+              >
+                {initials}
+              </button>
+            ) : (
+              <div className="flex items-center gap-3 rounded-2xl bg-slate-50 p-2.5 ring-1 ring-slate-200/70">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-xs font-bold text-white">
+                  {initials}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-slate-950">{user?.username}</span>
+                  <span className="block truncate text-xs text-slate-500">
+                    {user?.role?.name} · {user?.BC}
+                  </span>
+                </span>
+                <ThemeToggleButton className="-mr-1.5" />
                 <button
                   type="button"
                   aria-label="Account menu"
                   aria-haspopup="menu"
                   aria-expanded={userMenuOpen}
-                  title={user?.username}
                   onClick={() => setUserMenuOpen((value) => !value)}
-                  className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-xs font-bold text-white shadow-sm ring-4 ring-white transition hover:brightness-110"
+                  className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
                 >
-                  {initials}
+                  <MoreHorizontal className="h-4 w-4" />
                 </button>
-              ) : (
-                <div className="flex items-center gap-3 rounded-2xl bg-slate-50 p-2.5 ring-1 ring-slate-200/70">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 text-xs font-bold text-white">
-                    {initials}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-slate-950">
-                      {user?.username}
-                    </span>
-                    <span className="block truncate text-xs text-slate-500">
-                      {user?.role?.name} · {user?.BC}
-                    </span>
-                  </span>
-                  <ThemeToggleButton className="-mr-1.5" />
-                  <button
-                    type="button"
-                    aria-label="Account menu"
-                    aria-haspopup="menu"
-                    aria-expanded={userMenuOpen}
-                    onClick={() => setUserMenuOpen((value) => !value)}
-                    className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </aside>
-
-        <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden print:block print:h-auto print:overflow-visible">
-          <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur print:hidden lg:hidden">
-            <button
-              type="button"
-              aria-label="Open navigation"
-              className="rounded-xl border border-slate-200 p-2 text-slate-600 shadow-sm"
-              onClick={() => setMobileOpen(true)}
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-slate-900">
-                {currentPage}
-              </p>
-              <p className="truncate text-xs text-slate-500">
-                {user?.BC} branch
-              </p>
-            </div>
-            <ThemeToggleButton className="ml-auto" />
-          </header>
-
-          <main className="content-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto print:block print:overflow-visible">
-            {/* On desktop the floating sidebar overlays the left of <main>; this padding keeps
-              content clear of it while full-bleed backgrounds can run underneath. */}
-            <div
-              className={`flex min-h-full flex-col transition-[padding] duration-300 print:block print:pl-0 ${collapsed ? 'lg:pl-[100px]' : 'lg:pl-[296px]'}`}
-            >
-              <div className="mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-6 lg:p-8 print-sheet print:max-w-none">
-                {children}
               </div>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      <GlobalSearch pages={searchablePages} />
+
+      <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden print:block print:h-auto print:overflow-visible">
+        <header className={`sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur print:hidden lg:hidden ${isPrintDesigner ? 'hidden' : ''}`}>
+          <button
+            type="button"
+            aria-label="Open navigation"
+            className="rounded-xl border border-slate-200 p-2 text-slate-600 shadow-sm"
+            onClick={() => setMobileOpen(true)}
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-slate-900">
+              {currentPage}
+            </p>
+            {branchError && <p className="truncate text-[11px] text-rose-600">{branchError}</p>}
+          </div>
+          <div className="ml-auto flex min-w-0 items-center gap-2">
+            <BranchPicker
+              compact
+              current={user?.BC}
+              branches={branchOptions}
+              switching={switchingBranch !== null}
+              onChange={(bc) => void changeBranch(bc)}
+            />
+            <GlobalSearchTrigger compact />
+            <ThemeToggleButton />
+          </div>
+        </header>
+
+        <main className="content-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto print:block print:overflow-visible">
+          {/* On desktop the floating sidebar overlays the left of <main>; this padding keeps
+              content clear of it while full-bleed backgrounds can run underneath. */}
+          <div
+            className={`flex min-h-full flex-col transition-[padding] duration-300 print:block print:pl-0 ${
+              isPrintDesigner
+                ? 'h-screen overflow-hidden lg:pl-0'
+                : collapsed
+                ? 'lg:pl-[100px]'
+                : 'lg:pl-[296px]'
+            }`}
+          >
+            {/* Desktop: the working branch, top right, so it is always clear which branch's data is shown. */}
+            {/* The dashboard shows it inside its greeting sky instead (GreetingHero topSlot). */}
+            {!isPrintDesigner && pathname !== '/dashboard' && (
+              <div className="relative z-20 mx-auto w-full max-w-[1600px] -mb-2 px-4 pt-3 sm:px-6 lg:-mb-5 lg:px-8 print:hidden">
+                <BranchBar />
+              </div>
+            )}
+            {/* The dashboard shows this banner inside its greeting sky instead (GreetingHero topSlot). */}
+            {cashier.session && !isPrintDesigner && pathname !== '/dashboard/cashier-close' && pathname !== '/dashboard' && (
+              <div className="relative z-20 mx-auto w-full max-w-[1600px] px-4 pt-3 sm:px-6 lg:px-8 print:hidden">
+                <CashierSessionBanner />
+              </div>
+            )}
+            <div
+              className={
+                isPrintDesigner
+                  ? 'h-full w-full flex-1 p-0 print-sheet overflow-hidden flex flex-col'
+                  : 'mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-6 lg:p-8 print-sheet print:max-w-none'
+              }
+            >
+              {children}
+            </div>
+            {!isPrintDesigner && (
               <footer className="mx-auto flex w-full max-w-[1600px] items-center justify-center gap-2.5 border-t border-slate-200/80 px-4 py-3 text-xs font-medium text-slate-500 sm:px-6 lg:px-8 print:hidden">
                 Developed by
                 <a
@@ -953,13 +1038,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   />
                 </a>
               </footer>
-            </div>
-          </main>
-        </div>
-
-        <HelpDeskRobotCompanion />
-        <NotificationToastBridge />
+            )}
+          </div>
+        </main>
       </div>
+
+      {!isPrintDesigner && <HelpDeskRobotCompanion />}
+      <NotificationToastBridge />
+    </div>
     </NotificationsProvider>
   );
 }

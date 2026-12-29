@@ -18,14 +18,83 @@ export interface StockBatch {
   store_name: string;
   purchase_price: number;
   sales_price: number;
+  wholesale_price?: number | null;
+  retail_min_qty?: number | null;
+  retail_max_qty?: number | null;
+  retail_min_price?: number | null;
+  retail_max_price?: number | null;
+  wholesale_min_qty?: number | null;
+  wholesale_max_qty?: number | null;
+  wholesale_min_price?: number | null;
+  wholesale_max_price?: number | null;
   qty_in_hand: number;
   stock_value: number;
+  /** Set when the batch holds goods repossessed from an HP customer. */
+  seizure_no?: string | null;
+}
+
+/** Where a seized (repossessed) agreement stood: frozen when the goods were collected. */
+export interface SeizureFinancials {
+  invoice_date: string | null;
+  net_amount: number;
+  contract_amount: number;
+  down_payment: number;
+  down_payment_outstanding: number;
+  document_charge: number;
+  hp_amount: number;
+  monthly_instalment: number;
+  instalments_total: number;
+  instalments_paid: number;
+  instalments_part_paid: number;
+  instalments_remaining: number;
+  instalment_paid_amount: number;
+  instalment_remaining_amount: number;
+  total_paid: number;
+  interest_total: number;
+  interest_paid: number;
+  interest_unpaid: number;
+  capital_paid: number;
+  capital_unpaid: number;
+}
+
+/** History of a seized unit, shown when it is sold again. */
+export interface SeizedUnitInfo {
+  seizure_no: string;
+  invoice_no: string;
+  agreement_no: string | null;
+  customer_code: string | null;
+  customer_name: string | null;
+  collected_date: string | null;
+  item_description: string | null;
+  qty: number;
+  sold_qty: number;
+  original_unit_price: number;
+  purchase_value: number;
+  resale_price: number;
+  condition_note: string | null;
+  outstanding_at_seizure: number;
+  written_off_amount: number;
+  financials: SeizureFinancials | null;
+}
+
+/** Repossessed units of an item still in stock, each with its own resale price. */
+export interface SeizedUnit {
+  seizure_detail_id: number;
+  seizure_no: string;
+  store_id: number;
+  batch_no: string | null;
+  serial_numbers: string[];
+  qty_available: number;
+  resale_price: number;
+  info: SeizedUnitInfo;
 }
 
 export interface StockSerial {
   serial_no: string;
   store_id: number;
   store_name: string;
+  /** Set when this unit was repossessed from an HP customer. */
+  seizure_no?: string | null;
 }
 
 export interface StockItem {
@@ -46,12 +115,26 @@ export interface StockItem {
   sales_criteria_enabled?: boolean;
   min_sales_price?: number | null;
   max_sales_price?: number | null;
+  min_sales_qty?: number | null;
+  max_sales_qty?: number | null;
+  wholesale_enabled?: boolean;
+  standard_wholesale_price?: number | null;
+  retail_min_qty?: number | null;
+  retail_max_qty?: number | null;
+  retail_min_price?: number | null;
+  retail_max_price?: number | null;
+  wholesale_min_qty?: number | null;
+  wholesale_max_qty?: number | null;
+  wholesale_min_price?: number | null;
+  wholesale_max_price?: number | null;
   total_qty: number;
   stock_value: number;
   is_below_reorder: boolean;
   stores: StockStore[];
   batches: StockBatch[];
   available_serials: StockSerial[];
+  /** Repossessed units still in stock (see lib/hp-seizures). */
+  seized_units?: SeizedUnit[];
 }
 
 export interface StockMovement {

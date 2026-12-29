@@ -7,6 +7,9 @@ use App\Models\TInstalment;
 use App\Services\HPDashboardService;
 use App\Services\HPService;
 use App\Services\Sms\SmsService;
+use App\Support\BranchScope;
+use App\Support\Features;
+use App\Support\PhoneSearch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +30,8 @@ class HPController extends BaseController
             'net_amount' => ['required', 'numeric', 'min:0.01'],
             'down_payment' => ['nullable', 'numeric', 'min:0'],
             'transport' => ['nullable', 'numeric', 'min:0'],
+            'interest_on_document_charge' => ['nullable', 'boolean'],
+            ...$this->schemeOverrideRules(),
         ]);
 
         return $this->successResponse(
@@ -43,17 +48,30 @@ class HPController extends BaseController
     public function index(Request $request)
     {
         $agreements = THirePurchaseSum::query()
-            ->where('BC', $request->user()->BC)
+            // One branch by default; managers may list several (read-only).
+            ->whereIn('BC', BranchScope::codes($request))
             ->with(['customer', 'store', 'conversions'])
-            ->when($request->query('search'), function ($query, string $search) {
-                $query->where(function ($nested) use ($search) {
+            ->when($request->query('search'), function ($query, string $search) use ($request) {
+                $search = trim($search);
+                $query->where(function ($nested) use ($search, $request) {
                     $nested->where('invoice_no', 'like', "%{$search}%")
                         ->orWhere('agreement_no', 'like', "%{$search}%")
                         ->orWhere('customer_name', 'like', "%{$search}%")
                         ->orWhere('customer_nic', 'like', "%{$search}%");
+                    // The number on the agreement, or either number now on the customer's profile.
+                    foreach (PhoneSearch::terms($search) as $term) {
+                        $nested->orWhere('customer_phone', 'like', "%{$term}%")
+                            ->orWhereHas('customer', fn ($customer) => $customer
+                                ->where(fn ($phones) => $phones
+                                    ->where('phone', 'like', "%{$term}%")
+                                    ->orWhere('phone2', 'like', "%{$term}%")));
+                    }
                 });
             })
             ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
+            // type=opening: agreements brought in from the old system; type=new: created here.
+            ->when($request->query('type') === 'opening', fn ($query) => $query->where('is_opening', true))
+            ->when($request->query('type') === 'new', fn ($query) => $query->where('is_opening', false))
             ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('invoice_date', '>=', $date))
             ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('invoice_date', '<=', $date))
             ->orderByDesc('invoice_date')
@@ -65,7 +83,13 @@ class HPController extends BaseController
 
     public function show(Request $request, int $id)
     {
-        return $this->successResponse($this->hpService->loadAgreement($id, $request->user()->BC));
+        // Another branch's agreement opens read-only for users who may view other branches.
+        $user = $request->user();
+        $branch = THirePurchaseSum::query()->whereKey($id)->whereIn('BC', BranchScope::readable($user))->value('BC') ?? $user->BC;
+        $agreement = $this->hpService->loadAgreement($id, $branch);
+        $agreement->setAttribute('read_only_other_branch', $branch !== $user->BC);
+
+        return $this->successResponse($agreement);
     }
 
     public function store(Request $request)
@@ -74,9 +98,30 @@ class HPController extends BaseController
             $this->validateAgreement($request),
             $request->user()
         );
-        $sms = $this->sms->notifyHpPayment($agreement, (float) $agreement->paid_amount, $request->user());
+        $sms = $this->sms->notifyDownPayment($agreement, (float) $agreement->paid_amount, $request->user());
 
         return $this->successResponse($agreement, 'Hire purchase agreement created.'.SmsService::statusLabel($sms), 201);
+    }
+
+    /** Can this agreement be edited right now (and why not)? */
+    public function editCheck(Request $request, int $id)
+    {
+        return $this->successResponse(
+            $this->hpService->agreementEditCheck($id, $request->user())
+        );
+    }
+
+    /** Full edit: the agreement is reversed and re-posted under the same numbers. */
+    public function update(Request $request, int $id)
+    {
+        $validated = $this->validateAgreement($request) + $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'override_closed_day' => ['nullable', 'boolean'],
+        ]);
+
+        $agreement = $this->hpService->editAgreement($id, $validated, $request->user());
+
+        return $this->successResponse($agreement, "Hire purchase agreement {$agreement->agreement_no} updated.");
     }
 
     public function storeOpening(Request $request)
@@ -99,17 +144,92 @@ class HPController extends BaseController
         $penalty = $this->hpService->calculatePenalty(
             (float) $instalment->balance_amount,
             $instalment->instalment_date->format('Y-m-d'),
-            (float) $instalment->sum->schema->PanaltyCharage,
-            (int) $instalment->sum->schema->GracePeriodDays,
+            $instalment->sum->penaltyRate(),
+            $instalment->sum->gracePeriodDays(),
             $request->query('as_of')
         );
 
-        return $this->successResponse(compact('instalment', 'penalty'));
+        // Opening HP: penalty owed from the previous system, collected before this installment.
+        $previous_penalty = round((float) $instalment->sum->opening_penalty_balance, 2);
+
+        return $this->successResponse(compact('instalment', 'penalty', 'previous_penalty'));
     }
 
     public function payInstallment(Request $request, int $id)
     {
+        $validated = $request->validate($this->installmentPaymentRules());
+
+        $agreement = $this->hpService->payInstallment($id, $validated, $request->user());
+        // Sent right after the payment transaction commits; failures are only logged.
+        $sms = $this->sms->notifyHpPayment($agreement, (float) $validated['amount'], $request->user());
+
+        return $this->successResponse(
+            $agreement,
+            'Installment payment recorded.'.SmsService::statusLabel($sms)
+        );
+    }
+
+    public function installmentReceipt(Request $request, string $receiptNo)
+    {
+        // A receipt of another branch opens read-only for users who may view other branches.
+        $branch = \App\Models\THpInstallmentPayment::query()
+            ->where('payment_no', $receiptNo)
+            ->whereIn('BC', BranchScope::readable($request->user()))
+            ->value('BC') ?? $request->user()->BC;
+
+        return $this->successResponse(
+            $this->hpService->installmentReceipt($receiptNo, $branch)
+        );
+    }
+
+    /** Can this receipt be edited / cancelled right now (and why not)? */
+    public function installmentReceiptCorrectionCheck(Request $request, string $receiptNo)
+    {
+        return $this->successResponse(
+            $this->hpService->receiptCorrectionCheck($receiptNo, $request->user())
+        );
+    }
+
+    /** Cancel (void) a receipt; every effect is reversed and the reason is logged. */
+    public function cancelInstallmentReceipt(Request $request, string $receiptNo)
+    {
         $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'override_closed_day' => ['nullable', 'boolean'],
+        ]);
+
+        return $this->successResponse(
+            $this->hpService->cancelInstallmentReceipt(
+                $receiptNo,
+                trim($validated['reason']),
+                (bool) ($validated['override_closed_day'] ?? false),
+                $request->user()
+            ),
+            "Receipt {$receiptNo} cancelled."
+        );
+    }
+
+    /** Edit = cancel the receipt and post the corrected collection as a new receipt. */
+    public function editInstallmentReceipt(Request $request, string $receiptNo)
+    {
+        $validated = $request->validate($this->installmentPaymentRules() + [
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'override_closed_day' => ['nullable', 'boolean'],
+            'preview' => ['nullable', 'boolean'],
+        ]);
+        $validated['reason'] = trim($validated['reason']);
+
+        $result = $this->hpService->editInstallmentReceipt($receiptNo, $validated, $request->user());
+
+        return $this->successResponse(
+            $result,
+            $result['preview'] ? 'Preview of the corrected receipt.' : "Receipt {$receiptNo} replaced by {$result['new_receipt_no']}."
+        );
+    }
+
+    private function installmentPaymentRules(): array
+    {
+        return [
             'payment_date' => ['required', 'date'],
             'amount' => ['required', 'numeric', 'min:0'],
             'payment_method' => ['required', Rule::in(['cash', 'card', 'cheque', 'bank_transfer'])],
@@ -123,15 +243,31 @@ class HPController extends BaseController
             'cheque.cheque_no' => ['nullable', 'string', 'max:50'],
             'cheque.account_no' => ['nullable', 'string', 'max:50'],
             'cheque.due_date' => ['nullable', 'date'],
+        ];
+    }
+
+    public function collectDownPayment(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'payment_date' => ['required', 'date'],
+            'amount' => ['required', 'numeric', 'gt:0'],
+            'payment_method' => ['required', Rule::in(['cash', 'card', 'cheque', 'bank_transfer'])],
+            'bank_detail_id' => ['nullable', 'integer'],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'cheque' => ['nullable', 'array'],
+            'cheque.bank_id' => ['nullable', 'integer'],
+            'cheque.bank_branch_id' => ['nullable', 'integer'],
+            'cheque.cheque_no' => ['nullable', 'string', 'max:50'],
+            'cheque.account_no' => ['nullable', 'string', 'max:50'],
+            'cheque.due_date' => ['nullable', 'date'],
         ]);
 
-        $agreement = $this->hpService->payInstallment($id, $validated, $request->user());
-        // Sent right after the payment transaction commits; failures are only logged.
+        $agreement = $this->hpService->collectDownPayment($id, $validated, $request->user());
         $sms = $this->sms->notifyHpPayment($agreement, (float) $validated['amount'], $request->user());
 
         return $this->successResponse(
             $agreement,
-            'Installment payment recorded.'.SmsService::statusLabel($sms)
+            'Down payment collected.'.SmsService::statusLabel($sms)
         );
     }
 
@@ -170,7 +306,7 @@ class HPController extends BaseController
         $direction = $filters['direction'] ?? 'asc';
         $installments = $query
             ->with([
-                'sum:id,invoice_no,agreement_no,customer_name,customer_nic,customer_phone,schema_type,status',
+                'sum:id,invoice_no,agreement_no,customer_name,customer_nic,customer_phone,schema_type,status,penalty_rate,grace_period_days',
                 'sum.schema:id,SchemaType,PanaltyCharage,GracePeriodDays',
             ])
             ->orderBy($sort, $direction)
@@ -179,14 +315,15 @@ class HPController extends BaseController
 
         $installments->getCollection()->each(function (TInstalment $instalment) use ($today, $unpaid) {
             $isOverdue = in_array($instalment->status, $unpaid, true) && $instalment->instalment_date->lt($today);
-            $schema = $instalment->sum?->schema;
+            $agreement = $instalment->sum;
+            $schema = $agreement?->schema;
             $instalment->setAttribute('days_overdue', $isOverdue ? (int) $instalment->instalment_date->diffInDays($today) : 0);
             $instalment->setAttribute('estimated_penalty', $isOverdue && $schema
                 ? $this->hpService->calculatePenalty(
                     (float) $instalment->balance_amount,
                     $instalment->instalment_date->format('Y-m-d'),
-                    (float) $schema->PanaltyCharage,
-                    (int) $schema->GracePeriodDays,
+                    $agreement->penaltyRate($schema),
+                    $agreement->gracePeriodDays($schema),
                     $today->format('Y-m-d')
                 )['penalty_amount']
                 : 0.0);
@@ -271,7 +408,7 @@ class HPController extends BaseController
         $agreements = $base
             ->select([
                 'hp.id', 'hp.invoice_no', 'hp.agreement_no', 'hp.customer_name', 'hp.customer_nic',
-                'hp.customer_phone', 'hp.schema_type', 'hp.status', 'hp.collector_id',
+                'hp.customer_phone', 'hp.schema_type', 'hp.status', 'hp.collector_id', 'hp.penalty_rate', 'hp.grace_period_days',
                 'st.instalment_count', 'st.paid_count', 'st.outstanding_total',
                 'st.arrears_amount', 'st.arrears_count', 'st.next_due_date',
             ])
@@ -290,7 +427,7 @@ class HPController extends BaseController
         $rows = $agreements->getCollection()->map(function (THirePurchaseSum $agreement) use ($unpaidByAgreement, $today) {
             $unpaid = $unpaidByAgreement->get($agreement->invoice_no, collect());
             $next = $unpaid->sortBy(fn (TInstalment $row) => $row->instalment_date->format('Y-m-d').sprintf('%05d', $row->instalment_no))->first();
-            $penalty = $unpaid->sum(fn (TInstalment $row) => $this->estimatePenalty($row, $agreement->schema, $today));
+            $penalty = $unpaid->sum(fn (TInstalment $row) => $this->estimatePenalty($row, $agreement, $today));
             $arrears = round((float) $agreement->arrears_amount, 2);
 
             return [
@@ -339,7 +476,7 @@ class HPController extends BaseController
         $today = today();
         $agreement = THirePurchaseSum::query()
             ->whereKey($id)
-            ->where('BC', $request->user()->BC)
+            ->whereIn('BC', BranchScope::readable($request->user()))
             ->with([
                 'schema:id,SchemaType,PanaltyCharage,GracePeriodDays,NoOfInstallment',
                 'details',
@@ -353,7 +490,7 @@ class HPController extends BaseController
         $agreement->instalments->each(function (TInstalment $row) use ($agreement, $today, $unpaid) {
             $isOverdue = in_array($row->status, $unpaid, true) && $row->instalment_date->lt($today);
             $row->setAttribute('days_overdue', $isOverdue ? (int) $row->instalment_date->diffInDays($today) : 0);
-            $row->setAttribute('estimated_penalty', $this->estimatePenalty($row, $agreement->schema, $today));
+            $row->setAttribute('estimated_penalty', $this->estimatePenalty($row, $agreement, $today));
         });
 
         $schedule = $agreement->instalments;
@@ -362,6 +499,8 @@ class HPController extends BaseController
         $next = $open->sortBy(fn (TInstalment $row) => $row->instalment_date->format('Y-m-d').sprintf('%05d', $row->instalment_no))->first();
         $arrears = round((float) $overdue->sum('balance_amount'), 2);
         $penalty = round((float) $schedule->sum('estimated_penalty'), 2);
+        // Opening HP: penalty still owed from the previous system, collected first.
+        $previousPenalty = round((float) $agreement->opening_penalty_balance, 2);
 
         $totals = [
             'instalment_count' => $schedule->count(),
@@ -374,7 +513,8 @@ class HPController extends BaseController
             'arrears_amount' => $arrears,
             'arrears_count' => $overdue->count(),
             'estimated_penalty' => $penalty,
-            'payable_now' => round($arrears + $penalty, 2),
+            'previous_penalty' => $previousPenalty,
+            'payable_now' => round($arrears + $penalty + $previousPenalty, 2),
             'next_instalment_id' => $next?->id,
             'next_due_date' => $next?->instalment_date->format('Y-m-d'),
             'next_due_amount' => $next ? round((float) $next->balance_amount, 2) : 0.0,
@@ -396,7 +536,7 @@ class HPController extends BaseController
             'due_from' => ['nullable', 'date'],
             'due_to' => ['nullable', 'date'],
             'schema_type' => ['nullable', 'string', 'max:50'],
-            'agreement_status' => ['nullable', Rule::in(['active', 'completed', 'converted', 'returned'])],
+            'agreement_status' => ['nullable', Rule::in(['active', 'completed', 'converted', 'returned', 'seized', 'rescheduled'])],
             'min_balance' => ['nullable', 'numeric', 'min:0'],
             'overdue' => ['nullable', 'boolean'],
             'sort' => ['nullable', Rule::in($sortColumns)],
@@ -416,17 +556,18 @@ class HPController extends BaseController
         };
     }
 
-    private function estimatePenalty(TInstalment $row, $schema, $today): float
+    private function estimatePenalty(TInstalment $row, THirePurchaseSum $agreement, $today): float
     {
-        if (! $schema || ! in_array($row->status, self::UNPAID_STATUSES, true) || ! $row->instalment_date->lt($today)) {
+        $schema = $agreement->schema;
+        if ((! $schema && $agreement->penalty_rate === null) || ! in_array($row->status, self::UNPAID_STATUSES, true) || ! $row->instalment_date->lt($today)) {
             return 0.0;
         }
 
         return (float) $this->hpService->calculatePenalty(
             (float) $row->balance_amount,
             $row->instalment_date->format('Y-m-d'),
-            (float) $schema->PanaltyCharage,
-            (int) $schema->GracePeriodDays,
+            $agreement->penaltyRate($schema),
+            $agreement->gracePeriodDays($schema),
             $today->format('Y-m-d')
         )['penalty_amount'];
     }
@@ -523,6 +664,38 @@ class HPController extends BaseController
         );
     }
 
+    /** New installment for the remaining balance under the chosen scheme (nothing is saved). */
+    public function reschedulePreview(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'schema_type' => ['required', 'string'],
+            'interest_on_document_charge' => ['nullable', 'boolean'],
+            ...$this->schemeOverrideRules(),
+        ]);
+
+        return $this->successResponse($this->hpService->previewReschedule($id, $validated, $request->user()));
+    }
+
+    /** Close the agreement as "rescheduled" and finance its remaining balance on a new linked agreement. */
+    public function reschedule(Request $request, int $id)
+    {
+        $branchCode = $request->user()->BC;
+        $validated = $request->validate([
+            'invoice_date' => ['required', 'date'],
+            'schema_type' => ['required', 'string'],
+            'instalment_due_date' => ['nullable', 'integer', 'min:1', 'max:31'],
+            'guarantor_1_code' => ['sometimes', 'nullable', 'string', Rule::exists('m_guarantors', 'Code')],
+            'guarantor_2_code' => ['sometimes', 'nullable', 'string', Rule::exists('m_guarantors', 'Code')],
+            'reason' => ['required', 'string', 'min:3', 'max:1000'],
+            'interest_on_document_charge' => ['nullable', 'boolean'],
+            ...$this->schemeOverrideRules(),
+        ]);
+
+        $agreement = $this->hpService->rescheduleAgreement($id, $validated, $request->user());
+
+        return $this->successResponse($agreement, "Balance rescheduled to new agreement {$agreement->agreement_no}.", 201);
+    }
+
     public function dashboard(Request $request, HPDashboardService $dashboard)
     {
         $validated = $request->validate([
@@ -531,7 +704,7 @@ class HPController extends BaseController
         ]);
 
         return $this->successResponse($dashboard->build(
-            $request->user()->BC,
+            \App\Support\BranchScope::codes($request),
             $validated['from'] ?? today()->startOfMonth()->toDateString(),
             $validated['to'] ?? today()->toDateString()
         ));
@@ -551,12 +724,15 @@ class HPController extends BaseController
         return $request->validate([
             'invoice_date' => ['required', 'date'],
             'reference_no' => ['nullable', 'string', 'max:50'],
-            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')->where('BC', $branchCode)],
-            'guarantor_1_code' => ['required', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
-            'guarantor_2_code' => ['nullable', 'string', 'different:guarantor_1_code', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
+            'agreement_note' => ['nullable', 'string', 'max:500'],
+            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')],
+            // Guarantors are optional only with the "optional guarantors" feature.
+            'guarantor_1_code' => [Features::enabled(Features::OPTIONAL_GUARANTORS) ? 'nullable' : 'required', 'string', Rule::exists('m_guarantors', 'Code')],
+            'guarantor_2_code' => ['nullable', 'string', 'different:guarantor_1_code', Rule::exists('m_guarantors', 'Code')],
             'schema_type' => ['required', 'string', Rule::exists('m_schemas', 'SchemaType')->where('BC', $branchCode)],
             'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('BC', $branchCode)],
             'down_payment' => ['nullable', 'numeric', 'min:0'],
+            'down_payment_received' => ['nullable', 'numeric', 'min:0'],
             'advance_amount' => ['nullable', 'numeric', 'min:0'],
             'first_installment_amount' => ['nullable', 'numeric', 'min:0'],
             'document_charge_confirmed' => ['nullable', 'boolean'],
@@ -568,12 +744,14 @@ class HPController extends BaseController
             'instalment_due_date' => ['required', 'integer', 'between:1,31'],
             'collector_id' => ['nullable', 'integer', Rule::exists('collectors', 'id')->where('BC', $branchCode)],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')->where('BC', $branchCode)],
+            'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.price_type' => ['nullable', Rule::in(['retail', 'wholesale'])],
             'items.*.discount' => ['nullable', 'numeric', 'min:0'],
             'items.*.discount_type' => ['nullable', Rule::in(['amount', 'percent'])],
             'items.*.batch_no' => ['nullable', 'string', 'max:50'],
+            'items.*.seizure_detail_id' => ['nullable', 'integer'],
             'items.*.serial_numbers' => ['nullable', 'array'],
             'items.*.serial_numbers.*' => ['required', 'string', 'max:100', 'distinct'],
             'cheque' => ['nullable', 'array'],
@@ -582,6 +760,8 @@ class HPController extends BaseController
             'cheque.cheque_no' => ['nullable', 'string', 'max:50'],
             'cheque.account_no' => ['nullable', 'string', 'max:50'],
             'cheque.due_date' => ['nullable', 'date'],
+            'interest_on_document_charge' => ['nullable', 'boolean'],
+            ...$this->schemeOverrideRules(),
         ]);
     }
 
@@ -612,22 +792,50 @@ class HPController extends BaseController
         return $this->successResponse($agreement->fresh()->load('collector'), 'Collector assignment updated.');
     }
 
+    /**
+     * The agreement's own terms, sent by the HP form when the Custom scheme is
+     * selected. Ignored for any other scheme (see MSchema::withOverrides).
+     */
+    private function schemeOverrideRules(): array
+    {
+        return [
+            'scheme' => ['nullable', 'array'],
+            'scheme.DownpaymentPrecentage' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'scheme.InstallmentRate' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'scheme.NoOfInstallment' => ['sometimes', 'integer', 'min:1', 'max:120'],
+            'scheme.DocumentChargeType' => ['sometimes', Rule::in(['percentage', 'fixed'])],
+            'scheme.DocumentCharagePrecentage' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'scheme.DocumentChargeAmount' => ['sometimes', 'numeric', 'min:0'],
+            'scheme.PanaltyCharage' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'scheme.GracePeriodDays' => ['sometimes', 'integer', 'min:0'],
+            'scheme.IncludeDocumentCharge' => ['sometimes', 'boolean'],
+            'scheme.DownpaymentRequired' => ['sometimes', 'boolean'],
+            'scheme.CollectFirstInstallment' => ['sometimes', 'boolean'],
+        ];
+    }
+
     private function validateOpeningAgreement(Request $request): array
     {
         $branchCode = $request->user()->BC;
 
         return $request->validate([
             'invoice_date' => ['required', 'date'],
+            'opening_date' => ['nullable', 'date', 'after_or_equal:invoice_date'],
+            'down_payment' => ['nullable', 'numeric', 'min:0'],
+            'penalty_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'previous_penalty' => ['nullable', 'numeric', 'min:0'],
+            'interest_on_document_charge' => ['nullable', 'boolean'],
+            ...$this->schemeOverrideRules(),
             'reference_no' => ['nullable', 'string', 'max:50'],
             'opening_reference_no' => ['nullable', 'string', 'max:100'],
             'opening_note' => ['nullable', 'string', 'max:1000'],
-            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')->where('BC', $branchCode)],
-            'guarantor_1_code' => ['nullable', 'string', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
-            'guarantor_2_code' => ['nullable', 'string', 'different:guarantor_1_code', Rule::exists('m_guarantors', 'Code')->where('BC', $branchCode)],
+            'customer_code' => ['required', 'string', Rule::exists('customers', 'Code')],
+            'guarantor_1_code' => ['nullable', 'string', Rule::exists('m_guarantors', 'Code')],
+            'guarantor_2_code' => ['nullable', 'string', 'different:guarantor_1_code', Rule::exists('m_guarantors', 'Code')],
             'schema_type' => ['required', 'string', Rule::exists('m_schemas', 'SchemaType')->where('BC', $branchCode)],
             'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('BC', $branchCode)],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')->where('BC', $branchCode)],
+            'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')],
             'items.*.qty' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['required', 'numeric', 'min:0.01'],
             'items.*.net_value' => ['nullable', 'numeric', 'min:0.01'],

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Support\CodeSequence;
 use Illuminate\Database\Eloquent\Model;
 
 abstract class GeneratedCodeCrudController extends BranchScopedCrudController
@@ -28,22 +29,6 @@ abstract class GeneratedCodeCrudController extends BranchScopedCrudController
 
     private function nextCode(): string
     {
-        $modelClass = $this->modelClass();
-        $prefix = $this->codePrefix();
-        $field = $this->codeField();
-        $maximum = $modelClass::query()
-            ->where($field, 'like', $prefix.'%')
-            ->pluck($field)
-            ->map(function (string $code) use ($prefix) {
-                return (int) substr($code, strlen($prefix));
-            })
-            ->max() ?? 0;
-
-        return $prefix.str_pad(
-            (string) ($maximum + 1),
-            $this->codeWidth(),
-            '0',
-            STR_PAD_LEFT
-        );
+        return CodeSequence::next($this->modelClass(), $this->codeField(), $this->codePrefix(), $this->codeWidth());
     }
 }

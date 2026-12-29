@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\HpSeizureDetail;
 use App\Models\Item;
 use App\Models\ItemBatch;
 use App\Models\SerialEditAudit;
@@ -10,6 +11,7 @@ use App\Models\Store;
 use App\Models\TItemMovement;
 use App\Models\TItemSerialMovement;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -22,7 +24,10 @@ class StockService
      */
     private const PRICE_SETTING_TRANS_CODES = ['GRN', 'OPS'];
 
-    public function __construct(private PriceRevisionService $priceRevisionService)
+    public function __construct(
+        private PriceRevisionService $priceRevisionService,
+        private SeizedStockService $seizedStockService
+    )
     {
     }
 
@@ -37,9 +42,12 @@ class StockService
         float $salesPrice,
         string $BC,
         string $UID,
-        ?array $serialNumbers = null
-    ): void {
-        DB::transaction(function () use ($transNo, $transCode, $itemCode, $batchNo, $storeId, $qty, $purchasePrice, $salesPrice, $BC, $UID, $serialNumbers) {
+        ?array $serialNumbers = null,
+        ?float $wholesalePrice = null,
+        ?array $batchRanges = null
+    ): float {
+        // Returns the value of the stock received, at the cost it now carries (see unitCost()).
+        return DB::transaction(function () use ($transNo, $transCode, $itemCode, $batchNo, $storeId, $qty, $purchasePrice, $salesPrice, $BC, $UID, $serialNumbers, $wholesalePrice, $batchRanges) {
             $item = $this->findBranchItem($itemCode, $BC);
             $this->findBranchStore($storeId, $BC);
             $this->validateTrackingRequirements($item, $batchNo, $qty, $serialNumbers);
@@ -78,6 +86,12 @@ class StockService
                 if ($updatesPrices) {
                     $batch->purchase_price = $purchasePrice;
                     $batch->sales_price = $salesPrice;
+                    if ($wholesalePrice !== null || $isNewBatch) {
+                        $batch->wholesale_price = $wholesalePrice;
+                    }
+                    foreach (($batchRanges ?? []) as $field => $value) {
+                        $batch->setAttribute($field, $value);
+                    }
                 }
                 $batch->qty_in_hand = (int) $batch->qty_in_hand + $qty;
                 $batch->UID = $UID;
@@ -107,7 +121,35 @@ class StockService
                 $UID,
                 $serialNumbers
             );
+
+            return round($qty * ($item->is_batch ? (float) $batch->purchase_price : (float) $item->standard_purchase_price), 2);
         });
+    }
+
+    /**
+     * Cost of one unit as the stock report values it: the batch purchase price for batch items,
+     * otherwise the item's standard purchase price. Used for every inventory GL posting so the
+     * GL Inventory account and the stock valuation stay on the same basis.
+     */
+    public function unitCost(string $itemCode, ?string $batchNo, int $storeId, string $BC): float
+    {
+        $item = Item::query()->where('item_code', $itemCode)->first();
+        if (! $item) {
+            return 0.0;
+        }
+        if ($item->is_batch && $batchNo !== null) {
+            $price = ItemBatch::query()
+                ->where('batch_no', $batchNo)
+                ->where('item_code', $itemCode)
+                ->where('store_id', $storeId)
+                ->where('BC', $BC)
+                ->value('purchase_price');
+            if ($price !== null) {
+                return (float) $price;
+            }
+        }
+
+        return (float) $item->standard_purchase_price;
     }
 
     public function dispatchStock(
@@ -120,11 +162,13 @@ class StockService
         string $BC,
         string $UID,
         ?array $serialNumbers = null
-    ): void {
-        DB::transaction(function () use ($transNo, $transCode, $itemCode, $batchNo, $storeId, $qty, $BC, $UID, $serialNumbers) {
+    ): float {
+        // Returns the cost value of the stock that left (see unitCost()).
+        return DB::transaction(function () use ($transNo, $transCode, $itemCode, $batchNo, $storeId, $qty, $BC, $UID, $serialNumbers) {
             $item = $this->findBranchItem($itemCode, $BC);
             $this->findBranchStore($storeId, $BC);
             $this->validateTrackingRequirements($item, $batchNo, $qty, $serialNumbers);
+            $unitCost = (float) $item->standard_purchase_price;
 
             if ($item->is_batch) {
                 $batch = ItemBatch::where('batch_no', $batchNo)
@@ -138,6 +182,7 @@ class StockService
                     throw new \RuntimeException("Insufficient stock in batch {$batchNo}. Available: {$batch->qty_in_hand}, requested: {$qty}");
                 }
 
+                $unitCost = (float) $batch->purchase_price;
                 $batch->decrement('qty_in_hand', $qty);
             } else {
                 $available = $this->storeQuantity($itemCode, $storeId, $BC);
@@ -166,6 +211,8 @@ class StockService
                 $UID,
                 $serialNumbers
             );
+
+            return round($qty * $unitCost, 2);
         });
     }
 
@@ -178,8 +225,7 @@ class StockService
     {
         $batchValue = (float) ItemBatch::query()
             ->join('items', function ($join) {
-                $join->on('items.item_code', '=', 'item_batches.item_code')
-                    ->on('items.BC', '=', 'item_batches.BC');
+                $join->on('items.item_code', '=', 'item_batches.item_code');
             })
             ->where('item_batches.BC', $BC)
             ->where('items.is_batch', true)
@@ -187,8 +233,7 @@ class StockService
 
         $nonBatchValue = TItemMovement::query()
             ->join('items', function ($join) {
-                $join->on('items.item_code', '=', 't_item_movements.item_code')
-                    ->on('items.BC', '=', 't_item_movements.BC');
+                $join->on('items.item_code', '=', 't_item_movements.item_code');
             })
             ->where('t_item_movements.BC', $BC)
             ->where('items.is_batch', false)
@@ -202,9 +247,39 @@ class StockService
         ];
     }
 
+    /**
+     * Stock that came back through an HP seizure and is not sold yet, keyed "item_code|batch_no"
+     * and "item_code|serial_no" with the seizure number, plus the seized units per item code
+     * (resale price and where they came from) for the sale screens.
+     *
+     * @return array{batches: array<string, string>, serials: array<string, string>, units: array<string, array>}
+     */
+    private function seizedStock(string $BC, Collection $itemCodes): array
+    {
+        $batches = HpSeizureDetail::query()
+            ->where('BC', $BC)
+            ->whereIn('item_code', $itemCodes)
+            ->whereNotNull('new_batch_no')
+            ->get(['item_code', 'new_batch_no', 'seizure_no'])
+            ->mapWithKeys(fn (HpSeizureDetail $detail) => [$detail->item_code.'|'.$detail->new_batch_no => $detail->seizure_no])
+            ->all();
+
+        $units = $this->seizedStockService->unitsForSale($BC, $itemCodes);
+        $serials = [];
+        foreach ($units as $itemCode => $itemUnits) {
+            foreach ($itemUnits as $unit) {
+                foreach ($unit['serial_numbers'] as $serialNo) {
+                    $serials[$itemCode.'|'.$serialNo] = $unit['seizure_no'];
+                }
+            }
+        }
+
+        return ['batches' => $batches, 'serials' => $serials, 'units' => $units];
+    }
+
     public function getInventorySnapshot(string $BC, ?string $search = null, bool $reorderOnly = false): array
     {
-        $items = Item::where('BC', $BC)
+        $items = Item::query()
             ->when($reorderOnly, fn ($query) => $query->where('reorder_level', '>', 0))
             ->when($search, function ($query, $search) {
                 $query->where(function ($nested) use ($search) {
@@ -218,16 +293,24 @@ class StockService
 
         $itemCodes = $items->pluck('item_code');
 
+        // Without a filter every item is listed, so an IN list of every item code
+        // adds nothing: read the branch's rows by index instead. Rows of codes not in
+        // $items are never looked up below.
+        $onlyListedItems = fn ($query) => $query->when(
+            $search || $reorderOnly,
+            fn ($filtered) => $filtered->whereIn('item_code', $itemCodes)
+        );
+
         $movementTotals = TItemMovement::query()
             ->selectRaw('item_code, store_id, SUM(qun_in) - SUM(qun_out) as qty_in_hand')
             ->where('BC', $BC)
-            ->whereIn('item_code', $itemCodes)
+            ->tap($onlyListedItems)
             ->groupBy('item_code', 'store_id')
             ->get()
             ->groupBy('item_code');
 
         $batches = ItemBatch::where('BC', $BC)
-            ->whereIn('item_code', $itemCodes)
+            ->tap($onlyListedItems)
             ->with('store')
             ->orderBy('batch_no')
             ->get()
@@ -235,25 +318,33 @@ class StockService
 
         $stores = Store::where('BC', $BC)->get()->keyBy('id');
 
+        // Grouped in the column order of idx_serial_bc_item_store_serial; sold-out
+        // serials are dropped in SQL so the full serial history is never loaded.
         $serials = TItemSerialMovement::query()
             ->selectRaw('item_code, item_serial_no, store_id, SUM(qun_in) - SUM(qun_out) as qty_in_hand')
             ->where('bc', $BC)
-            ->whereIn('item_code', $itemCodes)
-            ->groupBy('item_code', 'item_serial_no', 'store_id')
+            ->tap($onlyListedItems)
+            ->groupBy('item_code', 'store_id', 'item_serial_no')
+            ->havingRaw('SUM(qun_in) - SUM(qun_out) > 0')
+            ->orderBy('item_code')
+            ->orderBy('item_serial_no')
+            ->orderBy('store_id')
             ->get()
-            ->filter(fn (TItemSerialMovement $serial) => (int) $serial->qty_in_hand > 0)
             ->groupBy('item_code');
 
-        return $items->map(function (Item $item) use ($movementTotals, $batches, $stores, $serials) {
+        ['batches' => $seizedBatches, 'serials' => $seizedSerials, 'units' => $seizedUnits] = $this->seizedStock($BC, $itemCodes);
+
+        return $items->map(function (Item $item) use ($movementTotals, $batches, $stores, $serials, $seizedBatches, $seizedSerials, $seizedUnits) {
             $itemBatches = $batches->get($item->item_code, collect());
             $itemSerials = $serials->get($item->item_code, collect())
-                ->map(function ($serial) use ($stores) {
+                ->map(function ($serial) use ($stores, $seizedSerials) {
                     $store = $stores->get($serial->store_id);
 
                     return [
                         'serial_no' => $serial->item_serial_no,
                         'store_id' => (int) $serial->store_id,
                         'store_name' => $store?->name ?? 'Unknown Store',
+                        'seizure_no' => $seizedSerials[$serial->item_code.'|'.$serial->item_serial_no] ?? null,
                     ];
                 })
                 ->values();
@@ -273,14 +364,25 @@ class StockService
                     })
                     ->values();
 
-                $batchRows = $itemBatches->map(function (ItemBatch $batch) {
+                $batchRows = $itemBatches->map(function (ItemBatch $batch) use ($seizedBatches) {
                     return [
                         'id' => $batch->id,
                         'batch_no' => $batch->batch_no,
+                        // Set when the batch holds goods repossessed from an HP customer.
+                        'seizure_no' => $seizedBatches[$batch->item_code.'|'.$batch->batch_no] ?? null,
                         'store_id' => (int) $batch->store_id,
                         'store_name' => $batch->store?->name ?? 'Unknown Store',
                         'purchase_price' => (float) $batch->purchase_price,
                         'sales_price' => (float) $batch->sales_price,
+                        'wholesale_price' => $batch->wholesale_price !== null ? (float) $batch->wholesale_price : null,
+                        'retail_min_qty' => $batch->retail_min_qty,
+                        'retail_max_qty' => $batch->retail_max_qty,
+                        'retail_min_price' => $batch->retail_min_price !== null ? (float) $batch->retail_min_price : null,
+                        'retail_max_price' => $batch->retail_max_price !== null ? (float) $batch->retail_max_price : null,
+                        'wholesale_min_qty' => $batch->wholesale_min_qty,
+                        'wholesale_max_qty' => $batch->wholesale_max_qty,
+                        'wholesale_min_price' => $batch->wholesale_min_price !== null ? (float) $batch->wholesale_min_price : null,
+                        'wholesale_max_price' => $batch->wholesale_max_price !== null ? (float) $batch->wholesale_max_price : null,
                         'qty_in_hand' => (int) $batch->qty_in_hand,
                         'stock_value' => round((float) $batch->purchase_price * (int) $batch->qty_in_hand, 2),
                     ];
@@ -325,12 +427,26 @@ class StockService
                 'sales_criteria_enabled' => (bool) $item->sales_criteria_enabled,
                 'min_sales_price' => $item->min_sales_price !== null ? (float) $item->min_sales_price : null,
                 'max_sales_price' => $item->max_sales_price !== null ? (float) $item->max_sales_price : null,
+                'min_sales_qty' => $item->min_sales_qty,
+                'max_sales_qty' => $item->max_sales_qty,
+                'wholesale_enabled' => (bool) $item->wholesale_enabled,
+                'standard_wholesale_price' => $item->standard_wholesale_price !== null ? (float) $item->standard_wholesale_price : null,
+                'retail_min_qty' => $item->retail_min_qty,
+                'retail_max_qty' => $item->retail_max_qty,
+                'retail_min_price' => $item->retail_min_price !== null ? (float) $item->retail_min_price : null,
+                'retail_max_price' => $item->retail_max_price !== null ? (float) $item->retail_max_price : null,
+                'wholesale_min_qty' => $item->wholesale_min_qty,
+                'wholesale_max_qty' => $item->wholesale_max_qty,
+                'wholesale_min_price' => $item->wholesale_min_price !== null ? (float) $item->wholesale_min_price : null,
+                'wholesale_max_price' => $item->wholesale_max_price !== null ? (float) $item->wholesale_max_price : null,
                 'total_qty' => $totalQty,
                 'stock_value' => $stockValue,
                 'is_below_reorder' => $item->reorder_level > 0 && $totalQty <= $item->reorder_level,
                 'stores' => $storeRows,
                 'batches' => $batchRows,
                 'available_serials' => $itemSerials,
+                // Repossessed units still in stock, each with its own resale price.
+                'seized_units' => $seizedUnits[$item->item_code] ?? [],
             ];
         })->all();
     }
@@ -390,6 +506,7 @@ class StockService
 
             $purchasePrice = (float) $item->standard_purchase_price;
             $salesPrice = (float) $item->standard_sales_price;
+            $wholesalePrice = null;
 
             if ($item->is_batch) {
                 $sourceBatch = ItemBatch::where('batch_no', $batchNo)
@@ -400,6 +517,7 @@ class StockService
                     ->firstOrFail();
                 $purchasePrice = (float) $sourceBatch->purchase_price;
                 $salesPrice = (float) $sourceBatch->sales_price;
+                $wholesalePrice = $sourceBatch->wholesale_price !== null ? (float) $sourceBatch->wholesale_price : null;
             }
 
             $this->dispatchStock(
@@ -425,7 +543,8 @@ class StockService
                 $salesPrice,
                 $BC,
                 $UID,
-                $serialNumbers
+                $serialNumbers,
+                $wholesalePrice
             );
         });
     }
@@ -665,7 +784,6 @@ class StockService
     private function findBranchItem(string $itemCode, string $BC): Item
     {
         return Item::where('item_code', $itemCode)
-            ->where('BC', $BC)
             ->lockForUpdate()
             ->firstOrFail();
     }
@@ -706,12 +824,13 @@ class StockService
 
     private function storeQuantity(string $itemCode, int $storeId, string $BC): int
     {
+        // Sum in SQL instead of hydrating every movement row. The row lock still
+        // covers the scanned range (idx_movement_bc_item_store_date keeps it tight).
         return (int) TItemMovement::where('item_code', $itemCode)
             ->where('store_id', $storeId)
             ->where('BC', $BC)
             ->lockForUpdate()
-            ->get()
-            ->sum(fn (TItemMovement $movement) => $movement->qun_in - $movement->qun_out);
+            ->sum(DB::raw('qun_in - qun_out'));
     }
 
     private function serialQuantity(string $itemCode, string $serialNo, string $BC, ?int $storeId = null): int
@@ -720,8 +839,7 @@ class StockService
             ->where('item_serial_no', $serialNo)
             ->where('bc', $BC)
             ->when($storeId, fn ($query) => $query->where('store_id', $storeId))
-            ->get()
-            ->sum(fn (TItemSerialMovement $movement) => $movement->qun_in - $movement->qun_out);
+            ->sum(DB::raw('qun_in - qun_out'));
     }
 
     private function recordMovement(

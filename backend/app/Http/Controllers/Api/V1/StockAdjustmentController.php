@@ -3,14 +3,19 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\StockAdjustment;
+use App\Services\AccountingService;
+use App\Services\InventoryLedgerService;
 use App\Services\StockService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class StockAdjustmentController extends BaseController
 {
-    public function __construct(private StockService $stockService)
-    {
+    public function __construct(
+        private StockService $stockService,
+        private InventoryLedgerService $inventoryLedger
+    ) {
     }
 
     public function index(Request $request)
@@ -35,8 +40,8 @@ class StockAdjustmentController extends BaseController
             ->when($request->query('store_id'), fn ($query, $storeId) => $query->where('sa.store_id', $storeId))
             ->when($request->query('reason'), fn ($query, $reason) => $query->where('sa.reason', $reason))
             ->when($request->query('user'), fn ($query, $user) => $query->where('sa.UID', 'like', "%{$user}%"))
-            ->when($request->query('from'), fn ($query, $from) => $query->whereDate('sa.created_at', '>=', $from))
-            ->when($request->query('to'), fn ($query, $to) => $query->whereDate('sa.created_at', '<=', $to))
+            ->when($request->query('from'), fn ($query, $from) => $query->whereDateIndexed('sa.created_at', '>=', $from))
+            ->when($request->query('to'), fn ($query, $to) => $query->whereDateIndexed('sa.created_at', '<=', $to))
             ->select('sa.*', 'i.item_description', 's.name as store_name')
             ->orderByDesc('sa.created_at')
             ->orderByDesc('sa.id')
@@ -52,7 +57,7 @@ class StockAdjustmentController extends BaseController
             'item_code' => [
                 'required',
                 'string',
-                Rule::exists('items', 'item_code')->where('BC', $branchCode),
+                Rule::exists('items', 'item_code'),
             ],
             'store_id' => [
                 'required',
@@ -71,19 +76,32 @@ class StockAdjustmentController extends BaseController
         $transNo = $this->stockService->generateTransNo('ADJ', $branchCode);
 
         try {
-            $adjustment = $this->stockService->adjustStock(
-                $transNo,
-                $validated['item_code'],
-                (int) $validated['store_id'],
-                $validated['batch_no'] ?? null,
-                (int) $validated['new_qty'],
-                (int) $validated['current_qty'],
-                $validated['reason'],
-                trim($validated['note']),
-                $validated['serial_numbers'] ?? null,
-                $branchCode,
-                $request->user()->username
-            );
+            $adjustment = DB::transaction(function () use ($transNo, $validated, $branchCode, $request) {
+                $adjustment = $this->stockService->adjustStock(
+                    $transNo,
+                    $validated['item_code'],
+                    (int) $validated['store_id'],
+                    $validated['batch_no'] ?? null,
+                    (int) $validated['new_qty'],
+                    (int) $validated['current_qty'],
+                    $validated['reason'],
+                    trim($validated['note']),
+                    $validated['serial_numbers'] ?? null,
+                    $branchCode,
+                    $request->user()->username
+                );
+                // Gain (more counted) is Dr Inventory; loss is Cr Inventory, both against Stock Adjustments.
+                $this->inventoryLedger->post(
+                    InventoryLedgerService::STOCK_ADJUSTMENT,
+                    $transNo,
+                    today()->toDateString(),
+                    $adjustment->diff_qty * $this->stockService->unitCost($adjustment->item_code, $adjustment->batch_no, (int) $adjustment->store_id, $branchCode),
+                    AccountingService::STOCK_ADJUSTMENT,
+                    $request->user()
+                );
+
+                return $adjustment;
+            });
         } catch (\InvalidArgumentException|\RuntimeException $e) {
             return $this->errorResponse($e->getMessage(), 422);
         }

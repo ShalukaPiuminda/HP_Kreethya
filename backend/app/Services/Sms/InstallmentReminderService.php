@@ -60,7 +60,8 @@ class InstallmentReminderService
         $this->overdueAgreements($branchCode)
             ->reject(fn (THirePurchaseSum $agreement) => in_array($agreement->invoice_no, $recentlyMessaged, true))
             ->each(function (THirePurchaseSum $agreement) use (&$counts, $user, $manual) {
-                $status = $this->sms->notifyArrears($agreement, $user, $manual);
+                // During a web request the gateway calls run after the response (see SmsService::sendAfterResponse).
+                $status = $this->sms->notifyArrears($agreement, $user, $manual, true);
                 $counts[$status] = ($counts[$status] ?? 0) + 1;
             });
 
@@ -91,7 +92,7 @@ class InstallmentReminderService
         $counts = [];
         TInstalment::query()
             ->whereIn('status', ['pending', 'partial'])
-            ->whereDate('instalment_date', today()->addDays($days))
+            ->whereDateIndexed('instalment_date', today()->addDays($days))
             ->where('balance_amount', '>', 0)
             ->whereNotIn('id', $alreadyReminded)
             ->with('sum')
@@ -109,7 +110,7 @@ class InstallmentReminderService
     {
         $overdueInvoices = TInstalment::query()
             ->whereIn('status', ['pending', 'partial'])
-            ->whereDate('instalment_date', '<', today())
+            ->whereDateIndexed('instalment_date', '<', today())
             ->where('balance_amount', '>', 0)
             ->when($branchCode, fn ($query) => $query->where('BC', $branchCode))
             ->distinct()

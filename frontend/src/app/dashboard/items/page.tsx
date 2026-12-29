@@ -5,6 +5,7 @@ import {
   Barcode,
   Boxes,
   ChevronsUpDown,
+  History,
   LoaderCircle,
   Package,
   Pencil,
@@ -34,6 +35,7 @@ import {
   type Make,
 } from '@/components/item-form-modal';
 import { useConfirm } from '@/components/confirm-dialog';
+import { PurchasePriceHistoryModal } from '@/components/purchase-price-history-modal';
 
 interface PaginationMeta {
   current_page: number;
@@ -71,6 +73,7 @@ export default function ItemsPage() {
   });
   const [showModal, setShowModal] = useState(false);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
+  const [historyItem, setHistoryItem] = useState<Item | null>(null);
   const [compactCategory, setCompactCategory] = useState(false);
   const [notice, setNotice] = useState<{
     type: 'success' | 'error' | 'warning';
@@ -476,6 +479,15 @@ export default function ItemsPage() {
                       <div className="flex justify-end gap-1">
                         <button
                           type="button"
+                          onClick={() => setHistoryItem(item)}
+                          className="rounded-lg p-2 text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600"
+                          title="Purchase price history"
+                          aria-label={`Purchase price history for ${item.item_code}`}
+                        >
+                          <History className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openEdit(item)}
                           className="rounded-lg p-2 text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600"
                           title="Edit item"
@@ -530,6 +542,14 @@ export default function ItemsPage() {
           </div>
         </div>
       </section>
+
+      {historyItem && (
+        <PurchasePriceHistoryModal
+          itemCode={historyItem.item_code}
+          itemName={historyItem.item_description}
+          onClose={() => setHistoryItem(null)}
+        />
+      )}
 
       {showModal && (
         <ItemFormModal

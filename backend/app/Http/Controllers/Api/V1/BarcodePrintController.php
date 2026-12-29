@@ -32,8 +32,8 @@ class BarcodePrintController extends BaseController
             ->when($request->query('supplier_code'), function ($query, string $supplierCode) {
                 $query->whereHas('purchase', fn ($purchaseQuery) => $purchaseQuery->where('supplier_code', $supplierCode));
             })
-            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDate('Invoice_date', '>=', $date))
-            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDate('Invoice_date', '<=', $date));
+            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('Invoice_date', '>=', $date))
+            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('Invoice_date', '<=', $date));
 
         $counts = [
             'pending' => (clone $filtered)->whereNull('barcode_printed_at')->count(),

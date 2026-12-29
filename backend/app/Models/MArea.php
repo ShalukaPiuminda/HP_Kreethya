@@ -15,4 +15,9 @@ class MArea extends Model
         return $this->hasMany(MRoute::class, 'area_id');
     }
 
+    public function customers()
+    {
+        return $this->hasMany(Customer::class, 'area_id');
+    }
+
 }

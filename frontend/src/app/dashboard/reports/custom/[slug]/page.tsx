@@ -9,6 +9,7 @@ import { ReportBreadcrumb } from '@/components/report-breadcrumb';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useFilterOptions, type CustomReportParam, type PublishedCustomReport } from '@/lib/custom-reports';
 import { UNCATEGORIZED } from '@/lib/report-catalog';
+import { useBranchScope } from '@/lib/branch-scope';
 
 const NO_PARAMETERS: CustomReportParam[] = [];
 
@@ -42,11 +43,14 @@ export default function CustomReportPage() {
   }, [slug]);
 
   const category = report?.category?.trim() || UNCATEGORIZED;
-  const filterOptions = useFilterOptions(report?.parameters ?? NO_PARAMETERS, '/v1/reports/filter-options');
+  const { withBranches } = useBranchScope();
+  const filterOptions = useFilterOptions(report?.parameters ?? NO_PARAMETERS, withBranches('/v1/reports/filter-options'));
 
   return (
     <div className="space-y-6">
-      <ReportBreadcrumb category={report ? category : null} name={report?.name} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <ReportBreadcrumb category={report ? category : null} name={report?.name} />
+      </div>
 
       {status === 'loading' && (
         <div className="rounded-2xl border border-slate-200 bg-white p-16 text-center text-slate-400">

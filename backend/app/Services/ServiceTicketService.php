@@ -61,8 +61,8 @@ class ServiceTicketService
                         ->orWhere('item_code', 'like', "%{$search}%");
                 });
             })
-            ->when($filters['date_from'] ?? null, fn (Builder $query, string $date) => $query->whereDate('return_date', '>=', $date))
-            ->when($filters['date_to'] ?? null, fn (Builder $query, string $date) => $query->whereDate('return_date', '<=', $date))
+            ->when($filters['date_from'] ?? null, fn (Builder $query, string $date) => $query->whereDateIndexed('return_date', '>=', $date))
+            ->when($filters['date_to'] ?? null, fn (Builder $query, string $date) => $query->whereDateIndexed('return_date', '<=', $date))
             ->orderByRaw("CASE status
                 WHEN 'received' THEN 1
                 WHEN 'dispatched_to_supplier' THEN 2
@@ -81,15 +81,12 @@ class ServiceTicketService
     {
         return [
             'customers' => Customer::query()
-                ->where('BC', $branchCode)
                 ->orderBy('name')
                 ->get(['id', 'Code', 'name', 'NIC', 'phone']),
             'items' => Item::query()
-                ->where('BC', $branchCode)
                 ->orderBy('item_description')
                 ->get(['id', 'item_code', 'item_description', 'is_serialized']),
             'service_suppliers' => Supplier::query()
-                ->where('BC', $branchCode)
                 ->where('type', 'service')
                 ->orderBy('name')
                 ->get(['id', 'Code', 'name', 'phone']),
@@ -136,11 +133,9 @@ class ServiceTicketService
         return DB::transaction(function () use ($data, $user) {
             $customer = Customer::query()
                 ->where('Code', $data['customer_code'])
-                ->where('BC', $user->BC)
                 ->firstOrFail();
             $item = Item::query()
                 ->where('item_code', $data['item_code'])
-                ->where('BC', $user->BC)
                 ->firstOrFail();
 
             if ($item->is_serialized && blank($data['item_serial_no'] ?? null)) {
@@ -212,7 +207,6 @@ class ServiceTicketService
             if (isset($data['customer_code'])) {
                 $customer = Customer::query()
                     ->where('Code', $data['customer_code'])
-                    ->where('BC', $user->BC)
                     ->firstOrFail();
                 $ticket->customer_code = $customer->Code;
                 $ticket->customer_nic = $customer->NIC;
@@ -228,7 +222,6 @@ class ServiceTicketService
             if (isset($data['item_code'])) {
                 $item = Item::query()
                     ->where('item_code', $data['item_code'])
-                    ->where('BC', $user->BC)
                     ->firstOrFail();
                 if ($item->is_serialized && blank($data['item_serial_no'] ?? $ticket->item_serial_no)) {
                     throw ValidationException::withMessages([
@@ -280,7 +273,6 @@ class ServiceTicketService
             $supplier = Supplier::query()
                 ->where('Code', $data['supplier_code'])
                 ->where('type', 'service')
-                ->where('BC', $user->BC)
                 ->firstOrFail();
 
             $dispatchNo = $this->nextNumber('SDP', $user->BC, TServiceDispatch::class, 'dispatch_no');

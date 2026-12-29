@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Rules\SriLankanPhone;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -22,6 +24,9 @@ class HelpDeskController extends BaseController
 
     /** Upload calls (attachments) get more time. */
     private const WRITE_TIMEOUT_SECONDS = 20;
+
+    /** How long a failed read (Task Manager unreachable or erroring) is remembered. */
+    private const FAILURE_CACHE_SECONDS = 30;
 
     private const META_CACHE_KEY = 'helpdesk:meta';
 
@@ -47,6 +52,48 @@ class HelpDeskController extends BaseController
         );
     }
 
+    private function announcementFeed(): JsonResponse
+    {
+        $key = hash('sha256', $this->url('|').config('services.task_manager.key'));
+        return $this->cachedForward('helpdesk:announcements:'.$key, 30,
+            fn (PendingRequest $http) => $http->get($this->url('/integration/announcements')));
+    }
+
+    private function announcementSite(array $feed): string
+    {
+        return hash('sha256', $this->url('|').$feed['site_id']);
+    }
+
+    public function announcements(Request $request): JsonResponse
+    {
+        $response = $this->announcementFeed();
+        if (! $response->isSuccessful()) {
+            return $response;
+        }
+        $feed = $response->getData(true)['data'];
+        $read = DB::table('announcement_reads')->where('user_id', $request->user()->id)
+            ->where('site', $this->announcementSite($feed))->pluck('announcement_id')->flip();
+        return $this->successResponse(collect($feed['items'])->map(fn ($item) => [
+            ...$item, 'is_read' => $read->has($item['id']),
+        ]));
+    }
+
+    public function readAnnouncement(Request $request, int $id): JsonResponse
+    {
+        $response = $this->announcementFeed();
+        if (! $response->isSuccessful()) {
+            return $response;
+        }
+        $feed = $response->getData(true)['data'];
+        if (! collect($feed['items'])->contains('id', $id)) {
+            return $this->errorResponse('Announcement not found.', 404);
+        }
+        DB::table('announcement_reads')->insertOrIgnore([
+            'user_id' => $request->user()->id, 'site' => $this->announcementSite($feed), 'announcement_id' => $id,
+        ]);
+        return $this->successResponse(null);
+    }
+
     public function show(int $id): JsonResponse
     {
         return $this->forward(fn (PendingRequest $http) => $http->get($this->url("/integration/requests/{$id}")));
@@ -59,7 +106,7 @@ class HelpDeskController extends BaseController
             'task_type' => ['required', 'string', 'max:50'],
             'priority' => ['nullable', 'string', 'max:20'],
             'description' => ['required', 'string', 'max:10000'],
-            'requester_phone' => ['nullable', 'string', 'max:50'],
+            'requester_phone' => ['nullable', 'string', 'max:50', SriLankanPhone::any()],
             'page_url' => ['nullable', 'string', 'max:500'],
             'files' => ['nullable', 'array', 'max:5'],
             'files.*' => ['file', 'mimes:jpg,jpeg,png,gif,webp,pdf', 'max:10240'],
@@ -82,14 +129,15 @@ class HelpDeskController extends BaseController
 
         if ($response->isSuccessful()) {
             Cache::forget(self::REQUESTS_CACHE_KEY);
+            Cache::forget(self::REQUESTS_CACHE_KEY.':failed');
         }
 
         return $response;
     }
 
     /**
-     * Forward a read call, caching only successful responses so errors are
-     * retried on the next request.
+     * Forward a read call. Successful responses are cached for $ttlSeconds;
+     * a failure to reach the Task Manager (502) for FAILURE_CACHE_SECONDS.
      */
     private function cachedForward(string $key, int $ttlSeconds, callable $call): JsonResponse
     {
@@ -98,10 +146,25 @@ class HelpDeskController extends BaseController
             return $this->successResponse($cached['data'], $cached['message']);
         }
 
+        // While the Task Manager is down, every open tab polls it. Remember the
+        // failure briefly so those polls answer at once instead of each one
+        // holding a PHP worker until the connect/read timeout.
+        $failureKey = $key.':failed';
+        $failure = Cache::get($failureKey);
+        if (is_array($failure)) {
+            return $this->errorResponse($failure['message'], $failure['status']);
+        }
+
         $response = $this->forward($call);
         if ($response->getStatusCode() === 200) {
             $body = $response->getData(true);
             Cache::put($key, ['data' => $body['data'] ?? null, 'message' => $body['message'] ?? 'Success'], $ttlSeconds);
+        } elseif ($response->getStatusCode() === 502) {
+            $body = $response->getData(true);
+            Cache::put($failureKey, [
+                'message' => $body['message'] ?? 'Could not reach the help desk right now. Please try again shortly.',
+                'status' => 502,
+            ], self::FAILURE_CACHE_SECONDS);
         }
 
         return $response;
@@ -123,8 +186,12 @@ class HelpDeskController extends BaseController
                 ->connectTimeout(3)
                 ->timeout($timeout);
 
-            // In local development or on Windows PHP environments without CA bundle, disable SSL verification if needed
-            if (! config('services.task_manager.verify_ssl', true) || app()->environment('local')) {
+            // The API key travels in a header, so the certificate is always checked in production.
+            // PHP builds without a CA store (Windows/WAMP) should set TASK_MANAGER_CA_BUNDLE instead.
+            if (filled(config('services.task_manager.ca_bundle'))) {
+                $client = $client->withOptions(['verify' => config('services.task_manager.ca_bundle')]);
+            } elseif (! config('services.task_manager.verify_ssl', true) && ! app()->isProduction()) {
+                \Log::warning('HelpDesk: TLS certificate verification is disabled (TASK_MANAGER_VERIFY_SSL=false).');
                 $client = $client->withoutVerifying();
             }
 

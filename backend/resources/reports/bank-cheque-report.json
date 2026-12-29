@@ -1,0 +1,257 @@
+{
+    "format": "erp-custom-report",
+    "version": 1,
+    "slug": "bank-cheque-report",
+    "name": "Bank Cheque Report",
+    "category": "Banking",
+    "description": "Cheques received from customers and issued to suppliers, with the company bank account each one was deposited to or drawn on.",
+    "sql_query": "SELECT *\nFROM (\n    -- Cheques received (customer cheques)\n    SELECT\n        'Received'                                               AS direction,\n        q.due_date                                               AS cheque_date,\n        DATE(q.created_at)                                       AS entered_date,\n        q.cheques_no                                             AS cheque_no,\n        q.bank                                                   AS drawee_bank,\n        q.branch_code                                            AS drawee_branch,\n        CASE q.trans_type\n            WHEN 'SALE'             THEN 'Sales Invoice'\n            WHEN 'CUSTOMER_PAYMENT' THEN 'Customer Payment'\n            WHEN 'CUSTOMER_ADVANCE' THEN 'Advance Payment'\n            WHEN 'HP_DOWN_PAYMENT'  THEN 'HP Down Payment'\n            WHEN 'HP_INSTALLMENT'   THEN 'HP Installment'\n            WHEN 'HP_CONVERSION'    THEN 'HP Cash Conversion'\n            ELSE REPLACE(q.trans_type, '_', ' ')\n        END                                                      AS transaction_type,\n        q.trans_no                                               AS reference_no,\n        cu.name                                                  AS party,\n        COALESCE(CONCAT(bd.bank_name, ' - ', bd.account_no), '') AS company_account,\n        q.amount                                                 AS received_amount,\n        0                                                        AS issued_amount,\n        CONCAT(UPPER(LEFT(q.status, 1)), SUBSTRING(q.status, 2)) AS status,\n        q.realized_date,\n        q.return_reason,\n        CASE\n            WHEN q.status = 'pending' AND q.due_date < CURDATE() THEN DATEDIFF(CURDATE(), q.due_date)\n            ELSE NULL\n        END                                                      AS days_overdue\n    FROM t_cus_cheques q\n    LEFT JOIN t_invoice_sums s           ON q.trans_type = 'SALE'             AND s.Invoice_no = q.trans_no\n    LEFT JOIN t_customer_payments p      ON q.trans_type = 'CUSTOMER_PAYMENT' AND p.Payment_no = q.trans_no\n    LEFT JOIN t_advanc_cus_payments v    ON q.trans_type = 'CUSTOMER_ADVANCE' AND v.payment_no = q.trans_no\n    LEFT JOIN t_hire_purchase_to_sales t ON q.trans_type = 'HP_CONVERSION'    AND t.conversion_no = q.trans_no\n    LEFT JOIN t_hire_purchase_sums h     ON h.invoice_no = CASE q.trans_type\n            WHEN 'HP_DOWN_PAYMENT' THEN REPLACE(q.trans_no, '-DP', '')\n            WHEN 'HP_INSTALLMENT'  THEN (SELECT MIN(ip.invoice_no) FROM t_hp_installment_payments ip\n                                          WHERE ip.collection_no = q.trans_no OR ip.payment_no = q.trans_no)\n            WHEN 'HP_CONVERSION'   THEN t.invoice_no\n        END\n    LEFT JOIN customers cu ON cu.BC = q.BC AND (\n            cu.Code = COALESCE(s.customer_code, h.customer_code)\n         OR cu.NIC  = COALESCE(p.Customer_NIC, v.customer_nic))\n    LEFT JOIN bank_details bd ON bd.id = q.bank_detail_id\n    WHERE q.BC = :bc\n      AND COALESCE(:direction, 'received') = 'received'\n      AND (\n          (COALESCE(:date_by, 'cheque') = 'cheque' AND q.due_date BETWEEN :from AND :to)\n       OR (:date_by = 'entered'                    AND DATE(q.created_at) BETWEEN :from AND :to)\n       OR (:date_by = 'realized'                   AND q.realized_date BETWEEN :from AND :to)\n      )\n      AND (:status IS NULL OR q.status = :status)\n      AND (:bank   IS NULL OR q.bank_detail_id = :bank)\n      AND (:search IS NULL OR q.cheques_no LIKE CONCAT('%', :search, '%')\n                           OR q.bank       LIKE CONCAT('%', :search, '%')\n                           OR q.trans_no   LIKE CONCAT('%', :search, '%'))\n\n    UNION ALL\n\n    -- Cheques issued (supplier cheques)\n    SELECT\n        'Issued'                                                 AS direction,\n        q.release_date                                           AS cheque_date,\n        DATE(q.created_at)                                       AS entered_date,\n        q.cheques_no                                             AS cheque_no,\n        q.bank                                                   AS drawee_bank,\n        q.branch_code                                            AS drawee_branch,\n        CASE q.trans_type\n            WHEN 'PURCHASE'         THEN 'Payment at Purchase'\n            WHEN 'SUPPLIER_PAYMENT' THEN 'Supplier Payment'\n            ELSE REPLACE(q.trans_type, '_', ' ')\n        END                                                      AS transaction_type,\n        q.trans_no                                               AS reference_no,\n        sp.name                                                  AS party,\n        COALESCE(CONCAT(bd.bank_name, ' - ', bd.account_no), '') AS company_account,\n        0                                                        AS received_amount,\n        q.amount                                                 AS issued_amount,\n        CONCAT(UPPER(LEFT(q.status, 1)), SUBSTRING(q.status, 2)) AS status,\n        q.realized_date,\n        q.return_reason,\n        CASE\n            WHEN q.status = 'pending' AND q.release_date < CURDATE() THEN DATEDIFF(CURDATE(), q.release_date)\n            ELSE NULL\n        END                                                      AS days_overdue\n    FROM t_sup_cheques q\n    LEFT JOIN t_purchases_sums h    ON q.trans_type = 'PURCHASE'         AND h.Invoice_no = q.trans_no\n    LEFT JOIN t_supplier_payments p ON q.trans_type = 'SUPPLIER_PAYMENT' AND p.Payment_no = q.trans_no\n    LEFT JOIN suppliers sp          ON sp.Code = COALESCE(h.supplier_code, p.Supplier_Code)\n    LEFT JOIN bank_details bd       ON bd.id = COALESCE(q.source_bank_detail_id, q.bank_detail_id)\n    WHERE q.BC = :bc\n      AND COALESCE(:direction, 'issued') = 'issued'\n      AND (\n          (COALESCE(:date_by, 'cheque') = 'cheque' AND q.release_date BETWEEN :from AND :to)\n       OR (:date_by = 'entered'                    AND DATE(q.created_at) BETWEEN :from AND :to)\n       OR (:date_by = 'realized'                   AND q.realized_date BETWEEN :from AND :to)\n      )\n      AND (:status IS NULL OR q.status = :status)\n      AND (:bank   IS NULL OR COALESCE(q.source_bank_detail_id, q.bank_detail_id) = :bank)\n      AND (:search IS NULL OR q.cheques_no LIKE CONCAT('%', :search, '%')\n                           OR q.bank       LIKE CONCAT('%', :search, '%')\n                           OR q.trans_no   LIKE CONCAT('%', :search, '%'))\n) cheques\nORDER BY cheque_date, direction DESC, cheque_no;",
+    "parameters": [
+        {
+            "name": "from",
+            "label": "From",
+            "type": "date",
+            "required": true,
+            "default": "first day of this month",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "to",
+            "label": "To",
+            "type": "date",
+            "required": true,
+            "default": "today",
+            "source": null,
+            "options": []
+        },
+        {
+            "name": "date_by",
+            "label": "Date By",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "list",
+            "options": [
+                {
+                    "value": "cheque",
+                    "label": "Cheque Date (Due / Release)"
+                },
+                {
+                    "value": "entered",
+                    "label": "Entered Date"
+                },
+                {
+                    "value": "realized",
+                    "label": "Realized Date"
+                }
+            ]
+        },
+        {
+            "name": "direction",
+            "label": "Direction",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "list",
+            "options": [
+                {
+                    "value": "received",
+                    "label": "Received"
+                },
+                {
+                    "value": "issued",
+                    "label": "Issued"
+                }
+            ]
+        },
+        {
+            "name": "status",
+            "label": "Status",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "list",
+            "options": [
+                {
+                    "value": "pending",
+                    "label": "Pending"
+                },
+                {
+                    "value": "passed",
+                    "label": "Passed"
+                },
+                {
+                    "value": "returned",
+                    "label": "Returned"
+                },
+                {
+                    "value": "cancelled",
+                    "label": "Cancelled"
+                }
+            ]
+        },
+        {
+            "name": "bank",
+            "label": "Bank Account",
+            "type": "select",
+            "required": false,
+            "default": null,
+            "source": "banks",
+            "options": []
+        },
+        {
+            "name": "search",
+            "label": "Search",
+            "type": "text",
+            "required": false,
+            "default": null,
+            "source": null,
+            "options": []
+        }
+    ],
+    "columns": [
+        {
+            "key": "cheque_date",
+            "label": "Cheque Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "direction",
+            "label": "Direction",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "cheque_no",
+            "label": "Cheque No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "drawee_bank",
+            "label": "Drawee Bank",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "drawee_branch",
+            "label": "Branch",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "party",
+            "label": "Customer / Supplier",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "transaction_type",
+            "label": "For",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "reference_no",
+            "label": "Reference No",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "company_account",
+            "label": "Company Account",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "received_amount",
+            "label": "Received",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "issued_amount",
+            "label": "Issued",
+            "align": "right",
+            "format": "money",
+            "total": true
+        },
+        {
+            "key": "status",
+            "label": "Status",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "realized_date",
+            "label": "Realized Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        },
+        {
+            "key": "return_reason",
+            "label": "Return Reason",
+            "align": "left",
+            "format": "text",
+            "total": false
+        },
+        {
+            "key": "days_overdue",
+            "label": "Days Overdue",
+            "align": "right",
+            "format": "number",
+            "total": false
+        },
+        {
+            "key": "entered_date",
+            "label": "Entered Date",
+            "align": "left",
+            "format": "date",
+            "total": false
+        }
+    ],
+    "layout": {
+        "page_size": "A4",
+        "orientation": "auto",
+        "margins": "normal",
+        "font_size": "normal",
+        "wrap_text": false,
+        "table_lines": "grid",
+        "header": {
+            "show_company": true,
+            "show_branch": false,
+            "text": "",
+            "align": "center",
+            "show_filters": true,
+            "repeat": false
+        },
+        "footer": {
+            "text": "",
+            "show_generated": true,
+            "show_page_numbers": true
+        },
+        "colors": {
+            "title": "#0F172A",
+            "header_bg": "#F1F5F9",
+            "header_text": "#334155",
+            "stripe_bg": "",
+            "border": "#E2E8F0"
+        }
+    },
+    "is_published": true,
+    "sort_order": 0
+}

@@ -94,6 +94,21 @@ class HelpDeskTest extends TestCase
         ])->assertStatus(422)->assertJsonPath('errors.task_type.0', 'The selected task type is invalid.');
     }
 
+    public function test_an_unreachable_task_manager_is_not_retried_on_every_poll(): void
+    {
+        $attempts = 0;
+        Http::fake(function () use (&$attempts) {
+            $attempts++;
+            throw new \Illuminate\Http\Client\ConnectionException('Connection timed out');
+        });
+        Sanctum::actingAs($this->user);
+
+        $this->getJson('/api/v1/help-desk/requests')->assertStatus(502);
+        $this->getJson('/api/v1/help-desk/requests')->assertStatus(502);
+
+        $this->assertSame(1, $attempts);
+    }
+
     public function test_unconfigured_help_desk_returns_friendly_error(): void
     {
         config(['services.task_manager.key' => null]);
@@ -153,6 +168,24 @@ class HelpDeskTest extends TestCase
             'priority' => 'Normal',
             'description' => 'The daily sales report spins forever.',
         ];
+    }
+
+    public function test_announcement_read_status_is_per_user_and_feed_is_shared(): void
+    {
+        Http::fake(['tasks.example.test/api/integration/announcements' => Http::response(['data' => [
+            'site_id' => 42,
+            'items' => [['id' => 7, 'title' => 'Release', 'message' => 'New report', 'created_at' => now()->toISOString()]],
+        ]])]);
+        $path = '/api/v1/help-desk/announcements';
+        Sanctum::actingAs($this->user);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.0.is_read', false);
+        $this->postJson("$path/7/read")->assertOk();
+        $this->postJson("$path/7/read")->assertOk();
+        $this->postJson("$path/8/read")->assertNotFound();
+        $this->getJson($path)->assertJsonPath('data.0.is_read', true);
+        Sanctum::actingAs($this->makeUser('manager2', $this->user->role));
+        $this->getJson($path)->assertJsonPath('data.0.is_read', false);
+        Http::assertSentCount(1);
     }
 
     private function makeUser(string $username, Role $role): User

@@ -35,6 +35,8 @@ export function CustomerAccountSummary({ customerCode, advance }: { customerCode
     return () => { active = false; };
   }, [customerCode, attempt]);
 
+  const otherBranchDue = (data?.other_branches ?? []).reduce((sum, branch) => sum + Number(branch.total_outstanding), 0);
+
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
@@ -44,6 +46,11 @@ export function CustomerAccountSummary({ customerCode, advance }: { customerCode
         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
           <Wallet aria-hidden="true" className="h-3.5 w-3.5" /> Advance {formatCurrency(data?.advance_balance ?? advance)}
         </span>
+        {otherBranchDue > 0 && (
+          <span title="Owed to other branches" className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">
+            Other branches {formatCurrency(otherBranchDue)}
+          </span>
+        )}
         {error ? (
           <button type="button" title={error} onClick={() => setAttempt((value) => value + 1)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-50"><RefreshCcw aria-hidden="true" className="h-3.5 w-3.5" /> Retry balance</button>
         ) : (
@@ -72,6 +79,19 @@ export function CustomerAccountSummary({ customerCode, advance }: { customerCode
             ))}
           </dl>
           <p className="text-xs text-slate-500">HP balance includes remaining installments and unpaid down payments. Net balance is total outstanding less available advance.</p>
+          {data.other_branches && data.other_branches.length > 0 && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
+              <p className="font-semibold">Also owes other branches</p>
+              <ul className="mt-1 space-y-0.5">
+                {data.other_branches.map((branch) => (
+                  <li key={branch.BC} className="flex justify-between gap-3 tabular-nums">
+                    <span>{branch.BC}{branch.branch_name ? ` · ${branch.branch_name}` : ''} <span className="text-rose-500">(sales {formatCurrency(branch.sales_outstanding)}, HP {formatCurrency(branch.hp_outstanding)})</span></span>
+                    <span className="font-semibold">{formatCurrency(branch.total_outstanding)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {data.invoices.length === 0 && data.hp_agreements.length === 0 ? (
             <p className="rounded-lg bg-white px-3 py-3 text-slate-500">No outstanding invoices or HP agreements.</p>
           ) : (

@@ -46,6 +46,69 @@ export interface TrialBalance {
   difference: number;
 }
 
+export interface BalanceSheetAccount {
+  /** Null for computed lines (retained earnings, current year profit). */
+  code: string | null;
+  description: string;
+  amount: number;
+  compare_amount: number | null;
+}
+
+export interface BalanceSheetType {
+  name: string;
+  total: number;
+  compare_total: number | null;
+  accounts: BalanceSheetAccount[];
+}
+
+export interface BalanceSheetGroup {
+  key: 'current' | 'non_current' | 'capital' | 'earnings';
+  label: string;
+  total: number;
+  compare_total: number | null;
+  types: BalanceSheetType[];
+}
+
+export interface BalanceSheetSection {
+  key: 'assets' | 'liabilities' | 'equity';
+  label: string;
+  total: number;
+  compare_total: number | null;
+  groups: BalanceSheetGroup[];
+}
+
+export interface BalanceSheetTotals {
+  assets: number;
+  non_current_assets: number;
+  current_assets: number;
+  liabilities: number;
+  non_current_liabilities: number;
+  current_liabilities: number;
+  equity: number;
+  liabilities_and_equity: number;
+  net_assets: number;
+  working_capital: number;
+  current_ratio: number | null;
+  debt_to_equity: number | null;
+  difference: number;
+}
+
+export interface BalanceSheetReport {
+  as_of: string;
+  compare_to: string | null;
+  year_start_month: number;
+  financial_year_start: string;
+  compare_financial_year_start: string | null;
+  sections: {
+    assets: BalanceSheetSection;
+    liabilities: BalanceSheetSection;
+    equity: BalanceSheetSection;
+  };
+  totals: BalanceSheetTotals;
+  compare_totals: BalanceSheetTotals | null;
+  unclassified: { code: string; description: string; category: string | null; balance: number }[];
+}
+
 export interface DayEndPreview {
   date: string;
   opening_balance: number;
@@ -69,6 +132,43 @@ export interface DayEndRecord {
   total_cr: string | number;
   notes?: string | null;
   closed_by?: { id: number; username: string };
+}
+
+export interface DayEndSectionRow {
+  reference: string;
+  party: string | null;
+  detail: string | null;
+  amount: number;
+}
+
+export interface DayEndSection {
+  key: string;
+  title: string;
+  count: number;
+  total: number;
+  rows: DayEndSectionRow[];
+}
+
+export interface DayEndCashEntry {
+  type: string;
+  reference: string;
+  cash_in: number;
+  cash_out: number;
+  user: string;
+}
+
+export interface DayEndSummary extends DayEndPreview {
+  last_closed_date: string | null;
+  unclosed_cash_before: number;
+  closed_record: DayEndRecord | null;
+  sections: DayEndSection[];
+  cash_entries: DayEndCashEntry[];
+  /** Cashier sessions opened on this business date. */
+  cashier_sessions?: import('./cashier-sessions').CashierSessionDetail[];
+  /** Sessions on or before this date that are still open; they block the close. */
+  open_sessions?: { id: number; session_no: string; username: string | null; business_date: string; opened_at: string }[];
+  /** Counted cash of the last closed session still awaiting handover. */
+  drawer_cash?: number | null;
 }
 
 export interface ReportOptionItem {

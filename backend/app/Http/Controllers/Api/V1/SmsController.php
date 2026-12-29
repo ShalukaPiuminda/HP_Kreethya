@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\SmsLog;
 use App\Models\THirePurchaseSum;
 use App\Services\Sms\InstallmentReminderService;
+use App\Rules\SriLankanPhone;
 use App\Services\Sms\SmsService;
 use App\Support\Features;
 use Illuminate\Http\Request;
@@ -24,8 +25,8 @@ class SmsController extends BaseController
             ->where('BC', $request->user()->BC)
             ->when($request->query('type'), fn ($query, string $type) => $query->where('type', $type))
             ->when($request->query('status'), fn ($query, string $status) => $query->where('status', $status))
-            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDate('created_at', '>=', $date))
-            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDate('created_at', '<=', $date))
+            ->when($request->query('date_from'), fn ($query, string $date) => $query->whereDateIndexed('created_at', '>=', $date))
+            ->when($request->query('date_to'), fn ($query, string $date) => $query->whereDateIndexed('created_at', '<=', $date))
             ->when($request->query('search'), function ($query, string $search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('invoice_no', 'like', "%{$search}%")
@@ -66,7 +67,7 @@ class SmsController extends BaseController
     {
         $this->ensureSetupVisible();
         $validated = $request->validate([
-            'phone' => ['required', 'string', 'max:20'],
+            'phone' => ['required', 'string', 'max:20', SriLankanPhone::mobile()],
             'message' => ['required', 'string', 'max:480'],
         ]);
 
@@ -110,8 +111,8 @@ class SmsController extends BaseController
         $base = SmsLog::query()->where('BC', $request->user()->BC);
 
         return $this->successResponse([
-            'today_sent' => (clone $base)->whereDate('created_at', today())->where('status', 'sent')->count(),
-            'today_failed' => (clone $base)->whereDate('created_at', today())->where('status', 'failed')->count(),
+            'today_sent' => (clone $base)->whereDateIndexed('created_at', today())->where('status', 'sent')->count(),
+            'today_failed' => (clone $base)->whereDateIndexed('created_at', today())->where('status', 'failed')->count(),
             'month_sent' => (clone $base)->where('created_at', '>=', today()->startOfMonth())->where('status', 'sent')->count(),
             'total' => (clone $base)->count(),
         ]);
@@ -125,7 +126,6 @@ class SmsController extends BaseController
         $search = trim((string) $request->query('search', ''));
 
         $customers = Customer::query()
-            ->where('BC', $request->user()->BC)
             ->whereNotNull('phone')
             ->where('phone', '!=', '')
             ->when($search !== '', function ($query) use ($search) {
@@ -158,7 +158,6 @@ class SmsController extends BaseController
         ]);
 
         $customers = Customer::query()
-            ->where('BC', $request->user()->BC)
             ->whereIn('Code', $validated['customer_codes'] ?? [])
             ->get(['Code', 'name', 'phone']);
         $phones = collect($validated['phones'] ?? [])->map(fn ($phone) => trim($phone))->filter()->unique();
@@ -174,7 +173,7 @@ class SmsController extends BaseController
 
         foreach ($customers as $customer) {
             $message = $this->sms->render($validated['message'], ['customer_name' => $customer->name]);
-            $count($this->sms->send('custom', $customer->phone, $message, [
+            $count($this->sms->sendAfterResponse('custom', $customer->phone, $message, [
                 'customer_code' => $customer->Code,
                 'customer_name' => $customer->name,
                 'BC' => $request->user()->BC,
@@ -182,13 +181,14 @@ class SmsController extends BaseController
         }
         foreach ($phones as $phone) {
             $message = $this->sms->render($validated['message'], ['customer_name' => 'Customer']);
-            $count($this->sms->send('custom', $phone, $message, ['BC' => $request->user()->BC], $request->user()));
+            $count($this->sms->sendAfterResponse('custom', $phone, $message, ['BC' => $request->user()->BC], $request->user()));
         }
 
         return $this->successResponse(
             $counts,
             sprintf(
-                'Custom SMS: %d sent, %d failed, %d skipped (invalid number).',
+                'Custom SMS: %d being sent, %d sent, %d failed, %d skipped (invalid number). Results appear in the SMS log.',
+                $counts['queued'] ?? 0,
                 $counts['sent'] ?? 0,
                 $counts['failed'] ?? 0,
                 $counts['skipped'] ?? 0
@@ -232,10 +232,11 @@ class SmsController extends BaseController
         $sent = $counts['sent'] ?? 0;
         $failed = $counts['failed'] ?? 0;
         $skipped = $counts['skipped'] ?? 0;
+        $queued = $counts['queued'] ?? 0;
 
         return $this->successResponse(
             $counts,
-            "Arrears SMS: {$sent} sent, {$failed} failed, {$skipped} skipped (no phone)."
+            "Arrears SMS: {$queued} being sent, {$sent} sent, {$failed} failed, {$skipped} skipped (no phone). Results appear in the SMS log."
         );
     }
 }

@@ -33,11 +33,11 @@ class DailySummaryNotifier
             return;
         }
 
-        $sales = (float) TInvoiceSum::query()->where('BC', $bc)->where('Invoice_date', $date)->sum('Net_Amount');
-        $salesCount = TInvoiceSum::query()->where('BC', $bc)->where('Invoice_date', $date)->count();
-        $purchases = (float) TPurchasesSum::query()->where('BC', $bc)->where('Invoice_date', $date)->sum('Net_Amount');
+        $sales = (float) TInvoiceSum::query()->where('BC', $bc)->where('is_opening', false)->where('Invoice_date', $date)->sum('Net_Amount');
+        $salesCount = TInvoiceSum::query()->where('BC', $bc)->where('is_opening', false)->where('Invoice_date', $date)->count();
+        $purchases = (float) TPurchasesSum::query()->where('BC', $bc)->where('is_opening', false)->where('Invoice_date', $date)->sum('Net_Amount');
         $expenses = (float) TExpense::query()->where('BC', $bc)->where('status', 'posted')->where('Expense_date', $date)->sum('Expense_Amount');
-        $stockAlerts = StockAdjustment::query()->where('BC', $bc)->whereDate('created_at', $date)->count();
+        $stockAlerts = StockAdjustment::query()->where('BC', $bc)->whereDateIndexed('created_at', $date)->count();
 
         $body = sprintf(
             'Sales Rs %s (%d) | Purchases Rs %s | Expenses Rs %s%s',

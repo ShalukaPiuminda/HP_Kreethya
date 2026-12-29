@@ -8,6 +8,7 @@ use App\Models\SmsLog;
 use App\Models\SystemFeature;
 use App\Models\THirePurchaseSum;
 use App\Models\TInstalment;
+use App\Models\TInvoiceSum;
 use App\Models\User;
 use App\Support\Features;
 use Illuminate\Support\Carbon;
@@ -25,9 +26,15 @@ class SmsService
         'send_payment' => true,
         'send_arrears' => true,
         'send_reminder' => true,
+        'send_sale' => true,
+        'send_credit_sale' => true,
+        'send_down_payment' => true,
         'reminder_days_before' => 3,
         'arrears_repeat_days' => 7,
         'templates' => [
+            'sale' => 'Dear {customer_name}, thank you for your purchase. Invoice {invoice_no} amount Rs.{amount} paid. - {company_name}',
+            'credit_sale' => 'Dear {customer_name}, invoice {invoice_no} Rs.{amount}. Paid Rs.{paid_amount}, credit balance Rs.{balance}. - {company_name}',
+            'down_payment' => 'Dear {customer_name}, down payment Rs.{paid_amount} received for agreement {invoice_no}. Balance Rs.{balance}. - {company_name}',
             'payment' => 'Dear {customer_name}, we received Rs.{paid_amount} for {invoice_no}. Balance: Rs.{balance}. Thank you - {company_name}',
             'invoice_payment' => 'Dear {customer_name}, we received Rs.{paid_amount} for {invoice_no}. Outstanding balance: Rs.{balance}. Thank you - {company_name}',
             'advance' => 'Dear {customer_name}, we received an advance payment of Rs.{paid_amount} (Ref {invoice_no}). Thank you - {company_name}',
@@ -66,6 +73,9 @@ class SmsService
             'send_payment' => ['required', 'boolean'],
             'send_arrears' => ['required', 'boolean'],
             'send_reminder' => ['required', 'boolean'],
+            'send_sale' => ['sometimes', 'boolean'],
+            'send_credit_sale' => ['sometimes', 'boolean'],
+            'send_down_payment' => ['sometimes', 'boolean'],
             'reminder_days_before' => ['required', 'integer', 'between:1,30'],
             'arrears_repeat_days' => ['required', 'integer', 'between:1,60'],
             'templates' => ['required', 'array'],
@@ -138,6 +148,26 @@ class SmsService
      */
     public function send(string $type, ?string $phone, string $message, array $refs = [], ?User $user = null, bool $force = false): string
     {
+        return $this->dispatch($type, $phone, $message, $refs, $user, $force, false);
+    }
+
+    /**
+     * Like send(), but during a web request the gateway call happens after the
+     * response has gone out (PHP-FPM), so a payment save never waits up to the
+     * gateway timeout. The feature and phone checks still run now. Outside a
+     * routed request (cron, artisan) the SMS is sent at once, as before.
+     *
+     * @return string queued|sent|failed|skipped|disabled
+     */
+    public function sendAfterResponse(string $type, ?string $phone, string $message, array $refs = [], ?User $user = null): string
+    {
+        $inHttpRequest = app()->resolved('request') && request()->route() !== null;
+
+        return $this->dispatch($type, $phone, $message, $refs, $user, false, $inHttpRequest);
+    }
+
+    private function dispatch(string $type, ?string $phone, string $message, array $refs, ?User $user, bool $force, bool $defer): string
+    {
         if (!$force && !Features::enabled(Features::SMS)) {
             return 'disabled';
         }
@@ -150,6 +180,24 @@ class SmsService
                 return 'skipped';
             }
 
+            if ($defer) {
+                app()->terminating(fn () => $this->deliver($type, $to, $message, $refs, $user));
+
+                return 'queued';
+            }
+
+            return $this->deliver($type, $to, $message, $refs, $user);
+        } catch (Throwable $e) {
+            Log::warning('SMS send failed', ['type' => $type, 'error' => $e->getMessage()]);
+
+            return 'failed';
+        }
+    }
+
+    /** Call the gateway and log the result. Never throws. */
+    private function deliver(string $type, string $to, string $message, array $refs, ?User $user): string
+    {
+        try {
             $result = $this->client->send($to, $message);
             $status = $result['ok'] ? 'sent' : 'failed';
             $this->log($type, $to, $message, $status, $result['response'], $refs, $user);
@@ -178,10 +226,10 @@ class SmsService
                 'invoice_no' => $agreement->agreement_no ?: $agreement->invoice_no,
                 'paid_amount' => $paidAmount,
                 'amount' => $paidAmount,
-                'balance' => (float) $agreement->outstanding_amount,
+                'balance' => (float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding,
             ]);
 
-            return $this->send('payment', $this->hpPhone($agreement), $message, [
+            return $this->sendAfterResponse('payment', $this->hpPhone($agreement), $message, [
                 'invoice_no' => $agreement->invoice_no,
                 'customer_code' => $agreement->customer_code,
                 'customer_name' => $agreement->customer_name,
@@ -219,6 +267,72 @@ class SmsService
     }
 
     /**
+     * Down payment receipt when an HP agreement is created.
+     */
+    public function notifyDownPayment(THirePurchaseSum $agreement, float $paidAmount, User $user): string
+    {
+        return $this->guard(function () use ($agreement, $paidAmount, $user) {
+            $settings = $this->settings();
+            if (!$settings['send_down_payment'] || $paidAmount <= 0) {
+                return 'disabled';
+            }
+
+            $message = $this->render($settings['templates']['down_payment'], [
+                'customer_name' => $agreement->customer_name,
+                'invoice_no' => $agreement->agreement_no ?: $agreement->invoice_no,
+                'paid_amount' => $paidAmount,
+                'amount' => $paidAmount,
+                // A split down payment's unpaid part is still owed on top of the installments.
+                'balance' => (float) $agreement->outstanding_amount + (float) $agreement->down_payment_outstanding,
+            ]);
+
+            return $this->sendAfterResponse('down_payment', $this->hpPhone($agreement), $message, [
+                'invoice_no' => $agreement->invoice_no,
+                'customer_code' => $agreement->customer_code,
+                'customer_name' => $agreement->customer_name,
+                'BC' => $agreement->BC,
+            ], $user);
+        });
+    }
+
+    /**
+     * New sales invoice: "sale" when fully paid, "credit_sale" when a credit balance remains.
+     */
+    public function notifySalesInvoice(TInvoiceSum $invoice, User $user): string
+    {
+        return $this->guard(function () use ($invoice, $user) {
+            $settings = $this->settings();
+            $credit = round((float) $invoice->Credite, 2);
+            $template = $credit > 0.009 ? 'credit_sale' : 'sale';
+            if (!$settings['send_'.$template]) {
+                return 'disabled';
+            }
+
+            $phone = $invoice->Customer_Phone;
+            if (!NotifyLkClient::normalisePhone($phone) && $invoice->customer_code) {
+                $phone = Customer::query()
+                    ->where('Code', $invoice->customer_code)
+                    ->value('phone');
+            }
+
+            $message = $this->render($settings['templates'][$template], [
+                'customer_name' => (string) $invoice->Customer_Name,
+                'invoice_no' => (string) $invoice->Invoice_no,
+                'amount' => (float) $invoice->Net_Amount,
+                'paid_amount' => (float) $invoice->paid_amount,
+                'balance' => $credit,
+            ]);
+
+            return $this->sendAfterResponse($template, $phone, $message, [
+                'invoice_no' => $invoice->Invoice_no,
+                'customer_code' => $invoice->customer_code,
+                'customer_name' => $invoice->Customer_Name,
+                'BC' => $invoice->BC,
+            ], $user);
+        });
+    }
+
+    /**
      * Payment receipt for sales invoice payments ("invoice_payment") and customer advances ("advance").
      */
     public function notifyCustomerPayment(string $template, string $customerCode, string $reference, float $paidAmount, float $balance, User $user): string
@@ -229,7 +343,7 @@ class SmsService
                 return 'disabled';
             }
 
-            $customer = Customer::query()->where('Code', $customerCode)->where('BC', $user->BC)->first();
+            $customer = Customer::query()->where('Code', $customerCode)->first();
             $message = $this->render($settings['templates'][$template], [
                 'customer_name' => $customer?->name ?? '',
                 'invoice_no' => $reference,
@@ -238,7 +352,7 @@ class SmsService
                 'balance' => $balance,
             ]);
 
-            return $this->send($template === 'advance' ? 'advance' : 'payment', $customer?->phone, $message, [
+            return $this->sendAfterResponse($template === 'advance' ? 'advance' : 'payment', $customer?->phone, $message, [
                 'invoice_no' => $reference,
                 'customer_code' => $customerCode,
                 'customer_name' => $customer?->name,
@@ -250,9 +364,9 @@ class SmsService
     /**
      * Arrears SMS for one agreement: total overdue balance and the oldest overdue date.
      */
-    public function notifyArrears(THirePurchaseSum $agreement, ?User $user = null, bool $manual = false): string
+    public function notifyArrears(THirePurchaseSum $agreement, ?User $user = null, bool $manual = false, bool $afterResponse = false): string
     {
-        return $this->guard(function () use ($agreement, $user, $manual) {
+        return $this->guard(function () use ($agreement, $user, $manual, $afterResponse) {
             $settings = $this->settings();
             if (!$manual && !$settings['send_arrears']) {
                 return 'disabled';
@@ -262,7 +376,7 @@ class SmsService
                 ->where('invoice_no', $agreement->invoice_no)
                 ->where('BC', $agreement->BC)
                 ->whereIn('status', ['pending', 'partial'])
-                ->whereDate('instalment_date', '<', today())
+                ->whereDateIndexed('instalment_date', '<', today())
                 ->orderBy('instalment_date')
                 ->get(['id', 'instalment_date', 'balance_amount']);
             if ($overdue->isEmpty()) {
@@ -279,7 +393,9 @@ class SmsService
                 'due_date' => Carbon::parse($overdue->first()->instalment_date)->format('Y-m-d'),
             ]);
 
-            return $this->send($manual ? 'manual' : 'arrears', $this->hpPhone($agreement), $message, [
+            $send = $afterResponse ? $this->sendAfterResponse(...) : $this->send(...);
+
+            return $send($manual ? 'manual' : 'arrears', $this->hpPhone($agreement), $message, [
                 'invoice_no' => $agreement->invoice_no,
                 'instalment_id' => $overdue->first()->id,
                 'customer_code' => $agreement->customer_code,
@@ -322,6 +438,7 @@ class SmsService
     {
         return match ($status) {
             'sent' => ' SMS sent to customer.',
+            'queued' => ' SMS is being sent to the customer.',
             'failed' => ' SMS could not be sent (see SMS log).',
             'skipped' => ' SMS not sent: customer has no valid phone number.',
             default => '',
@@ -336,7 +453,6 @@ class SmsService
 
         return Customer::query()
             ->where('Code', $agreement->customer_code)
-            ->where('BC', $agreement->BC)
             ->value('phone');
     }
 

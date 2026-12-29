@@ -80,7 +80,7 @@ class ItemBarcodeTest extends TestCase
         $this->assertSame(3, Item::whereNull('barcode')->count());
     }
 
-    public function test_duplicate_barcode_is_rejected_in_same_branch_but_allowed_in_another(): void
+    public function test_duplicate_barcode_is_rejected_in_every_branch(): void
     {
         Sanctum::actingAs($this->hqAdmin);
         $this->postJson('/api/v1/items', $this->itemPayload(['barcode' => '4006381333931']))->assertCreated();
@@ -89,8 +89,11 @@ class ItemBarcodeTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('barcode');
 
+        // Items are shared by all branches, so another branch cannot reuse the barcode either.
         Sanctum::actingAs($this->branchAdmin);
-        $this->postJson('/api/v1/items', $this->itemPayload(['barcode' => '4006381333931']))->assertCreated();
+        $this->postJson('/api/v1/items', $this->itemPayload(['barcode' => '4006381333931']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('barcode');
     }
 
     public function test_upc_a_and_its_ean_13_form_count_as_the_same_barcode(): void
@@ -163,7 +166,7 @@ class ItemBarcodeTest extends TestCase
             ->assertJsonPath('data.barcode', null);
     }
 
-    public function test_stock_snapshot_includes_barcode_and_is_branch_scoped(): void
+    public function test_stock_snapshot_includes_barcode_and_lists_shared_items_with_branch_stock(): void
     {
         Sanctum::actingAs($this->hqAdmin);
         $this->postJson('/api/v1/items', $this->itemPayload(['barcode' => '4006381333931']))->assertCreated();
@@ -173,9 +176,11 @@ class ItemBarcodeTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.barcode', '4006381333931');
 
+        // The item is shared, so the other branch sees it too, with its own (zero) stock.
         Sanctum::actingAs($this->branchAdmin);
         $this->getJson('/api/v1/stock?search=4006381333931')
             ->assertOk()
-            ->assertJsonCount(0, 'data');
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.total_qty', 0);
     }
 }

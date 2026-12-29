@@ -78,6 +78,8 @@ class ActivityLogger
 
     /**
      * Manual business event that no model event covers (print, approve, export…).
+     * Pass ['old' => [...], 'new' => [...]] to get a Before / After diff in the viewer.
+     * Call it only after the transaction commits: entries are buffered immediately.
      */
     public function log(string $event, string $module, ?string $label = null, array $meta = [], ?string $subjectType = null, ?string $subjectId = null): void
     {
@@ -85,7 +87,13 @@ class ActivityLogger
             return;
         }
         try {
-            $this->push($this->entry($event, $module, $subjectType, $subjectId, $label, $this->clean($meta)));
+            $changes = array_key_exists('old', $meta) || array_key_exists('new', $meta)
+                ? [
+                    'old' => (object) $this->clean((array) ($meta['old'] ?? [])),
+                    'new' => (object) $this->clean((array) ($meta['new'] ?? [])),
+                ]
+                : $this->clean($meta);
+            $this->push($this->entry($event, $module, $subjectType, $subjectId, $label, $changes));
         } catch (\Throwable $e) {
             Log::warning('Activity log entry skipped: '.$e->getMessage());
         }

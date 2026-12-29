@@ -101,7 +101,6 @@ class PriceRevisionService
             }
 
             $item = Item::where('item_code', $revision->item_code)
-                ->where('BC', $user->BC)
                 ->lockForUpdate()
                 ->firstOrFail();
 
@@ -224,7 +223,6 @@ class PriceRevisionService
     private function plan(array $data, string $BC, bool $lock): array
     {
         $item = Item::where('item_code', $data['item_code'])
-            ->where('BC', $BC)
             ->when($lock, fn ($query) => $query->lockForUpdate())
             ->firstOrFail();
 
@@ -313,6 +311,16 @@ class PriceRevisionService
 
             if ($item->max_sales_price !== null && $newSales > (float) $item->max_sales_price) {
                 $errors[] = 'Sales price is above the item maximum of '.$this->money((float) $item->max_sales_price).'.';
+            }
+        }
+
+        if ($item->wholesale_enabled) {
+            if ($item->retail_min_price !== null && $newSales < (float) $item->retail_min_price) {
+                $errors[] = 'Retail price is below the retail minimum of '.$this->money((float) $item->retail_min_price).'.';
+            }
+
+            if ($item->retail_max_price !== null && $newSales > (float) $item->retail_max_price) {
+                $errors[] = 'Retail price is above the retail maximum of '.$this->money((float) $item->retail_max_price).'.';
             }
         }
 

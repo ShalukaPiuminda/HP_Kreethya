@@ -262,6 +262,10 @@ class ReminderLetterService
                         'BC' => $branchCode,
                         'UID' => $user->username,
                     ]);
+                    if ($stage === self::STAGE_SEIZURE) {
+                        // The printed seizing order now waits on the Seized Items page for collection.
+                        app(HpSeizureService::class)->issueOrderFromReminderLetter($invoiceNo, (float) $row['arrears_amount'], $user);
+                    }
                     $advanced++;
                 }
             }
@@ -333,7 +337,7 @@ class ReminderLetterService
         $overdue = TInstalment::query()
             ->where('BC', $branchCode)
             ->whereIn('status', ['pending', 'partial'])
-            ->whereDate('instalment_date', '<', $today->toDateString())
+            ->whereDateIndexed('instalment_date', '<', $today->toDateString())
             ->where('balance_amount', '>', 0)
             ->orderBy('instalment_date')
             ->get(['invoice_no', 'instalment_date', 'balance_amount'])
@@ -366,8 +370,8 @@ class ReminderLetterService
                 $penalty += $this->hpService->calculatePenalty(
                     (float) $instalment->balance_amount,
                     $instalment->instalment_date->toDateString(),
-                    (float) ($schema->PanaltyCharage ?? 0),
-                    (int) ($schema->GracePeriodDays ?? 5)
+                    $agreement->penaltyRate($schema),
+                    $agreement->gracePeriodDays($schema)
                 )['penalty_amount'];
             }
 
@@ -491,7 +495,6 @@ class ReminderLetterService
         }
 
         $guarantors = MGuarantor::query()
-            ->where('BC', $branchCode)
             ->whereIn('Code', $codes)
             ->get()
             ->keyBy('Code');

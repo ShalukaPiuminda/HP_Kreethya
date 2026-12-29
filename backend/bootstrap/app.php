@@ -21,7 +21,10 @@ return Application::configure(basePath: dirname(__DIR__))
             'feature' => \App\Http\Middleware\EnsureFeatureEnabled::class,
         ]);
 
-        // API uses Bearer token auth — no stateful Sanctum middleware needed
+        // The web app signs in with an httpOnly session cookie (+ CSRF token); requests without a
+        // browser Origin/Referer (the mobile app) keep using Bearer tokens. See config/sanctum.php.
+        $middleware->statefulApi();
+
         $middleware->redirectGuestsTo(function (Request $request) {
             return ($request->is('api/*') || $request->expectsJson()) ? null : '/login';
         });

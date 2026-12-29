@@ -121,6 +121,7 @@ class TargetController extends BaseController
     private function receivable(string $bc): array
     {
         $sales = (float) DB::table('t_invoice_sums')
+            ->where('is_opening', false)
             ->where('BC', $bc)
             ->whereIn('status', ['posted', 'partially_returned'])
             ->selectRaw('COALESCE(SUM(CASE WHEN Net_Amount - COALESCE(returned_amount, 0) - COALESCE(paid_amount, 0) > 0 THEN Net_Amount - COALESCE(returned_amount, 0) - COALESCE(paid_amount, 0) ELSE 0 END), 0) as total')
@@ -151,7 +152,7 @@ class TargetController extends BaseController
         DB::table('t_instalments as i')
             ->join('t_hire_purchase_sums as h', 'h.invoice_no', '=', 'i.invoice_no')
             ->where('i.BC', $bc)
-            ->whereNotIn('h.status', ['returned'])
+            ->whereNotIn('h.status', ['returned', 'seized', 'rescheduled'])
             ->whereDateIndexed('i.instalment_date', '>=', sprintf('%04d-01-01', $year))
             ->whereDateIndexed('i.instalment_date', '<=', sprintf('%04d-12-31', $year))
             ->get(['i.instalment_date', 'i.instalment_amount'])

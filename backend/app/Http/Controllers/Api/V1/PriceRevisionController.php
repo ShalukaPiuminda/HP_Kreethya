@@ -27,8 +27,8 @@ class PriceRevisionController extends BaseController
             ->when($request->query('source'), fn ($query, $source) => $query->where('source', $source))
             ->when($request->query('status'), fn ($query, $status) => $query->where('status', $status))
             ->when($request->query('changed_by'), fn ($query, $user) => $query->where('UID', 'like', "%{$user}%"))
-            ->when($request->query('from'), fn ($query, $from) => $query->whereDate('created_at', '>=', $from))
-            ->when($request->query('to'), fn ($query, $to) => $query->whereDate('created_at', '<=', $to))
+            ->when($request->query('from'), fn ($query, $from) => $query->whereDateIndexed('created_at', '>=', $from))
+            ->when($request->query('to'), fn ($query, $to) => $query->whereDateIndexed('created_at', '<=', $to))
             ->when($request->query('search'), function ($query, $search) {
                 $query->where(function ($nested) use ($search) {
                     $nested->where('revision_no', 'like', "%{$search}%")
@@ -99,7 +99,7 @@ class PriceRevisionController extends BaseController
         ];
 
         return $request->validate([
-            'item_code' => ['required', 'string', Rule::exists('items', 'item_code')->where('BC', $branchCode)],
+            'item_code' => ['required', 'string', Rule::exists('items', 'item_code')],
             'scope' => ['required', Rule::in(PriceRevisionService::SCOPES)],
             'batch_ids' => ['required_if:scope,selected', 'array'],
             'batch_ids.*' => ['integer'],

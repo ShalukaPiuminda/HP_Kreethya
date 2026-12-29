@@ -2,7 +2,6 @@
 
 import { UserRoundCheck } from 'lucide-react';
 import { CrudWorkspace, type CrudRecord } from '@/components/crud-workspace';
-import { PHONE_PATTERN, PHONE_TITLE } from '@/lib/phone';
 import { nicFormHooks } from '@/lib/nic';
 
 interface GuarantorRecord extends CrudRecord {
@@ -36,20 +35,15 @@ export default function GuarantorsPage() {
         {
           name: 'NIC',
           label: 'NIC',
+          type: 'nic',
           required: true,
-          placeholder: '901234567V or 199012304567',
-          maxLength: 15,
           help: 'Old: 9 digits + V/X. New: 12 digits. You will be asked to confirm it.',
         },
         {
           name: 'phone',
           label: 'Phone',
-          type: 'tel',
+          type: 'mobile',
           nullable: true,
-          placeholder: '07XXXXXXXX',
-          maxLength: 25,
-          pattern: PHONE_PATTERN,
-          patternTitle: PHONE_TITLE,
         },
         {
           name: 'address',

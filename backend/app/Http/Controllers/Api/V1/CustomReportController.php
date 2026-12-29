@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Models\CustomReport;
 use App\Services\CustomReportService;
+use App\Support\BranchScope;
 use App\Services\Reports\CustomReportDefinition;
 use App\Services\Reports\CustomReportFileStore;
 use App\Services\Reports\CustomReportLayout;
@@ -236,7 +237,7 @@ class CustomReportController extends BaseController
         $report = $this->publishedReport($slug);
         $options = $this->viewOptions($request);
 
-        $result = $this->service->page(
+        $result = $this->service->forBranches(BranchScope::codes($request))->page(
             $report->only(['sql_query', 'parameters', 'columns']),
             $request->user(),
             $this->filterValues($request),
@@ -264,7 +265,7 @@ class CustomReportController extends BaseController
         ]);
         $format = $request->query('_format');
 
-        $path = $this->service->export(
+        $path = $this->service->forBranches(BranchScope::codes($request))->export(
             $report->only(['sql_query', 'parameters', 'columns']),
             $request->user(),
             $this->filterValues($request),
@@ -297,7 +298,7 @@ class CustomReportController extends BaseController
         $request->validate(['sources' => ['nullable', 'string', 'max:500']]);
         $sources = array_filter(array_map('trim', explode(',', (string) $request->query('sources', ''))));
 
-        return $this->successResponse($this->service->filterOptions($request->user(), $sources));
+        return $this->successResponse($this->service->forBranches(BranchScope::codes($request))->filterOptions($request->user(), $sources));
     }
 
     private function publishedReport(string $slug): CustomReport
@@ -330,7 +331,8 @@ class CustomReportController extends BaseController
     {
         return array_filter(
             $request->query(),
-            fn ($key) => !str_starts_with((string) $key, '_'),
+            // `branches` picks the branches (BranchScope), it is not a report filter.
+            fn ($key) => !str_starts_with((string) $key, '_') && $key !== 'branches',
             ARRAY_FILTER_USE_KEY
         );
     }

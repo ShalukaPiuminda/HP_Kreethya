@@ -28,7 +28,10 @@ export interface SalesInvoiceDetail {
   discount_type?: 'amount' | 'percent';
   discount_value?: string | number;
   Net_value: string | number;
+  price_type?: 'retail' | 'wholesale';
   serial_numbers?: string[] | null;
+  /** Seized (repossessed) unit this line sold. */
+  seizure_detail_id?: number | null;
   item?: {
     item_code: string;
     item_description: string;
@@ -79,10 +82,14 @@ export interface SalesInvoice {
   id: number;
   warranties?: SerialWarranty[];
   Invoice_no: string;
+  /** Branch of the invoice (shown when several branches are listed). */
+  BC?: string;
   reference_no: string | null;
+  invoice_note?: string | null;
   Invoice_date: string;
   customer_code: string;
   store_id: number;
+  salesman_id?: number | null;
   Customer_NIC: string | null;
   Customer_Name: string | null;
   Customer_Phone?: string | null;
@@ -102,6 +109,9 @@ export interface SalesInvoice {
   paid_amount: string | number;
   payment_status: 'unpaid' | 'partial' | 'paid';
   status: string;
+  edit_count?: number;
+  last_edited_at?: string | null;
+  last_edited_by?: string | null;
   customer?: SalesCustomer;
   store?: PurchaseStore;
   salesman?: Salesperson;
@@ -131,6 +141,14 @@ export interface CustomerOutstanding {
   hp_outstanding: number;
   total_account_outstanding: number;
   net_balance: number;
+  /** Dues this customer owes to other branches (customers are shared; their dues stay per branch). */
+  other_branches?: Array<{
+    BC: string;
+    branch_name: string | null;
+    sales_outstanding: number;
+    hp_outstanding: number;
+    total_outstanding: number;
+  }>;
   invoices: CustomerOutstandingInvoice[];
   hp_agreements: Array<{
     invoice_no: string;
@@ -144,6 +162,26 @@ export interface CustomerOutstanding {
   }>;
 }
 
+/** One row of GET /v1/customer-payments/credit-customers. */
+export interface CreditCustomer {
+  customer_code: string;
+  name: string | null;
+  nic: string | null;
+  phone: string | null;
+  address: string | null;
+  area: string | null;
+  route: string | null;
+  open_invoices: number;
+  invoice_total: number;
+  paid_amount: number;
+  outstanding: number;
+  advance_balance: number;
+  oldest_invoice_date: string | null;
+  latest_invoice_date: string | null;
+  days_outstanding: number;
+  last_payment_date: string | null;
+}
+
 export interface CustomerPaymentAllocation {
   id: number;
   sales_invoice_no: string;
@@ -154,6 +192,8 @@ export interface CustomerPaymentAllocation {
 export interface CustomerPayment {
   id: number;
   Payment_no: string;
+  /** Branch of the receipt (shown when several branches are listed). */
+  BC?: string;
   Payment_date: string;
   Customer_NIC: string | null;
   Customer_Name: string | null;

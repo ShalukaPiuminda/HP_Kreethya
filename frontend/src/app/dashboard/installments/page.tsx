@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowDown, ArrowUp, CalendarClock, ChevronLeft, ChevronRight, CircleDollarSign, Eye, FileText, LoaderCircle, MessageSquareText, Search, UserCog, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarClock, ChevronLeft, ChevronRight, CircleDollarSign, Eye, FileText, LoaderCircle, MessageSquareText, Printer, Search, UserCog, X } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationActions,
@@ -14,7 +14,7 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
-import { type HpCollectionAgreement, type HpCollectionSummary, type HpInstallment, type HpInstallmentSummary, type HpOptions, money, shortDate, today } from '@/lib/hp';
+import { type HpCollectionAgreement, type HpCollectionSummary, type HpInstallment, type HpInstallmentSummary, type HpOptions, installmentReceiptPath, money, openInstallmentReceipt, shortDate, today } from '@/lib/hp';
 import { useAuth } from '@/lib/auth-context';
 import { ChequeEntryFields } from '@/components/cheque-entry-fields';
 import { SearchSelect } from '@/components/search-select';
@@ -134,7 +134,7 @@ function Installments() {
   const [lastPage, setLastPage] = useState(1);
   const [options, setOptions] = useState<HpOptions | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<{ instalment: HpInstallment; penalty: PenaltyPreview; suggestion?: CollectSuggestion } | null>(null);
+  const [selected, setSelected] = useState<{ instalment: HpInstallment; penalty: PenaltyPreview; previous_penalty?: number; suggestion?: CollectSuggestion } | null>(null);
   const [statementId, setStatementId] = useState<number | null>(null);
   const [statementKey, setStatementKey] = useState(0);
   const byAgreement = filters.mode === 'agreement';
@@ -199,7 +199,7 @@ function Installments() {
 
   async function inspect(instalmentId: number, suggestion?: CollectSuggestion) {
     try {
-      const response = await api.get<{ instalment: HpInstallment; penalty: PenaltyPreview }>(`/v1/installments/${instalmentId}?as_of=${today()}`);
+      const response = await api.get<{ instalment: HpInstallment; penalty: PenaltyPreview; previous_penalty?: number }>(`/v1/installments/${instalmentId}?as_of=${today()}`);
       setSelected(response.data ? { ...response.data, suggestion } : null);
     } catch (error) {
       setNotice({ type: 'error', text: getApiErrorMessage(error) });
@@ -476,6 +476,7 @@ function Installments() {
           canSms={canSms}
           onClose={() => setStatementId(null)}
           onCollect={(instalmentId, suggestion) => void inspect(instalmentId, suggestion)}
+          onChanged={load}
         />
       )}
       {selected && options && (
@@ -497,11 +498,14 @@ function Installments() {
   );
 }
 
-function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { data: { instalment: HpInstallment; penalty: PenaltyPreview }; suggestion?: CollectSuggestion; options: HpOptions; canPay: boolean; onClose: () => void; onPaid: (message?: string) => void }) {
+function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { data: { instalment: HpInstallment; penalty: PenaltyPreview; previous_penalty?: number }; suggestion?: CollectSuggestion; options: HpOptions; canPay: boolean; onClose: () => void; onPaid: (message?: string) => void }) {
   const { instalment, penalty } = data;
+  const receiptsEnabled = useAuth().featureEnabled('installment_receipts');
+  // Opening HP: penalty owed from the previous system. Collected first; waived with the calculated penalty.
+  const previousPenalty = Number(data.previous_penalty || 0);
   // From the statement we may collect several installments at once; the excess spills forward server-side.
   const duePrincipal = suggestion ? suggestion.principal : Number(instalment.balance_amount);
-  const duePenalty = suggestion ? suggestion.penalty : Number(penalty.penalty_amount);
+  const duePenalty = (suggestion ? suggestion.penalty : Number(penalty.penalty_amount)) + previousPenalty;
   const [paymentDate, setPaymentDate] = useState(today());
   const [amount, setAmount] = useState(String(Math.round((duePrincipal + duePenalty) * 100) / 100));
   const [method, setMethod] = useState('cash');
@@ -523,8 +527,11 @@ function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { 
     event.preventDefault();
     setSaving(true);
     setError(null);
+    // Opened before the request so the browser does not block it as a pop-up (receipts feature only).
+    const printWindow = receiptsEnabled ? window.open('', '_blank') : null;
+    printWindow?.document.write('<p style="font-family:sans-serif;padding:24px;color:#475569">Preparing receipt...</p>');
     try {
-      const res = await api.post(`/v1/installments/${instalment.id}/pay`, {
+      const res = await api.post<{ receipt_no?: string | null }>(`/v1/installments/${instalment.id}/pay`, {
         payment_date: paymentDate,
         amount: Number(amount),
         payment_method: method,
@@ -542,8 +549,16 @@ function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { 
             }
           : null,
       });
+      const receiptNo = res.data?.receipt_no;
+      if (receiptNo && printWindow && !printWindow.closed) {
+        printWindow.location.replace(installmentReceiptPath(receiptNo));
+      } else {
+        printWindow?.close();
+        if (receiptNo && receiptsEnabled) openInstallmentReceipt(receiptNo);
+      }
       onPaid(res.message);
     } catch (submitError) {
+      printWindow?.close();
       setError(getApiErrorMessage(submitError));
     } finally {
       setSaving(false);
@@ -556,8 +571,9 @@ function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { 
         {error && <OperationNotice type="error">{error}</OperationNotice>}
         {suggestion
           ? <div className="grid gap-3 sm:grid-cols-3"><OperationMetric label="Principal" value={money(duePrincipal)} help={suggestion.label} /><OperationMetric label="Est. penalty" value={money(duePenalty)} tone={duePenalty ? 'rose' : 'emerald'} help={duePenalty ? 'Across overdue installments' : 'Within grace period'} /><OperationMetric label="Total due" value={money(duePrincipal + duePenalty)} tone="amber" help={`Applied from installment #${instalment.instalment_no} onward`} /></div>
-          : <div className="grid gap-3 sm:grid-cols-3"><OperationMetric label="Principal balance" value={money(instalment.balance_amount)} /><OperationMetric label="Current penalty" value={money(penalty.penalty_amount)} tone={penalty.penalty_amount ? 'rose' : 'emerald'} help={penalty.months_overdue ? `${penalty.months_overdue} overdue month(s)` : 'Within grace period'} /><OperationMetric label="Total due" value={money(Number(instalment.balance_amount) + Number(penalty.penalty_amount))} tone="amber" /></div>}
-        {instalment.payments?.length > 0 && <div className="rounded-xl border border-slate-200 p-4"><h3 className="mb-2 text-sm font-bold">Payment history</h3>{instalment.payments.map((payment) => <div key={payment.id} className="flex justify-between border-t border-slate-100 py-2 text-sm first:border-0"><span>{shortDate(payment.payment_date)} · {payment.payment_method.replaceAll('_', ' ')}</span><span className="font-semibold">{money(payment.total_amount)}</span></div>)}</div>}
+          : <div className="grid gap-3 sm:grid-cols-3"><OperationMetric label="Principal balance" value={money(instalment.balance_amount)} /><OperationMetric label="Current penalty" value={money(duePenalty)} tone={duePenalty ? 'rose' : 'emerald'} help={penalty.months_overdue ? `${penalty.months_overdue} overdue month(s)` : previousPenalty ? 'Previous penalty' : 'Within grace period'} /><OperationMetric label="Total due" value={money(Number(instalment.balance_amount) + duePenalty)} tone="amber" /></div>}
+        {previousPenalty > 0 && <OperationNotice type="warning">Includes previous penalty of {money(previousPenalty)} brought forward from the old system. It is collected before the installment.</OperationNotice>}
+        {instalment.payments?.length > 0 && <div className="rounded-xl border border-slate-200 p-4"><h3 className="mb-2 text-sm font-bold">Payment history</h3>{instalment.payments.map((payment) => <div key={payment.id} className="flex items-center justify-between gap-3 border-t border-slate-100 py-2 text-sm first:border-0"><span>{shortDate(payment.payment_date)} · {payment.payment_method.replaceAll('_', ' ')}</span><span className="ml-auto font-semibold">{money(payment.total_amount)}</span>{receiptsEnabled && <button type="button" onClick={() => openInstallmentReceipt(payment.collection_no || payment.payment_no)} title="Print receipt" className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer className="h-3.5 w-3.5" /> Print</button>}</div>)}</div>}
         {canPay ? <>
           <div className="grid gap-4 sm:grid-cols-2">
             <OperationField label="Payment date" required><input type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
