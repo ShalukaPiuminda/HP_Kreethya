@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { CheckCircle2, LoaderCircle, Lock, MapPinned, Phone, UserRound, type LucideIcon } from 'lucide-react';
 import { useAreaRouteOptions } from '@/components/customer-area-route-fields';
 import { CustomerLocationInput } from '@/components/customer-location-input';
@@ -74,8 +75,17 @@ export function CustomerForm({ values, setValues, editing, canEditLockedNic, sav
   saving: boolean;
   onCancel: () => void;
 }) {
-  const { areaOptions, routeOptions } = useAreaRouteOptions();
+  const { areaOptions, routeOptions, areaIdForRoute } = useAreaRouteOptions();
   const set = (patch: Values) => setValues((current) => ({ ...current, ...patch }));
+
+  // Some customers predate the area_id column and only ever got a route_id;
+  // backfill the area in the form so the route shows up (it's nested under its area).
+  useEffect(() => {
+    if (!values.area_id && values.route_id) {
+      const derived = areaIdForRoute(values.route_id);
+      if (derived) setValues((current) => ({ ...current, area_id: derived }));
+    }
+  }, [values.area_id, values.route_id, areaIdForRoute, setValues]);
 
   const locked = Boolean(editing?.nic_locked);
   const nicDetails = parseNic(values.NIC);

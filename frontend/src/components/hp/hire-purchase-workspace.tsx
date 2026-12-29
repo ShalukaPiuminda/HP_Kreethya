@@ -36,6 +36,7 @@ import {
   Trash2,
   Truck,
   UserCheck,
+  UserCog,
   UserPlus,
   UserRound,
   Users,
@@ -178,6 +179,8 @@ type AgreementForm = {
   customer_code: string;
   guarantor_1_code: string;
   guarantor_2_code: string;
+  /** Exception-assigns this one agreement to a specific HP-Recovering collector, independent of route/area coverage. Blank = resolved normally via route. */
+  collector_id: string;
   schema_type: string;
   store_id: string;
   down_payment: string;
@@ -241,6 +244,7 @@ const emptyForm = (): AgreementForm => ({
   customer_code: '',
   guarantor_1_code: '',
   guarantor_2_code: '',
+  collector_id: '',
   schema_type: '',
   store_id: '',
   down_payment: '0',
@@ -311,6 +315,7 @@ function formFromAgreement(agreement: HpAgreement): AgreementForm {
     customer_code: agreement.customer_code,
     guarantor_1_code: agreement.guarantor_1_code ?? '',
     guarantor_2_code: agreement.guarantor_2_code ?? '',
+    collector_id: agreement.collector_id ? String(agreement.collector_id) : '',
     schema_type: agreement.schema_type,
     store_id: String(agreement.store_id),
     down_payment: String(downPayment),
@@ -1387,6 +1392,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
   const [editOverride, setEditOverride] = useState(false);
   const [customers, setCustomers] = useState(options.customers);
   const [guarantors, setGuarantors] = useState(options.guarantors);
+  const [collectors, setCollectors] = useState<{ id: number; name: string }[]>([]);
   const [quickAddTarget, setQuickAddTarget] = useState<PersonQuickAddTarget | null>(null);
   const [quickAddForm, setQuickAddForm] = useState<PersonQuickAddForm>(emptyPersonQuickAdd);
   const [quickAddSaving, setQuickAddSaving] = useState(false);
@@ -1417,6 +1423,28 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
     linesRef.current = lines;
     storeRef.current = form.store_id;
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    api.getAll<{ id: number; name: string }>('/v1/collectors').then((response) => {
+      if (!cancelled) setCollectors(response.data || []);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  // New agreements only: pre-select whichever collector most recently had an
+  // exception-assigned agreement with this customer, same as the Installments
+  // page's picker. Editing an existing agreement keeps its own saved value.
+  useEffect(() => {
+    if (editing || !form.customer_code) return;
+    let cancelled = false;
+    api.get<{ collector_id: number | null }>(`/v1/hp/customers/${form.customer_code}/last-collector`).then((response) => {
+      if (!cancelled && response.data?.collector_id) {
+        setForm((current) => (current.collector_id ? current : { ...current, collector_id: String(response.data!.collector_id) }));
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [editing, form.customer_code]);
 
   function handleScan(code: string) {
     const item = findItemByScan(options.items, code);
@@ -1601,6 +1629,7 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
         customer_code: form.customer_code,
         guarantor_1_code: form.guarantor_1_code || null,
         guarantor_2_code: form.guarantor_2_code || null,
+        collector_id: form.collector_id ? Number(form.collector_id) : null,
         schema_type: form.schema_type,
         scheme: schemePayload,
         agreement_note: form.agreement_note.trim() || null,
@@ -1772,6 +1801,11 @@ function AgreementModal({ options, editing, onClose, onCreated }: { options: HpO
             <Field label="Second Guarantor" className="xl:col-span-3">
               <IconSlot icon={Users}>
                 <SearchSelect value={form.guarantor_2_code} disabled={!form.guarantor_1_code} onChange={(value) => setForm({ ...form, guarantor_2_code: value })} options={guarantors.filter((g) => g.Code !== form.guarantor_1_code).map((guarantor) => ({ value: guarantor.Code, label: guarantor.name, description: guarantor.NIC }))} title="Select second guarantor" emptyOption="Not required" searchPlaceholder="Search by name or NIC..." className={iconInputClass} />
+              </IconSlot>
+            </Field>
+            <Field label="Collector" hint="Optional" className="xl:col-span-2">
+              <IconSlot icon={UserCog}>
+                <SearchSelect value={form.collector_id} onChange={(value) => setForm({ ...form, collector_id: value })} options={collectors.map((collector) => ({ value: String(collector.id), label: collector.name }))} placeholder="Resolved via route" emptyOption="Resolved via route" searchPlaceholder="Search collectors..." className={iconInputClass} />
               </IconSlot>
             </Field>
             <Field label="Scheme" required className="xl:col-span-3">
