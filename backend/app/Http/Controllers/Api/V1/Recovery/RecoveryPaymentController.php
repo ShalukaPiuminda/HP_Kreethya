@@ -144,6 +144,7 @@ class RecoveryPaymentController extends BaseController
                 'approved' => $totals['approved'],
                 'pending' => $totals['pending'],
                 'rejected' => $totals['rejected'],
+                'reversed' => $totals['reversed'],
             ],
             'items' => $items,
         ]);
@@ -194,8 +195,9 @@ class RecoveryPaymentController extends BaseController
             'collectedAt' => $row->submitted_at,
             'submittedAt' => $row->submitted_at,
             'status' => $row->status,
-            'decidedAt' => $row->approved_at ?? $row->rejected_at,
+            'decidedAt' => $row->approved_at ?? $row->rejected_at ?? $row->reversed_at,
             'rejectionReason' => $row->rejection_reason,
+            'reversalReason' => $row->reversal_reason,
             'hpPaymentReference' => $row->hp_payment_reference,
             'visitReference' => $row->visit?->reference_number,
         ];

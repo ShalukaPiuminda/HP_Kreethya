@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\Collector;
 use App\Models\THirePurchaseSum;
 use App\Models\User;
+use App\Services\Recovery\CollectorOffboardingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Creates a collector's identity (name/phone) and their HP-Recovering login
@@ -16,9 +18,13 @@ use Illuminate\Validation\Rule;
  */
 class CollectorController extends BaseController
 {
+    public function __construct(private readonly CollectorOffboardingService $offboarding)
+    {
+    }
+
     public function index()
     {
-        $collectors = Collector::with('user:id,username,email,role_id,collector_id', 'user.role:id,name')
+        $collectors = Collector::with('user:id,username,email,role_id,collector_id', 'user.role:id,name', 'replacedBy:id,name')
             ->withCount(['exceptionAgreements as agreements_count' => fn ($q) => $q->whereNotIn('status', ['completed', 'returned'])])
             ->where('BC', auth()->user()->BC)
             ->orderBy('name')
@@ -120,6 +126,38 @@ class CollectorController extends BaseController
         });
 
         return $this->successResponse(null, 'Collector deleted successfully.');
+    }
+
+    /** Marks a collector as having left the company, handing everything they currently own (route/area assignments, exception-assigned agreements, and their collection target) to a replacement collector in one action. */
+    public function offboard(Request $request, $id)
+    {
+        $bc = auth()->user()->BC;
+        $old = $this->branchCollector($id);
+
+        $validated = $request->validate([
+            'replacement_collector_id' => [
+                'required', 'integer',
+                Rule::exists('collectors', 'id')->where('BC', $bc)->where('is_active', true),
+            ],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        if ((int) $validated['replacement_collector_id'] === $old->id) {
+            throw ValidationException::withMessages(['replacement_collector_id' => 'Pick a different collector to take over.']);
+        }
+
+        if (! $old->is_active) {
+            throw ValidationException::withMessages(['id' => "{$old->name} has already been marked as left."]);
+        }
+
+        $replacement = Collector::where('BC', $bc)->findOrFail($validated['replacement_collector_id']);
+
+        $summary = $this->offboarding->offboard($old, $replacement, $validated['reason'] ?? null, $request->user());
+
+        return $this->successResponse(
+            $summary,
+            "{$old->name} marked as left — handed over to {$replacement->name}."
+        );
     }
 
     private function branchCollector($id): Collector

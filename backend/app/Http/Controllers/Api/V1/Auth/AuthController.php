@@ -42,6 +42,13 @@ class AuthController extends Controller
             ], 403);
         }
 
+        if ($user->collector_id && $user->collector && !$user->collector->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This account is no longer active. Contact an administrator.',
+            ], 403);
+        }
+
         $token = $user->createToken(
             $credentials['device_name'] ?? 'erp-web'
         )->plainTextToken;

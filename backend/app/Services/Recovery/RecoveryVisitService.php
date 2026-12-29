@@ -16,7 +16,11 @@ class RecoveryVisitService
     public function recordArrival(Customer $customer, array $data, User $user, ?int $assignmentId = null): RecoveryVisit
     {
         $existing = $this->findTodaysVisit($customer, $user);
-        if ($existing) {
+        // A location-mismatched arrival is the one case worth retrying — a
+        // collector who was flagged as too far away can walk to the right
+        // spot and try again. Anything else (verified, or no registered
+        // location to check against) is final for the day, same as before.
+        if ($existing && $existing->visit_status !== 'location_mismatch') {
             return $existing;
         }
 
@@ -32,13 +36,7 @@ class RecoveryVisitService
 
         $status = $this->resolveStatus($customerLat, $customerLng, $distance, $accuracy);
 
-        return RecoveryVisit::create([
-            'user_id' => $user->id,
-            'assignment_id' => $assignmentId,
-            'customer_id' => $customer->id,
-            'hp_agreement_id' => $data['hp_agreement_id'] ?? null,
-            'reference_number' => $this->nextReference($user->BC),
-            'idempotency_key' => $data['idempotency_key'],
+        $attributes = [
             'customer_latitude' => $customerLat,
             'customer_longitude' => $customerLng,
             'actual_latitude' => $actualLat,
@@ -48,8 +46,23 @@ class RecoveryVisitService
             'arrived_at' => now(),
             'visit_status' => $status,
             'notes' => $data['notes'] ?? null,
-            'BC' => $user->BC,
             'UID' => $user->username,
+        ];
+
+        if ($existing) {
+            $existing->update($attributes);
+
+            return $existing->fresh();
+        }
+
+        return RecoveryVisit::create($attributes + [
+            'user_id' => $user->id,
+            'assignment_id' => $assignmentId,
+            'customer_id' => $customer->id,
+            'hp_agreement_id' => $data['hp_agreement_id'] ?? null,
+            'reference_number' => $this->nextReference($user->BC),
+            'idempotency_key' => $data['idempotency_key'],
+            'BC' => $user->BC,
         ]);
     }
 

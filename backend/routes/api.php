@@ -129,6 +129,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('/v1/routes', App\Http\Controllers\Api\V1\RouteController::class)->middleware('role.permission:routes');
     Route::apiResource('/v1/salesmen', App\Http\Controllers\Api\V1\SalesmanController::class)->middleware('role.permission:salesmen');
     Route::apiResource('/v1/collectors', App\Http\Controllers\Api\V1\CollectorController::class)->middleware('role.permission:collectors');
+    Route::post('/v1/collectors/{id}/offboard', [App\Http\Controllers\Api\V1\CollectorController::class, 'offboard'])
+        ->whereNumber('id')->middleware('role.permission:collectors,can_update');
     Route::apiResource('/v1/roles', App\Http\Controllers\Api\V1\RoleController::class)->middleware('super.admin');
     Route::apiResource('/v1/users', App\Http\Controllers\Api\V1\UserController::class)->middleware('super.admin');
     Route::apiResource('/v1/sales-return-reasons', App\Http\Controllers\Api\V1\SalesReturnReasonController::class)->middleware('role.permission:sales-return-reasons');
@@ -508,6 +510,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/submissions/{id}/approve', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'approve'])
             ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
         Route::post('/submissions/{id}/reject', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'reject'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+        Route::post('/submissions/{id}/reverse', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'reverse'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+        Route::post('/submissions/{id}/mark-received', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'markReceived'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+        Route::post('/submissions/{id}/mark-unreceived', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'markUnreceived'])
             ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
 
         Route::get('/collector-targets/list', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'list']);

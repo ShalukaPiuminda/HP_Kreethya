@@ -56,7 +56,7 @@ class RecoveryCollectorTargetController extends BaseController
 
         $rows = Collector::where('BC', $bc)
             ->orderBy('name')
-            ->get(['id', 'name'])
+            ->get(['id', 'name', 'is_active'])
             ->map(function (Collector $collector) use ($targets, $month, $validated) {
                 $rowsForCollector = $targets->get($collector->id, collect());
                 $relevant = $month ? $rowsForCollector->where('target_month', $month) : $rowsForCollector;
@@ -64,6 +64,7 @@ class RecoveryCollectorTargetController extends BaseController
                 return [
                     'collector_id' => $collector->id,
                     'collector_name' => $collector->name,
+                    'is_active' => $collector->is_active,
                     'target_year' => (int) $validated['year'],
                     'amount' => round((float) $relevant->sum('collection_target'), 2),
                     // Whole-year view: flag if ANY month has been manually overridden,

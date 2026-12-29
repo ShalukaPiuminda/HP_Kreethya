@@ -15,9 +15,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Keeps field cash collections separate from the official HP payment records
- * (t_hp_installment_payments) until an admin approves them. Approval is the
- * only path into HPService::payInstallment() — the mobile app never calls it.
+ * A field collection posts straight to the official HP payment records
+ * (t_hp_installment_payments) the moment it's submitted — there's no manual
+ * approval gate. approve()/reject() stay in place only to let any submission
+ * still sitting as 'pending' from before this change be processed the old way.
  */
 class RecoveryPaymentService
 {
@@ -35,6 +36,17 @@ class RecoveryPaymentService
         if ($agreement->status !== 'active') {
             throw ValidationException::withMessages([
                 'hp_agreement_id' => 'Only active agreements can receive installment payments.',
+            ]);
+        }
+
+        // A visit recorded too far from the customer's registered location
+        // can't be used to collect money — the collector needs to be
+        // physically there. 'location_unavailable' (no registered location
+        // to check against) is let through, since that's a data gap, not
+        // something the collector can fix by moving.
+        if ($visit->visit_status === 'location_mismatch') {
+            throw ValidationException::withMessages([
+                'visit_id' => 'You were too far from the registered location when you arrived. Go back and record your arrival again from the right spot before collecting.',
             ]);
         }
 
@@ -71,26 +83,49 @@ class RecoveryPaymentService
             ]);
         }
 
-        $submission = RecoveryPaymentSubmission::create([
-            'reference_number' => $this->nextReference($user->BC),
-            'user_id' => $user->id,
-            'assignment_id' => $assignmentId,
-            'customer_id' => $data['customer_id'],
-            'hp_agreement_id' => $agreement->id,
-            'instalment_id' => $instalment->id,
-            'visit_id' => $visit->id,
-            'amount' => $amount,
-            'payment_method' => 'cash',
-            'submitted_at' => now(),
-            'status' => 'pending',
-            'idempotency_key' => $data['idempotency_key'],
-            'BC' => $user->BC,
-            'UID' => $user->username,
-        ]);
+        return DB::transaction(function () use ($agreement, $visit, $data, $user, $assignmentId, $instalment, $amount) {
+            $reference = $this->nextReference($user->BC);
 
-        $this->notifier->collectionSubmitted($submission);
+            // Posts straight to the HP ledger — same write HPService::payInstallment()
+            // does for a manual admin approval, just triggered by the collector's
+            // own submission instead of a separate review step.
+            $paidAgreement = $this->hpService->payInstallment($instalment->id, [
+                'amount' => $amount,
+                'payment_method' => 'cash',
+                'payment_date' => now()->toDateString(),
+                'note' => "Recovery collection {$reference}",
+            ], $user);
 
-        return $submission;
+            $paymentReference = THpInstallmentPayment::query()
+                ->where('invoice_no', $paidAgreement->invoice_no)
+                ->where('BC', $user->BC)
+                ->latest('id')
+                ->value('collection_no');
+
+            $submission = RecoveryPaymentSubmission::create([
+                'reference_number' => $reference,
+                'user_id' => $user->id,
+                'assignment_id' => $assignmentId,
+                'customer_id' => $data['customer_id'],
+                'hp_agreement_id' => $agreement->id,
+                'instalment_id' => $instalment->id,
+                'visit_id' => $visit->id,
+                'amount' => $amount,
+                'payment_method' => 'cash',
+                'submitted_at' => now(),
+                'status' => 'approved',
+                'approved_at' => now(),
+                'hp_payment_reference' => $paymentReference,
+                'idempotency_key' => $data['idempotency_key'],
+                'BC' => $user->BC,
+                'UID' => $user->username,
+            ]);
+
+            $this->notifier->collectionSubmitted($submission);
+            $this->sms->notifyRecoveryPayment($paidAgreement, $amount, $user);
+
+            return $submission;
+        });
     }
 
     public function approve(RecoveryPaymentSubmission $submission, User $admin): RecoveryPaymentSubmission
@@ -165,6 +200,54 @@ class RecoveryPaymentService
             $this->notifier->payment($locked);
             return $locked;
         });
+    }
+
+    /** Undoes an already-posted collection after the fact — the only way to correct a mistaken or fraudulent submission now that nothing is held for review. */
+    public function reverse(RecoveryPaymentSubmission $submission, string $reason, User $admin): RecoveryPaymentSubmission
+    {
+        return DB::transaction(function () use ($submission, $reason, $admin) {
+            $locked = RecoveryPaymentSubmission::query()
+                ->whereKey($submission->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status !== 'approved') {
+                throw ValidationException::withMessages([
+                    'status' => 'Only an approved, posted collection can be reversed.',
+                ]);
+            }
+
+            $this->hpService->reverseInstallmentPayments($locked->hp_payment_reference, $reason, $admin);
+
+            $locked->update([
+                'status' => 'reversed',
+                'reversed_by' => $admin->id,
+                'reversed_at' => now(),
+                'reversal_reason' => $reason,
+                'cash_received_at' => null,
+                'cash_received_by' => null,
+            ]);
+
+            $this->notifier->payment($locked);
+
+            return $locked;
+        });
+    }
+
+    /** Marks (or clears) whether the collector has physically handed this collection's cash to the office — independent of the HP ledger posting, which already happened at submit time. */
+    public function markCashReceived(RecoveryPaymentSubmission $submission, bool $received, User $admin): RecoveryPaymentSubmission
+    {
+        if ($submission->status !== 'approved') {
+            throw ValidationException::withMessages([
+                'status' => 'Only an approved collection can be marked received.',
+            ]);
+        }
+
+        $submission->update($received
+            ? ['cash_received_at' => now(), 'cash_received_by' => $admin->id]
+            : ['cash_received_at' => null, 'cash_received_by' => null]);
+
+        return $submission;
     }
 
     private function nextReference(string $bc): string

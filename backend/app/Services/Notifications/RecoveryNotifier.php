@@ -18,18 +18,29 @@ class RecoveryNotifier
 
     public function payment(RecoveryPaymentSubmission $submission): void
     {
-        $approved = $submission->status === 'approved';
-        $type = $approved ? 'payment_approved' : 'payment_rejected';
-        $title = $approved ? 'Payment approved' : 'Payment rejected';
         $reference = $submission->reference_number;
-        $body = $approved
-            ? "Collection {$reference} was posted to hire purchase."
-            : "Collection {$reference} was rejected. Reason: {$submission->rejection_reason}";
+        [$type, $title, $body, $pushBody] = match ($submission->status) {
+            'approved' => [
+                'payment_approved', 'Payment approved',
+                "Collection {$reference} was posted to hire purchase.",
+                "Collection {$reference} was approved.",
+            ],
+            'reversed' => [
+                'payment_reversed', 'Collection reversed',
+                "Collection {$reference} was reversed. Reason: {$submission->reversal_reason}",
+                "Collection {$reference} was reversed.",
+            ],
+            default => [
+                'payment_rejected', 'Payment rejected',
+                "Collection {$reference} was rejected. Reason: {$submission->rejection_reason}",
+                "Collection {$reference} was rejected.",
+            ],
+        };
 
         $this->record($submission->user_id, $title, $body, [
             'type' => $type,
             'collectionId' => $submission->id,
-        ], $approved ? "Collection {$reference} was approved." : "Collection {$reference} was rejected.", [
+        ], $pushBody, [
             'type' => $type,
             'collectionReference' => $reference,
             'amount' => (float) $submission->amount,

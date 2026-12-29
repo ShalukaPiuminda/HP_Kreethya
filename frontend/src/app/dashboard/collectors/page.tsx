@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Eye, EyeOff, Pencil, Trash2, UsersRound } from 'lucide-react';
+import { Eye, EyeOff, Pencil, Trash2, UserMinus, UsersRound } from 'lucide-react';
 import { LoadingTableRow, OperationHeader, OperationModal, OperationNotice } from '@/components/operation-ui';
 import { SearchSelect } from '@/components/search-select';
 import { TablePagination, usePagination } from '@/components/table-pagination';
@@ -34,8 +34,27 @@ export default function CollectorsPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const pagination = usePagination(collectors);
+  const [statusFilter, setStatusFilter] = useState<'' | 'active' | 'left'>('');
+  const [offboarding, setOffboarding] = useState<Collector | null>(null);
+  const [offboardForm, setOffboardForm] = useState({ replacement_collector_id: '', reason: '' });
+  const [offboardSaving, setOffboardSaving] = useState(false);
+
+  const filteredCollectors = useMemo(
+    () =>
+      statusFilter
+        ? collectors.filter((c) => (statusFilter === 'active' ? c.is_active : !c.is_active))
+        : collectors,
+    [collectors, statusFilter]
+  );
+  const pagination = usePagination(filteredCollectors);
   const collectorRoles = useMemo(() => roles.filter((r) => /collector/i.test(r.name)), [roles]);
+  const replacementOptions = useMemo(
+    () =>
+      collectors
+        .filter((c) => c.is_active && c.id !== offboarding?.id)
+        .map((c) => ({ value: String(c.id), label: c.name })),
+    [collectors, offboarding]
+  );
 
   const fetchData = async () => {
     try {
@@ -123,6 +142,46 @@ export default function CollectorsPage() {
       fetchData();
     } catch (error: unknown) {
       setNotice({ type: 'error', message: getApiErrorMessage(error, 'Unable to delete the collector.') });
+    }
+  };
+
+  const openOffboard = (collector: Collector) => {
+    setViewing(null);
+    setOffboarding(collector);
+    setOffboardForm({ replacement_collector_id: '', reason: '' });
+  };
+
+  const handleOffboard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!offboarding || offboardSaving) return;
+    setOffboardSaving(true);
+    setNotice(null);
+    try {
+      const res = await api.post<{
+        assignments_transferred: number;
+        assignments_skipped: string[];
+        exception_agreements_transferred: number;
+      }>(`/v1/collectors/${offboarding.id}/offboard`, {
+        replacement_collector_id: Number(offboardForm.replacement_collector_id),
+        reason: offboardForm.reason || undefined,
+      });
+      const summary = res.data;
+      const skipped = summary?.assignments_skipped?.length
+        ? ` ${summary.assignments_skipped.length} assignment(s) couldn't be auto-transferred (${summary.assignments_skipped.join(', ')}) — replace those by hand on the Assigned Areas & Routes page.`
+        : '';
+      setNotice({
+        type: 'success',
+        message:
+          `${offboarding.name} marked as left. `
+          + `${summary?.assignments_transferred ?? 0} assignment(s) and ${summary?.exception_agreements_transferred ?? 0} exception agreement(s) transferred.`
+          + skipped,
+      });
+      setOffboarding(null);
+      fetchData();
+    } catch (error: unknown) {
+      setNotice({ type: 'error', message: getApiErrorMessage(error, 'Unable to mark this collector as left.') });
+    } finally {
+      setOffboardSaving(false);
     }
   };
 
@@ -262,6 +321,7 @@ export default function CollectorsPage() {
                 ['Username', viewing.user?.username ?? '—'],
                 ['Email', viewing.user?.email ?? '—'],
                 ['Role', viewing.user?.role?.name ?? '—'],
+                ['Status', viewing.is_active ? 'Active' : `Left${viewing.replaced_by ? ` · replaced by ${viewing.replaced_by.name}` : ''}`],
               ].map(([label, value]) => (
                 <div key={label} className="flex items-center justify-between gap-3 px-4 py-3">
                   <dt className="text-xs font-semibold uppercase text-slate-500">{label}</dt>
@@ -273,6 +333,15 @@ export default function CollectorsPage() {
               <button type="button" onClick={() => setViewing(null)} className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800">
                 Close
               </button>
+              {canUpdate && viewing.is_active && (
+                <button
+                  type="button"
+                  onClick={() => openOffboard(viewing)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Mark as left
+                </button>
+              )}
               {canUpdate && (
                 <button
                   type="button"
@@ -287,7 +356,68 @@ export default function CollectorsPage() {
         </OperationModal>
       )}
 
+      {offboarding && (
+        <OperationModal
+          title={`Mark ${offboarding.name} as left`}
+          description="Their active route/area assignments, exception-assigned agreements, and collection target all move to the replacement you pick below. Their login is disabled immediately."
+          onClose={() => setOffboarding(null)}
+          width="max-w-md"
+          icon={UserMinus}
+        >
+          <form onSubmit={handleOffboard} className="space-y-4 p-6">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Replacement collector *</label>
+              <SearchSelect
+                value={offboardForm.replacement_collector_id}
+                onChange={(value) => setOffboardForm({ ...offboardForm, replacement_collector_id: value })}
+                options={replacementOptions}
+                placeholder="Select a collector"
+                searchPlaceholder="Search collectors..."
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Reason</label>
+              <textarea
+                value={offboardForm.reason}
+                onChange={(e) => setOffboardForm({ ...offboardForm, reason: e.target.value })}
+                rows={2}
+                placeholder="Collector left the company"
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+              />
+            </div>
+            <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-700 ring-1 ring-inset ring-amber-200">
+              Any assignment that would conflict with the replacement&apos;s existing coverage is skipped and reported back — those need a manual Replace on the Assigned Areas &amp; Routes page.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button type="button" onClick={() => setOffboarding(null)} className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={offboardSaving || !offboardForm.replacement_collector_id}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-rose-300"
+              >
+                {offboardSaving ? 'Transferring...' : 'Mark as left & transfer'}
+              </button>
+            </div>
+          </form>
+        </OperationModal>
+      )}
+
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-4">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as '' | 'active' | 'left')}
+            className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+          >
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="left">Left</option>
+          </select>
+        </div>
         <div className="content-scrollbar overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500">
@@ -296,21 +426,22 @@ export default function CollectorsPage() {
                 <th className="px-4 py-3">Phone</th>
                 <th className="px-4 py-3">Username</th>
                 <th className="px-4 py-3">Role</th>
+                <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <LoadingTableRow columns={5} label="Loading collectors..." />
+                <LoadingTableRow columns={6} label="Loading collectors..." />
               ) : pagination.pageItems.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-14 text-center text-slate-400">
+                  <td colSpan={6} className="px-4 py-14 text-center text-slate-400">
                     No collectors yet.
                   </td>
                 </tr>
               ) : (
                 pagination.pageItems.map((c) => (
-                  <tr key={c.id} className="cursor-pointer hover:bg-slate-50/70" onClick={() => setViewing(c)}>
+                  <tr key={c.id} className={`cursor-pointer hover:bg-slate-50/70 ${!c.is_active ? 'opacity-60' : ''}`} onClick={() => setViewing(c)}>
                     <td className="px-4 py-3 font-semibold text-slate-900">{c.name}</td>
                     <td className="px-4 py-3 text-slate-600">{c.phone ?? '—'}</td>
                     <td className="px-4 py-3 text-slate-600">{c.user?.username ?? '—'}</td>
@@ -323,6 +454,22 @@ export default function CollectorsPage() {
                         '—'
                       )}
                     </td>
+                    <td className="px-4 py-3">
+                      {c.is_active ? (
+                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                          Active
+                        </span>
+                      ) : (
+                        <div>
+                          <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-200">
+                            Left
+                          </span>
+                          {c.replaced_by && (
+                            <div className="mt-1 text-[11px] text-slate-400">Replaced by {c.replaced_by.name}</div>
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex justify-end gap-3 text-xs font-medium">
                         <button onClick={() => setViewing(c)} className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800">
@@ -333,6 +480,12 @@ export default function CollectorsPage() {
                           <button onClick={() => openEdit(c)} className="inline-flex items-center gap-1 text-amber-600 hover:text-amber-800">
                             <Pencil className="h-3.5 w-3.5" />
                             Edit
+                          </button>
+                        )}
+                        {canUpdate && c.is_active && (
+                          <button onClick={() => openOffboard(c)} className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-800">
+                            <UserMinus className="h-3.5 w-3.5" />
+                            Mark as left
                           </button>
                         )}
                         {canDelete && (
@@ -349,7 +502,7 @@ export default function CollectorsPage() {
             </tbody>
           </table>
         </div>
-        {!loading && collectors.length > 0 && (
+        {!loading && filteredCollectors.length > 0 && (
           <TablePagination
             page={pagination.page}
             pageSize={pagination.pageSize}

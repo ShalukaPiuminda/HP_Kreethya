@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowDown, ArrowUp, Calculator, Eye, ListTree, Lock, Pencil, RefreshCw, Search, Target, Unlock } from 'lucide-react';
+import { ArrowDown, ArrowUp, Calculator, Eye, ListTree, Lock, Pencil, RefreshCw, Search, Target, Unlock, UserMinus } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationField,
@@ -11,15 +11,18 @@ import {
   OperationModal,
   OperationNotice,
 } from '@/components/operation-ui';
+import { SearchSelect } from '@/components/search-select';
 import { TablePagination, usePagination } from '@/components/table-pagination';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import type { Collector } from '@/lib/collectors';
 import { money } from '@/lib/hp';
 import { MONTH_LABELS, targetYears } from '@/lib/targets';
 
 interface ListRow {
   collector_id: number;
   collector_name: string;
+  is_active: boolean;
   target_year: number;
   amount: number;
   locked: boolean;
@@ -89,6 +92,7 @@ export default function RecoveryTargetsPage() {
   const canRead = hasPermission('hp-recovery', 'can_read');
   const canUpdate = hasPermission('hp-recovery', 'can_update');
   const canDelete = hasPermission('hp-recovery', 'can_delete');
+  const canOffboard = hasPermission('collectors', 'can_update');
 
   const [year, setYear] = useState(new Date().getFullYear());
   const [monthFilter, setMonthFilter] = useState('');
@@ -119,6 +123,11 @@ export default function RecoveryTargetsPage() {
   const [breakdown, setBreakdown] = useState<BreakdownPayload | null>(null);
   const [breakdownLoading, setBreakdownLoading] = useState(false);
 
+  const [collectors, setCollectors] = useState<Collector[]>([]);
+  const [offboarding, setOffboarding] = useState<ListRow | null>(null);
+  const [offboardForm, setOffboardForm] = useState({ replacement_collector_id: '', reason: '' });
+  const [offboardSaving, setOffboardSaving] = useState(false);
+
   const yearOptions = targetYears();
 
   const fetchData = useCallback(async () => {
@@ -142,6 +151,64 @@ export default function RecoveryTargetsPage() {
     const timer = window.setTimeout(fetchData, 0);
     return () => window.clearTimeout(timer);
   }, [fetchData]);
+
+  useEffect(() => {
+    if (!canOffboard) return;
+    const timer = window.setTimeout(() => {
+      api
+        .getAll<Collector>('/v1/collectors')
+        .then((response) => setCollectors(response.data || []))
+        .catch(() => {});
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [canOffboard]);
+
+  const replacementOptions = useMemo(
+    () =>
+      collectors
+        .filter((c) => c.is_active && c.id !== offboarding?.collector_id)
+        .map((c) => ({ value: String(c.id), label: c.name })),
+    [collectors, offboarding]
+  );
+
+  const openOffboard = (row: ListRow) => {
+    setOffboarding(row);
+    setOffboardForm({ replacement_collector_id: '', reason: '' });
+  };
+
+  const handleOffboard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!offboarding || offboardSaving) return;
+    setOffboardSaving(true);
+    setNotice(null);
+    try {
+      const res = await api.post<{
+        assignments_transferred: number;
+        assignments_skipped: string[];
+        exception_agreements_transferred: number;
+      }>(`/v1/collectors/${offboarding.collector_id}/offboard`, {
+        replacement_collector_id: Number(offboardForm.replacement_collector_id),
+        reason: offboardForm.reason || undefined,
+      });
+      const summary = res.data;
+      const skipped = summary?.assignments_skipped?.length
+        ? ` ${summary.assignments_skipped.length} assignment(s) couldn't be auto-transferred (${summary.assignments_skipped.join(', ')}) — replace those by hand on the Assigned Areas & Routes page.`
+        : '';
+      setNotice({
+        type: 'success',
+        message:
+          `${offboarding.collector_name} marked as left. `
+          + `${summary?.assignments_transferred ?? 0} assignment(s) and ${summary?.exception_agreements_transferred ?? 0} exception agreement(s) transferred, and both collectors' targets were recalculated.`
+          + skipped,
+      });
+      setOffboarding(null);
+      fetchData();
+    } catch (error) {
+      setNotice({ type: 'error', message: getApiErrorMessage(error, 'Unable to mark this collector as left.') });
+    } finally {
+      setOffboardSaving(false);
+    }
+  };
 
   const openBulkForm = () => {
     setBulkYear(year);
@@ -477,6 +544,11 @@ export default function RecoveryTargetsPage() {
                           {initials(row.collector_name)}
                         </span>
                         <span className="font-semibold text-slate-900">{row.collector_name}</span>
+                        {!row.is_active && (
+                          <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500 ring-1 ring-inset ring-slate-200">
+                            Left
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right">
@@ -504,6 +576,15 @@ export default function RecoveryTargetsPage() {
                             className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-amber-600 hover:bg-amber-50"
                           >
                             <Pencil className="h-4 w-4" />
+                          </button>
+                        )}
+                        {canOffboard && row.is_active && (
+                          <button
+                            onClick={() => openOffboard(row)}
+                            title="Mark as left"
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-slate-600 hover:bg-slate-100"
+                          >
+                            <UserMinus className="h-4 w-4" />
                           </button>
                         )}
                       </div>
@@ -751,6 +832,54 @@ export default function RecoveryTargetsPage() {
                   {editSaving ? 'Saving...' : 'Save'}
                 </button>
               </div>
+            </div>
+          </form>
+        </OperationModal>
+      )}
+
+      {offboarding && (
+        <OperationModal
+          title={`Mark ${offboarding.collector_name} as left`}
+          description="Their active route/area assignments, exception-assigned agreements, and collection target all move to the replacement you pick below. Their login is disabled immediately."
+          onClose={() => setOffboarding(null)}
+          width="max-w-md"
+          icon={UserMinus}
+        >
+          <form onSubmit={handleOffboard} className="space-y-4 p-6">
+            <OperationField label="Replacement collector" required>
+              <SearchSelect
+                value={offboardForm.replacement_collector_id}
+                onChange={(value) => setOffboardForm({ ...offboardForm, replacement_collector_id: value })}
+                options={replacementOptions}
+                placeholder="Select a collector"
+                searchPlaceholder="Search collectors..."
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                required
+              />
+            </OperationField>
+            <OperationField label="Reason">
+              <textarea
+                value={offboardForm.reason}
+                onChange={(e) => setOffboardForm({ ...offboardForm, reason: e.target.value })}
+                rows={2}
+                placeholder="Collector left the company"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+            </OperationField>
+            <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-700 ring-1 ring-inset ring-amber-200">
+              Any assignment that would conflict with the replacement&apos;s existing coverage is skipped and reported back — those need a manual Replace on the Assigned Areas &amp; Routes page.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button type="button" onClick={() => setOffboarding(null)} className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={offboardSaving || !offboardForm.replacement_collector_id}
+                className="rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+              >
+                {offboardSaving ? 'Transferring...' : 'Mark as left & transfer'}
+              </button>
             </div>
           </form>
         </OperationModal>

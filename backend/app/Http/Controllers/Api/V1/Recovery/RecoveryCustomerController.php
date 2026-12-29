@@ -72,10 +72,14 @@ class RecoveryCustomerController extends BaseController
 
         $customers = $query->orderBy('name')->orderBy('id')->paginate((int) ($validated['per_page'] ?? 50));
 
-        $visitedToday = RecoveryVisit::query()
+        $visitsToday = RecoveryVisit::query()
             ->where('user_id', $user->id)
             ->where('BC', $user->BC)->whereDate('created_at', today())
-            ->whereIn('customer_id', $customers->pluck('id'))->pluck('customer_id')->flip();
+            ->whereIn('customer_id', $customers->pluck('id'))
+            ->orderByDesc('id')
+            ->get(['customer_id', 'visit_status'])
+            ->groupBy('customer_id')
+            ->map(fn ($rows) => $rows->first()->visit_status);
 
         $today = today();
         // Only a fully approved submission counts as "collected" — a still-pending
@@ -85,8 +89,8 @@ class RecoveryCustomerController extends BaseController
             ->where('BC', $user->BC)->whereDate('submitted_at', $today)
             ->where('status', 'approved')->whereIn('customer_id', $customers->pluck('id'))
             ->pluck('customer_id')->flip();
-        $rows = collect($customers->items())->map(function (Customer $customer) use ($today, $visitedToday, $collections) {
-            $visited = $visitedToday->has($customer->id);
+        $rows = collect($customers->items())->map(function (Customer $customer) use ($today, $visitsToday, $collections) {
+            $visited = $visitsToday->has($customer->id);
             $summary = $this->summarise($customer, $today, $visited);
             $arrears = $summary['arrears_amount'];
             $dueToday = $summary['dueToday'];
@@ -98,6 +102,7 @@ class RecoveryCustomerController extends BaseController
                 'hasDueToday' => $dueToday > 0,
                 'dueNow' => round($arrears + $dueToday, 2), 'arrears' => round($arrears, 2),
                 'visitedToday' => $visited, 'collectedToday' => $collections->has($customer->id),
+                'locationMismatch' => $visitsToday->get($customer->id) === 'location_mismatch',
             ];
         });
 
@@ -155,9 +160,13 @@ class RecoveryCustomerController extends BaseController
             ])
             ->get();
 
-        $visitedToday = RecoveryVisit::where('user_id', $user->id)
+        $visitsToday = RecoveryVisit::where('user_id', $user->id)
             ->where('BC', $user->BC)->whereDate('created_at', $today)
-            ->whereIn('customer_id', $customers->pluck('id'))->pluck('customer_id')->flip();
+            ->whereIn('customer_id', $customers->pluck('id'))
+            ->orderByDesc('id')
+            ->get(['customer_id', 'visit_status'])
+            ->groupBy('customer_id')
+            ->map(fn ($rows) => $rows->first()->visit_status);
 
         // Same "collected today" rule as index(): only a fully approved
         // submission counts, so the mobile card reads "Visited" rather than
@@ -167,8 +176,8 @@ class RecoveryCustomerController extends BaseController
             ->where('status', 'approved')->whereIn('customer_id', $customers->pluck('id'))
             ->pluck('customer_id')->flip();
 
-        $rows = $customers->map(function (Customer $customer) use ($today, $visitedToday, $collectedToday) {
-            $visited = $visitedToday->has($customer->id);
+        $rows = $customers->map(function (Customer $customer) use ($today, $visitsToday, $collectedToday) {
+            $visited = $visitsToday->has($customer->id);
             $summary = $this->summarise($customer, $today, $visited);
             $arrears = $summary['arrears_amount'];
             $dueToday = $summary['dueToday'];
@@ -182,6 +191,7 @@ class RecoveryCustomerController extends BaseController
                 'hasDueToday' => $dueToday > 0,
                 'dueNow' => round($arrears + $dueToday, 2), 'arrears' => round($arrears, 2),
                 'visitedToday' => $visited, 'collectedToday' => $collectedToday->has($customer->id),
+                'locationMismatch' => $visitsToday->get($customer->id) === 'location_mismatch',
             ];
         })->values();
 

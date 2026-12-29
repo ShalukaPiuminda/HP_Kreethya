@@ -12,7 +12,9 @@ class RecoveryPaymentSubmission extends Model
         'reference_number', 'user_id', 'assignment_id', 'customer_id', 'hp_agreement_id', 'instalment_id', 'visit_id',
         'amount', 'payment_method', 'submitted_at', 'status',
         'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
-        'hp_payment_reference', 'idempotency_key', 'BC', 'UID',
+        'hp_payment_reference', 'cash_received_at', 'cash_received_by',
+        'reversed_by', 'reversed_at', 'reversal_reason',
+        'idempotency_key', 'BC', 'UID',
     ];
 
     protected $casts = [
@@ -20,6 +22,8 @@ class RecoveryPaymentSubmission extends Model
         'submitted_at' => 'datetime',
         'approved_at' => 'datetime',
         'rejected_at' => 'datetime',
+        'cash_received_at' => 'datetime',
+        'reversed_at' => 'datetime',
     ];
 
     public function user()
@@ -60,5 +64,15 @@ class RecoveryPaymentSubmission extends Model
     public function rejectedBy()
     {
         return $this->belongsTo(User::class, 'rejected_by');
+    }
+
+    public function cashReceivedBy()
+    {
+        return $this->belongsTo(User::class, 'cash_received_by');
+    }
+
+    public function reversedBy()
+    {
+        return $this->belongsTo(User::class, 'reversed_by');
     }
 }
