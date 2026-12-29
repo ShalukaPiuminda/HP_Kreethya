@@ -2625,6 +2625,7 @@ class HPService
                 'details.item',
                 'details.store',
                 'instalments.payments.bankAccount',
+                'instalments.payments.submission.visit',
                 'histories',
                 'conversions',
                 'returns.details',

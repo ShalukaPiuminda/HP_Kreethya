@@ -88,6 +88,7 @@ import {
   NotificationsProvider,
   useNotifications,
 } from '@/lib/notifications-context';
+import { NotificationBellButton } from '@/components/notification-bell';
 import { CashierSessionBanner, useCashierSession } from '@/components/cashier-session-provider';
 import { BranchBar, BranchPicker, useBranchSwitch } from '@/components/branch-switcher';
 import { useConfirm } from '@/components/confirm-dialog';
@@ -719,6 +720,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </Link>
 
+            <HeaderNotificationBell />
+
             <button
               type="button"
               title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -979,6 +982,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onChange={(bc) => void changeBranch(bc)}
             />
             <GlobalSearchTrigger compact />
+            <HeaderNotificationBell />
             <ThemeToggleButton />
           </div>
         </header>
@@ -1054,5 +1058,20 @@ function NotificationToastBridge() {
   const { toastQueue, dismissToast } = useNotifications();
   return (
     <NotificationToastStack toasts={toastQueue} onDismiss={dismissToast} />
+  );
+}
+
+/** The bell icon itself, placed in the sidebar/header chrome so it's reachable from every page (not just the dashboard home tab). */
+function HeaderNotificationBell({ variant, className }: { variant?: 'ghost' | 'solid'; className?: string }) {
+  const { notifications, unreadCount, markRead, markAllRead } = useNotifications();
+  return (
+    <NotificationBellButton
+      notifications={notifications}
+      unreadCount={unreadCount}
+      onMarkRead={markRead}
+      onMarkAllRead={markAllRead}
+      variant={variant}
+      className={className}
+    />
   );
 }

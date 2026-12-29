@@ -96,11 +96,11 @@ class RecoveryPaymentService
                 'note' => "Recovery collection {$reference}",
             ], $user);
 
-            $paymentReference = THpInstallmentPayment::query()
+            $paymentRow = THpInstallmentPayment::query()
                 ->where('invoice_no', $paidAgreement->invoice_no)
                 ->where('BC', $user->BC)
                 ->latest('id')
-                ->value('collection_no');
+                ->first();
 
             $submission = RecoveryPaymentSubmission::create([
                 'reference_number' => $reference,
@@ -115,11 +115,13 @@ class RecoveryPaymentService
                 'submitted_at' => now(),
                 'status' => 'approved',
                 'approved_at' => now(),
-                'hp_payment_reference' => $paymentReference,
+                'hp_payment_reference' => $paymentRow?->collection_no,
                 'idempotency_key' => $data['idempotency_key'],
                 'BC' => $user->BC,
                 'UID' => $user->username,
             ]);
+
+            $paymentRow?->update(['recovery_payment_submission_id' => $submission->id]);
 
             $this->notifier->collectionSubmitted($submission);
             $this->sms->notifyRecoveryPayment($paidAgreement, $amount, $user);
@@ -156,18 +158,20 @@ class RecoveryPaymentService
                 'note' => "Recovery collection {$locked->reference_number}",
             ], $admin);
 
-            $paymentReference = THpInstallmentPayment::query()
+            $paymentRow = THpInstallmentPayment::query()
                 ->where('invoice_no', $agreement->invoice_no)
                 ->where('BC', $admin->BC)
                 ->latest('id')
-                ->value('collection_no');
+                ->first();
 
             $locked->update([
                 'status' => 'approved',
                 'approved_by' => $admin->id,
                 'approved_at' => now(),
-                'hp_payment_reference' => $paymentReference,
+                'hp_payment_reference' => $paymentRow?->collection_no,
             ]);
+
+            $paymentRow?->update(['recovery_payment_submission_id' => $locked->id]);
 
             $this->notifier->payment($locked);
             $this->sms->notifyRecoveryPayment($agreement, (float) $locked->amount, $admin);
@@ -250,13 +254,22 @@ class RecoveryPaymentService
         return $submission;
     }
 
+    /**
+     * Based on the highest sequence number actually in use today, not a row
+     * count — a count drifts out of sync (and collides with an existing
+     * reference_number) the moment any one of today's submissions is
+     * deleted or its insert is rolled back, since the count drops but the
+     * earlier numbers already handed out don't shift back down.
+     */
     private function nextReference(string $bc): string
     {
-        $sequence = RecoveryPaymentSubmission::query()
+        $prefix = 'RCOL-'.$bc.'-'.now()->format('Ymd').'-';
+        $lastSequence = (int) RecoveryPaymentSubmission::query()
             ->where('BC', $bc)
-            ->whereBetween('created_at', [today(), today()->endOfDay()])
-            ->count() + 1;
+            ->where('reference_number', 'like', $prefix.'%')
+            ->selectRaw('MAX(CAST(SUBSTRING(reference_number, ?) AS UNSIGNED)) as max_seq', [strlen($prefix) + 1])
+            ->value('max_seq');
 
-        return 'RCOL-'.$bc.'-'.now()->format('Ymd').'-'.str_pad((string) $sequence, 4, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) ($lastSequence + 1), 4, '0', STR_PAD_LEFT);
     }
 }

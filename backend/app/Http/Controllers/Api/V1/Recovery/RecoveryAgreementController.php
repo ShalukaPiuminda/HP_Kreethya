@@ -36,6 +36,7 @@ class RecoveryAgreementController extends BaseController
                 'customer:id,Code,name,phone,address,latitude,longitude,location_note',
                 'details:id,invoice_no,item_description',
                 'instalments' => fn ($query) => $query->orderBy('instalment_no'),
+                'instalments.payments.submission.visit',
             ])
             ->firstOrFail();
 

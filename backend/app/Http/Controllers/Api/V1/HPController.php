@@ -483,6 +483,7 @@ class HPController extends BaseController
                 'collector:id,name',
                 'instalments' => fn ($query) => $query->orderBy('instalment_no'),
                 'instalments.payments.bankAccount',
+                'instalments.payments.submission.visit',
             ])
             ->firstOrFail();
 

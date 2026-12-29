@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Eye, HandCoins, RotateCcw, XCircle } from 'lucide-react';
+import { CheckCircle2, Eye, HandCoins, RotateCcw, Search, XCircle } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationHeader,
@@ -141,6 +141,7 @@ export default function RecoveryCollectionsPage() {
   const [collectorId, setCollectorId] = useState('');
   const [status, setStatus] = useState('');
   const [received, setReceived] = useState<'' | '1' | '0'>('');
+  const [query, setQuery] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [rows, setRows] = useState<Submission[]>([]);
@@ -279,6 +280,16 @@ export default function RecoveryCollectionsPage() {
     }
   }
 
+  const filteredRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((row) =>
+      row.reference_number.toLowerCase().includes(q) ||
+      (row.customer?.name ?? '').toLowerCase().includes(q) ||
+      (row.hp_agreement?.agreement_no ?? '').toLowerCase().includes(q)
+    );
+  }, [rows, query]);
+
   const collectorOptions = useMemo(
     () =>
       collectors.map((person) => ({
@@ -337,6 +348,16 @@ export default function RecoveryCollectionsPage() {
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-4">
+          <div className="relative w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search agreement, customer, reference..."
+              className="w-full rounded-xl border border-slate-200 py-2.5 pl-9 pr-3 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+            />
+          </div>
           <SearchSelect
             value={collectorId}
             onChange={setCollectorId}
@@ -359,19 +380,20 @@ export default function RecoveryCollectionsPage() {
           </select>
           <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
             {([
-              ['', 'All'],
-              ['1', 'Received'],
-              ['0', 'Un-received'],
-            ] as const).map(([value, label]) => (
+              { label: 'All', status: '', received: '' },
+              { label: 'Received', status: 'approved', received: '1' },
+              { label: 'Un-received', status: 'approved', received: '0' },
+              { label: 'Reversed', status: 'reversed', received: '' },
+            ] as const).map((filter) => (
               <button
-                key={value}
+                key={filter.label}
                 type="button"
-                onClick={() => setReceived(value)}
+                onClick={() => { setStatus(filter.status); setReceived(filter.received); }}
                 className={`rounded-lg px-3 py-1.5 transition ${
-                  received === value ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                  status === filter.status && received === filter.received ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
                 }`}
               >
-                {label}
+                {filter.label}
               </button>
             ))}
           </div>
@@ -423,7 +445,7 @@ export default function RecoveryCollectionsPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <LoadingTableRow columns={9} label="Loading collections..." />
-              ) : rows.length === 0 ? (
+              ) : filteredRows.length === 0 ? (
                 <tr>
                   <td
                     colSpan={9}
@@ -433,7 +455,7 @@ export default function RecoveryCollectionsPage() {
                   </td>
                 </tr>
               ) : (
-                rows.map((row) => (
+                filteredRows.map((row) => (
                   <tr key={row.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-4 whitespace-nowrap">
                       <button

@@ -63,8 +63,10 @@ class RecoveryApprovalController extends BaseController
 
         $submissions = (clone $base)
             ->when($validated['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
-            ->when(($validated['received'] ?? null) === '1', fn ($q) => $q->whereNotNull('cash_received_at'))
-            ->when(($validated['received'] ?? null) === '0', fn ($q) => $q->whereNull('cash_received_at'))
+            // A reversed collection is no longer cash the office is owed, so it never
+            // belongs in "Un-received" — same approved-only scope as the totals above.
+            ->when(($validated['received'] ?? null) === '1', fn ($q) => $q->where('status', 'approved')->whereNotNull('cash_received_at'))
+            ->when(($validated['received'] ?? null) === '0', fn ($q) => $q->where('status', 'approved')->whereNull('cash_received_at'))
             ->with(['customer:id,Code,name,latitude,longitude,location_note', 'hpAgreement:id,agreement_no', 'user:id,username', 'visit'])
             ->orderByDesc('submitted_at')
             ->paginate((int) ($validated['per_page'] ?? 50));

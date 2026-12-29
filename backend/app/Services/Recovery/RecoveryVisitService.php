@@ -95,14 +95,23 @@ class RecoveryVisitService
         return 'arrived';
     }
 
+    /**
+     * Based on the highest sequence number actually in use today, not a row
+     * count — a count drifts out of sync (and collides with an existing
+     * reference_number) the moment any one of today's visits is deleted or
+     * its insert is rolled back, since the count drops but the earlier
+     * numbers already handed out don't shift back down.
+     */
     private function nextReference(string $bc): string
     {
-        $sequence = RecoveryVisit::query()
+        $prefix = 'RVIS-'.$bc.'-'.now()->format('Ymd').'-';
+        $lastSequence = (int) RecoveryVisit::query()
             ->where('BC', $bc)
-            ->whereBetween('created_at', [today(), today()->endOfDay()])
-            ->count() + 1;
+            ->where('reference_number', 'like', $prefix.'%')
+            ->selectRaw('MAX(CAST(SUBSTRING(reference_number, ?) AS UNSIGNED)) as max_seq', [strlen($prefix) + 1])
+            ->value('max_seq');
 
-        return 'RVIS-'.$bc.'-'.now()->format('Ymd').'-'.str_pad((string) $sequence, 4, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) ($lastSequence + 1), 4, '0', STR_PAD_LEFT);
     }
 
     /** Great-circle distance between two coordinates, in metres. */

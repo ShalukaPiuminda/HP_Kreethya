@@ -28,7 +28,6 @@ import { useAuth } from '@/lib/auth-context';
 import { dateInputValue } from '@/lib/purchases';
 import { type OverviewReport, monthStart, reportToday } from '@/lib/reports';
 import { financeMoney } from '@/lib/finance';
-import { useNotifications } from '@/lib/notifications-context';
 import { KpiStrip, type KpiCellProps } from '@/components/dashboard/kpi-strip';
 import { GreetingHero } from '@/components/dashboard/greeting-hero';
 import { HPDashboardPanel } from '@/components/dashboard/hp/hp-dashboard';
@@ -38,7 +37,6 @@ import { CashierSessionBanner } from '@/components/cashier-session-provider';
 import { BranchBar } from '@/components/branch-switcher';
 import { useBranchScope } from '@/lib/branch-scope';
 import { CashFlowCard } from '@/components/dashboard/cash-flow-card';
-import { NotificationBellButton } from '@/components/notification-bell';
 import { MonthlySnapshotPanel } from '@/components/dashboard/monthly-snapshot-panel';
 
 // Charts pull in recharts (~430 KB); load them on demand instead of on first paint.
@@ -102,8 +100,6 @@ const formatDay = (value: string) =>
 
 export default function DashboardPage() {
   const { user, hasPermission, isSuperAdmin } = useAuth();
-  const { notifications, unreadCount, markRead, markAllRead } =
-    useNotifications();
   const { withBranches } = useBranchScope();
   const [preset, setPreset] = useState<Preset>('this-month');
   const [from, setFrom] = useState(monthStart());
@@ -305,13 +301,6 @@ export default function DashboardPage() {
         ].filter((badge): badge is string => !!badge)}
         actions={
           <>
-          <NotificationBellButton
-            variant="solid"
-            notifications={notifications}
-            unreadCount={unreadCount}
-            onMarkRead={markRead}
-            onMarkAllRead={markAllRead}
-          />
           {hasPermission('business-day-close', 'can_read') && (
             <Link
               href="/dashboard/day-close"
