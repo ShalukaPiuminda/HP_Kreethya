@@ -38,6 +38,8 @@ import { BranchBar } from '@/components/branch-switcher';
 import { useBranchScope } from '@/lib/branch-scope';
 import { CashFlowCard } from '@/components/dashboard/cash-flow-card';
 import { MonthlySnapshotPanel } from '@/components/dashboard/monthly-snapshot-panel';
+import { useLogoFlight } from '@/lib/logo-flight-context';
+import './dashboard-entrance.css';
 
 // Charts pull in recharts (~430 KB); load them on demand instead of on first paint.
 const chartSkeleton = () => (
@@ -101,6 +103,14 @@ const formatDay = (value: string) =>
 export default function DashboardPage() {
   const { user, hasPermission, isSuperAdmin } = useAuth();
   const { withBranches } = useBranchScope();
+  const { consumePageEntrance, revealGateOpen } = useLogoFlight();
+  // Captured once on mount: true only right after a Logo Flight (sign-in),
+  // never again for a later tab switch or a plain refresh of this page.
+  const [playPageEntrance] = useState(() => consumePageEntrance());
+  // Stays hidden until the flight says the logo has actually left centre —
+  // otherwise this shows through while the logo is still mid-flight.
+  const waitingForReveal = playPageEntrance && !revealGateOpen;
+  const showPageEntrance = playPageEntrance && revealGateOpen;
   const [preset, setPreset] = useState<Preset>('this-month');
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(reportToday());
@@ -285,6 +295,10 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      <div
+        className={showPageEntrance ? 'page-entrance-greeting' : undefined}
+        style={waitingForReveal ? { opacity: 0 } : undefined}
+      >
       <GreetingHero
         topSlot={
           <div className="space-y-3">
@@ -379,6 +393,7 @@ export default function DashboardPage() {
           </>
         }
       />
+      </div>
 
       {tabs.length > 0 && (
         <nav
@@ -426,19 +441,29 @@ export default function DashboardPage() {
           aria-labelledby="dashboard-tab-overview"
           className="space-y-6"
         >
-          <KpiStrip
-            title="Sales & receivables"
-            cells={salesCells}
-            loading={loading}
-          />
-          {canReports && (
-            <TrendChart
-              from={from}
-              to={to}
-              sales={overview?.daily_sales ?? []}
-              collections={overview?.daily_collections ?? []}
+          <div
+            className={showPageEntrance ? 'page-entrance-stats' : undefined}
+            style={waitingForReveal ? { opacity: 0 } : undefined}
+          >
+            <KpiStrip
+              title="Sales & receivables"
+              cells={salesCells}
               loading={loading}
             />
+          </div>
+          {canReports && (
+            <div
+              className={showPageEntrance ? 'page-entrance-chart' : undefined}
+              style={waitingForReveal ? { opacity: 0 } : undefined}
+            >
+              <TrendChart
+                from={from}
+                to={to}
+                sales={overview?.daily_sales ?? []}
+                collections={overview?.daily_collections ?? []}
+                loading={loading}
+              />
+            </div>
           )}
           <KpiStrip
             title="Purchases & costs"

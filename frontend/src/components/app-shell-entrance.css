@@ -1,0 +1,41 @@
+/* Dashboard entrance, sidebar half (see lib/logo-flight-context.tsx and
+   dashboard-entrance.css for the page half). Delays are relative to this
+   component's own mount — which is also when the Logo Flight's flying copy
+   either has just landed or is about to, since mounting the sidebar is what
+   makes its logo badge available for that flight's second leg. That keeps
+   this in step with however long the flight actually waited, without the
+   two needing to share a clock. */
+
+.shell-entrance-sidebar {
+  animation: shell-entrance-sidebar-kf 0.7s 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes shell-entrance-sidebar-kf {
+  from {
+    opacity: 0;
+    transform: translateX(-60px);
+  }
+}
+
+/* The rest of the dashboard (anything not individually choreographed —
+   second KPI rows, the tab bar, banners, the footer) used to render fully
+   visible the instant the route swapped, popping in well before the flying
+   logo had even arrived. A simple fade keeps it from showing up abruptly
+   while the specific pieces (sidebar/greeting/stats/chart) do their own
+   richer reveal on top of it. */
+.shell-entrance-main {
+  animation: shell-entrance-main-kf 0.4s 0.2s ease-out both;
+}
+
+@keyframes shell-entrance-main-kf {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-entrance-sidebar,
+  .shell-entrance-main {
+    animation: none;
+  }
+}

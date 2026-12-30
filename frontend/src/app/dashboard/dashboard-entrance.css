@@ -1,0 +1,63 @@
+/* Dashboard entrance, page half (see lib/logo-flight-context.tsx and
+   app-shell-entrance.css for the sidebar half). All delays below are offsets
+   from THIS page's own mount, not a fixed wall-clock schedule — the spec's
+   absolute times (1.25s, 1.33s, ...) were measured against the flight's
+   centre-hold ending at 0.99s in the fast/common case, and the page mounting
+   is itself what ends that hold (its sidebar logo becomes available then).
+   So each delay here is simply (spec time - 0.99s): the two stay in lockstep
+   with however long the flight actually waited, without sharing a clock. */
+
+.page-entrance-greeting {
+  animation: page-entrance-rise 0.7s 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.page-entrance-stats > section > div > * {
+  animation: page-entrance-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.page-entrance-stats > section > div > *:nth-child(1) { animation-delay: 0.42s; }
+.page-entrance-stats > section > div > *:nth-child(2) { animation-delay: 0.5s; }
+.page-entrance-stats > section > div > *:nth-child(3) { animation-delay: 0.58s; }
+.page-entrance-stats > section > div > *:nth-child(4) { animation-delay: 0.66s; }
+.page-entrance-stats > section > div > *:nth-child(n + 5) { animation-delay: 0.74s; }
+
+.page-entrance-chart {
+  animation: page-entrance-rise 0.7s 0.74s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes page-entrance-rise {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+}
+
+/* Chart lines draw in from left to right once the panel has risen — targets
+   Recharts' own class names on the <Area>'s stroke path (it doesn't expose a
+   ref for this, so this is the one reliable hook). A large fixed dasharray
+   is the standard trick for "draw from 0 to full length" without knowing
+   the path's real length up front. */
+.page-entrance-chart .recharts-area-curve {
+  stroke-dasharray: 2000;
+  stroke-dashoffset: 2000;
+  animation: page-entrance-draw-line 1.4s 0.86s ease-out forwards;
+}
+
+@keyframes page-entrance-draw-line {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-entrance-greeting,
+  .page-entrance-stats > section > div > *,
+  .page-entrance-chart {
+    animation: none;
+  }
+  .page-entrance-chart .recharts-area-curve {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+  }
+}

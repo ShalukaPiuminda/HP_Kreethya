@@ -92,6 +92,8 @@ import { NotificationBellButton } from '@/components/notification-bell';
 import { CashierSessionBanner, useCashierSession } from '@/components/cashier-session-provider';
 import { BranchBar, BranchPicker, useBranchSwitch } from '@/components/branch-switcher';
 import { useConfirm } from '@/components/confirm-dialog';
+import { useLogoFlight } from '@/lib/logo-flight-context';
+import './app-shell-entrance.css';
 
 interface NavItem {
   label: string;
@@ -581,6 +583,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const cashier = useCashierSession();
   const confirm = useConfirm();
+  const { registerSidebarLogo, consumeShellEntrance, revealGateOpen } = useLogoFlight();
+  // Captured once on mount: true only for the one mount right after a Logo
+  // Flight (sign-in), never again for a later re-render or a plain refresh.
+  const [playShellEntrance] = useState(() => consumeShellEntrance());
+  // Stays hidden (not just "about to animate in") until the flight says the
+  // logo has actually left centre — otherwise the real dashboard shows
+  // through while the logo is still only halfway through the flight.
+  const waitingForReveal = playShellEntrance && !revealGateOpen;
+  const showShellEntrance = playShellEntrance && revealGateOpen;
 
   // A cashier who signs out with an open session leaves the drawer unreconciled; warn first.
   const signOut = async () => {
@@ -597,7 +608,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         return;
       }
     }
-    logout();
+    await logout();
+    // A full reload (not router.replace) so /login mounts completely fresh —
+    // a soft client-side navigation can reuse the route's previous render,
+    // whose intro animation already finished and stays in its end state.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign('/login');
   };
   const navGroups = useMemo(
     () =>
@@ -649,9 +665,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           pathname || '/dashboard',
         );
       }
-      router.replace('/login');
+      // A full reload, not router.replace — this also fires for an
+      // out-of-band sign-out (token expiry mid-session), and signOut()
+      // below already hard-navigates for its own case. Keeping both paths
+      // on the same hard navigation means there's only ever one way this
+      // can happen, instead of two redirects racing each other.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign('/login');
     }
-  }, [isAuthenticated, loading, pathname, router]);
+  }, [isAuthenticated, loading, pathname]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -663,11 +685,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <div className="flex items-center gap-3 text-sm font-semibold text-slate-500">
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
-          Loading workspace...
+      <div className="flex min-h-screen flex-col items-center justify-center gap-5 bg-slate-50">
+        <div className="relative flex h-28 w-28 items-center justify-center">
+          <span className="absolute inset-0 animate-spin rounded-full border-[5px] border-indigo-100 border-t-indigo-600" aria-hidden="true" />
+          <span className="relative flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-slate-950 shadow-sm">
+            <Image src="/login-logo.png" alt="" fill sizes="80px" quality={100} style={{ objectFit: 'contain' }} />
+          </span>
         </div>
+        <p className="text-base font-semibold text-slate-500">Loading workspace...</p>
       </div>
     );
   }
@@ -701,14 +726,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             : mobileOpen
             ? 'translate-x-0'
             : '-translate-x-full lg:translate-x-0'
-        } ${collapsed ? 'w-[100px]' : 'w-[296px]'}`}
+        } ${collapsed ? 'w-[100px]' : 'w-[296px]'} ${showShellEntrance ? 'shell-entrance-sidebar' : ''}`}
+        style={waitingForReveal ? { opacity: 0 } : undefined}
       >
         <div className="flex h-full w-full flex-col overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_8px_30px_-12px_rgba(15,23,42,0.15)]">
           {/* Brand */}
           <div className={`flex items-center gap-2 pb-5 pt-5 ${collapsed ? 'flex-col px-2' : 'justify-between px-5'}`}>
             <Link href="/dashboard" className="flex min-w-0 items-center gap-3" title="HP-Kreethya">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-white shadow-sm">
-                <ShoppingCart className="h-5 w-5" strokeWidth={2.2} />
+              <span
+                ref={registerSidebarLogo}
+                className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-slate-950 shadow-sm"
+              >
+                <Image src="/login-logo.png" alt="" fill sizes="40px" quality={100} style={{ objectFit: 'contain' }} />
               </span>
               {!collapsed && (
                 <span className="min-w-0">
@@ -987,7 +1016,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="content-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto print:block print:overflow-visible">
+        <main
+          className={`content-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto print:block print:overflow-visible ${showShellEntrance ? 'shell-entrance-main' : ''}`}
+          style={waitingForReveal ? { opacity: 0 } : undefined}
+        >
           {/* On desktop the floating sidebar overlays the left of <main>; this padding keeps
               content clear of it while full-bleed backgrounds can run underneath. */}
           <div
