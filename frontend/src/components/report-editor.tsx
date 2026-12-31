@@ -692,7 +692,7 @@ export function ReportEditor({
             options={filterOptions}
             onChange={setPreviewValues}
           />
-          {previewError && <OperationNotice type="error">{previewError}</OperationNotice>}
+          {previewError && <OperationNotice type="error" popup={false}>{previewError}</OperationNotice>}
           {preview && (
             <>
               <ReportTable

@@ -327,7 +327,7 @@ function JournalView({ entry, onClose }: { entry: JournalEntry; onClose: () => v
           {entry.UID && <span>Last changed by {entry.UID}</span>}
         </div>
         {entry.last_edit_reason && <OperationNotice type="warning">Last edit reason: {entry.last_edit_reason}</OperationNotice>}
-        {entry.void_reason && <OperationNotice type="error">Deleted by {entry.voided_by}: {entry.void_reason}</OperationNotice>}
+        {entry.void_reason && <OperationNotice type="error" popup={false}>Deleted by {entry.voided_by}: {entry.void_reason}</OperationNotice>}
         <table className="w-full">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-3 py-2 text-left">Account</th><th className="px-3 py-2 text-left">Memo</th><th className="px-3 py-2 text-right">Debit</th><th className="px-3 py-2 text-right">Credit</th></tr></thead>
           <tbody className="divide-y divide-slate-100">

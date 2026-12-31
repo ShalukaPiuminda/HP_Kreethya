@@ -566,6 +566,30 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
     return () => window.clearTimeout(timer);
   }, [loadList, search]);
 
+  // Opened from the installment form (collectDownPaymentPath): go straight to the down payment form.
+  const canUpdate = hasPermission('hire-purchase', 'can_update');
+  useEffect(() => {
+    const timer = window.setTimeout(async () => {
+      const url = new URL(window.location.href);
+      const id = Number(url.searchParams.get('collect_down_payment'));
+      if (!id) return;
+      // Removed so a refresh does not open the form again.
+      url.searchParams.delete('collect_down_payment');
+      window.history.replaceState(null, '', url);
+      try {
+        const agreement = (await api.get<HpAgreement>(`/v1/hp/${id}`)).data;
+        if (!agreement) return;
+        setSelected(agreement);
+        if (canUpdate && !agreement.read_only_other_branch && agreement.status === 'active' && Number(agreement.down_payment_outstanding || 0) > 0) {
+          setAction('downpayment');
+        }
+      } catch (error) {
+        setNotice({ type: 'error', text: getApiErrorMessage(error) });
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [canUpdate]);
+
   async function openEdit(agreement: HpAgreement) {
     setEditLoading(true);
     try {
@@ -1209,7 +1233,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
                 </Field>
               </div>
               {customTerms && <CustomSchemeTerms className="mt-4" terms={customTerms} onChange={setSchemeTerms} error={customTermsError} interestOnDocumentCharge={interestOnDoc} />}
-              {calculationError && <div className="mt-4"><OperationNotice type="error">{calculationError}</OperationNotice></div>}
+              {calculationError && <div className="mt-4"><OperationNotice type="error" popup={false}>{calculationError}</OperationNotice></div>}
             </FormSection>
 
             <FormSection icon={CalendarClock} title="Position on Opening Date" subtitle="Where the customer stands on the day the agreement enters this system.">
@@ -1263,7 +1287,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
                 Arrears stays unpaid on the oldest overdue installments and keeps earning penalty from their original due dates.
                 Use <span className="font-semibold">Previous penalty due</span> only for penalty the old system still holds (for example on installments paid late). It is collected first and can be waived.
               </p>
-              {inputError && <div className="mt-4"><OperationNotice type="error">{inputError}</OperationNotice></div>}
+              {inputError && <div className="mt-4"><OperationNotice type="error" popup={false}>{inputError}</OperationNotice></div>}
             </FormSection>
 
             <FormSection

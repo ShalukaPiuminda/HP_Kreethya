@@ -111,7 +111,7 @@ export default function DayClosePage() {
   }
 
   if (user && !canRead) {
-    return <OperationNotice type="error">Your role doesn&apos;t include business day close access.</OperationNotice>;
+    return <OperationNotice type="error" popup={false}>Your role doesn&apos;t include business day close access.</OperationNotice>;
   }
 
   return (
@@ -158,7 +158,7 @@ export default function DayClosePage() {
           </div>
 
           {unbalanced && (
-            <OperationNotice type="error">
+            <OperationNotice type="error" popup={false}>
               The ledger is out of balance by {financeMoney(day.trial_balance_difference)}. The day cannot be closed.
             </OperationNotice>
           )}
@@ -172,6 +172,7 @@ export default function DayClosePage() {
           {!closed && openSessions.length > 0 && (
             <OperationNotice
               type="error"
+              popup={false}
               details={openSessions.map(
                 (s) => `${s.username ?? 'Cashier'} — ${s.session_no} (opened ${formatTime(s.opened_at)})`
               )}

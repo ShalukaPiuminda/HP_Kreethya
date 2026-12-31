@@ -959,6 +959,24 @@ class HirePurchaseWorkflowTest extends TestCase
             'cr_amount' => 8000,
         ]);
 
+        // The installment collection form shows the remaining down payment balance.
+        $this->getJson('/api/v1/installments/'.$agreement->json('data.instalments.0.id'))
+            ->assertOk()
+            ->assertJsonPath('data.instalment.sum.down_payment_outstanding', '12000.00');
+
+        // It also gets the schedule, with penalties as of the chosen payment date.
+        $firstId = $agreement->json('data.instalments.0.id');
+        $dueDate = substr($agreement->json('data.instalments.0.instalment_date'), 0, 10);
+        $this->getJson("/api/v1/installments/{$firstId}?as_of={$dueDate}")
+            ->assertOk()
+            ->assertJsonCount(4, 'data.schedule')
+            ->assertJsonPath('data.schedule.0.estimated_penalty', 0);
+        $late = $this->getJson("/api/v1/installments/{$firstId}?as_of=".\Carbon\Carbon::parse($dueDate)->addDays(40)->toDateString())
+            ->assertOk();
+        $this->assertGreaterThan(0, $late->json('data.schedule.0.estimated_penalty'));
+        $this->assertSame($late->json('data.penalty.penalty_amount'), $late->json('data.schedule.0.estimated_penalty'));
+        $this->assertEquals(0, $late->json('data.schedule.3.estimated_penalty'));
+
         $this->postJson("/api/v1/hp/{$agreementId}/down-payment", [
             'payment_date' => '2026-06-20',
             'amount' => 12000.01,

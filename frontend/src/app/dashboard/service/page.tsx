@@ -256,7 +256,7 @@ function ServiceWorkspacePage() {
 
   if (!canRead) {
     return (
-      <OperationNotice type="error">
+      <OperationNotice type="error" popup={false}>
         You do not have permission to view service tickets.
       </OperationNotice>
     );

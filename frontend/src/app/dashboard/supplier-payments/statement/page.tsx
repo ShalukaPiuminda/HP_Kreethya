@@ -97,7 +97,7 @@ export default function SupplierPaymentStatementPage() {
   );
 
   if (!canRead) {
-    return <OperationNotice type="error">You do not have permission to view supplier payments.</OperationNotice>;
+    return <OperationNotice type="error" popup={false}>You do not have permission to view supplier payments.</OperationNotice>;
   }
 
   const toggle = (id: number) => {

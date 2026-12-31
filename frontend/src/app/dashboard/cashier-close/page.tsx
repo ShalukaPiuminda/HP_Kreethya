@@ -27,7 +27,7 @@ export default function CashierClosePage() {
   const [closed, setClosed] = useState<CashierSessionDetail | null>(null);
 
   if (user && !hasPermission('cashier-sessions', 'can_create')) {
-    return <OperationNotice type="error">Your role doesn&apos;t take cash in a cashier session.</OperationNotice>;
+    return <OperationNotice type="error" popup={false}>Your role doesn&apos;t take cash in a cashier session.</OperationNotice>;
   }
 
   const expected = session?.live_expected_cash ?? 0;

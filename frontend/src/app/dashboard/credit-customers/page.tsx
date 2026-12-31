@@ -117,7 +117,7 @@ export default function CreditCustomersPage() {
   const visibleTotal = visible.reduce((sum, row) => sum + row.outstanding, 0);
 
   if (!canRead) {
-    return <OperationNotice type="error">You do not have permission to view credit customers.</OperationNotice>;
+    return <OperationNotice type="error" popup={false}>You do not have permission to view credit customers.</OperationNotice>;
   }
 
   return (

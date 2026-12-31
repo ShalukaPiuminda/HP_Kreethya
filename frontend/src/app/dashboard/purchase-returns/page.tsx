@@ -124,7 +124,7 @@ export default function PurchaseReturnsPage() {
   };
 
   if (!canRead) {
-    return <OperationNotice type="error">You do not have permission to view purchase returns.</OperationNotice>;
+    return <OperationNotice type="error" popup={false}>You do not have permission to view purchase returns.</OperationNotice>;
   }
 
   const selectReceipt = (value: string) => {

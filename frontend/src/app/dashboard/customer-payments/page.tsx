@@ -203,7 +203,7 @@ export default function CustomerPaymentsPage() {
   const totalsMatch = Math.abs(targetAmount - methodTotal) < 0.01;
 
   if (!canRead) {
-    return <OperationNotice type="error">You do not have permission to view customer accounts.</OperationNotice>;
+    return <OperationNotice type="error" popup={false}>You do not have permission to view customer accounts.</OperationNotice>;
   }
 
   const openModal = (type: 'payment' | 'advance') => {
@@ -482,7 +482,7 @@ export default function CustomerPaymentsPage() {
                     <OperationField label="Internal Bank Account" required>
                       <SearchSelect value={form.bank_detail_id} onChange={(value) => setForm({ ...form, bank_detail_id: value })} options={bankAccounts.map((bank) => ({ value: String(bank.id), label: bank.bank_name, description: bank.account_no }))} placeholder="Select account" searchPlaceholder="Search bank accounts..." className={inputClass} required />
                     </OperationField>
-                    {bankAccounts.length === 0 && <OperationNotice type="error">Add an internal bank account before using card or bank transfer.</OperationNotice>}
+                    {bankAccounts.length === 0 && <OperationNotice type="error" popup={false}>Add an internal bank account before using card or bank transfer.</OperationNotice>}
                   </div>
                 )}
                 {numeric(form.cheque_payment) > 0 && (

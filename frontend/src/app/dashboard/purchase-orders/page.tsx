@@ -158,7 +158,7 @@ export default function PurchaseOrdersPage() {
 
   if (!canRead) {
     return (
-      <OperationNotice type="error">
+      <OperationNotice type="error" popup={false}>
         You do not have permission to view purchase orders.
       </OperationNotice>
     );
@@ -355,7 +355,7 @@ export default function PurchaseOrdersPage() {
       {notice && <OperationNotice type={notice.type}>{notice.message}</OperationNotice>}
 
       {(suppliers.length === 0 || items.length === 0) && !loading && (
-        <OperationNotice type="error">
+        <OperationNotice type="error" popup={false}>
           Create at least one supplier and one item before preparing purchase orders.
         </OperationNotice>
       )}

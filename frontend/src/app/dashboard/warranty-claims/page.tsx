@@ -621,12 +621,12 @@ function NewClaimModal({
             <SerialWarrantyCard unit={unit} compact />
 
             {openClaim && (
-              <OperationNotice type="error">
+              <OperationNotice type="error" popup={false}>
                 This serial already has an open claim ({openClaim.claim_no}). Update that claim instead.
               </OperationNotice>
             )}
             {isLine && unit.claimable_qty <= 0 && (
-              <OperationNotice type="error">
+              <OperationNotice type="error" popup={false}>
                 All units on this invoice line are returned or already in an open claim.
               </OperationNotice>
             )}
@@ -1025,7 +1025,7 @@ function ClaimDetailModal({
             )}
 
             {claim.status === 'cancelled' && claim.cancel_reason && (
-              <OperationNotice type="error">Claim cancelled: {claim.cancel_reason}</OperationNotice>
+              <OperationNotice type="error" popup={false}>Claim cancelled: {claim.cancel_reason}</OperationNotice>
             )}
 
             {claim.handed_over_at && (

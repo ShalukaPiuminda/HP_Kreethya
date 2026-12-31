@@ -6,7 +6,7 @@ import { ReceiptCorrectionsSection } from '@/components/installment-receipt-corr
 import { OperationMetric, OperationModal, OperationNotice, StatusPill } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { type HpAgreementStatement, type HpInstallment, installmentSplits, money, openInstallmentReceipt, paymentReceiptNo, shortDate, today } from '@/lib/hp';
+import { type HpAgreementStatement, type HpInstallment, money, openInstallmentReceipt, paymentReceiptNo, shortDate, today } from '@/lib/hp';
 
 /** What the cashier is about to collect, used to pre-fill the payment form. */
 export type CollectSuggestion = { principal: number; penalty: number; label: string };
@@ -77,8 +77,6 @@ export function AgreementStatementModal({
 
   const agreement = data?.agreement;
   const totals = data?.totals;
-  const splits = agreement ? installmentSplits(agreement) : null;
-  const splitTotal = (part: 'capital' | 'interest') => [...(splits?.values() ?? [])].reduce((sum, split) => sum + split[part], 0);
   const open = agreement?.status === 'active';
   const collect: { id: number; suggestion: CollectSuggestion } | null = totals?.next_instalment_id
     ? totals.arrears_amount > 0
@@ -99,6 +97,21 @@ export function AgreementStatementModal({
         {!data && !error && <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500"><LoaderCircle className="h-5 w-5 animate-spin" /> Loading statement...</div>}
         {agreement && totals && (
           <>
+            <div className="flex flex-wrap items-center justify-end gap-3 empty:hidden">
+              {smsState.message && <span className="mr-auto text-sm text-slate-500">{smsState.message}</span>}
+              {canSms && totals.arrears_count > 0 && (
+                <button type="button" onClick={() => void sendSms()} disabled={smsState.sending} className="inline-flex items-center gap-2 rounded-xl border border-amber-200 px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50">
+                  {smsState.sending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />} Send arrears SMS
+                </button>
+              )}
+              {canPay && open && collect && (
+                <button type="button" onClick={() => onCollect(collect.id, collect.suggestion)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
+                  <CircleDollarSign className="h-4 w-4" />
+                  {totals.arrears_amount > 0 ? `Collect arrears · ${money(totals.payable_now)}` : `Pay next installment · ${money(totals.next_due_amount)}`}
+                </button>
+              )}
+            </div>
+
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 px-5 py-3">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Agreement details</span>
@@ -166,8 +179,6 @@ export function AgreementStatementModal({
                       <th className="px-4 py-3">Due date</th>
                       <th className="px-4 py-3">Paid date</th>
                       <th className="px-4 py-3 text-right">Amount</th>
-                      <th className="px-4 py-3 text-right">Capital</th>
-                      <th className="px-4 py-3 text-right">Interest</th>
                       <th className="px-4 py-3 text-right">Paid</th>
                       <th className="px-4 py-3 text-right">Discount</th>
                       <th className="px-4 py-3 text-right">Penalty paid</th>
@@ -203,8 +214,6 @@ export function AgreementStatementModal({
                             )}
                           </td>
                           <td className="px-4 py-3 text-right">{money(row.base_amount)}</td>
-                          <td className="px-4 py-3 text-right">{splits ? money(splits.get(row.id)?.capital) : '—'}</td>
-                          <td className="px-4 py-3 text-right">{splits ? money(splits.get(row.id)?.interest) : '—'}</td>
                           <td className="px-4 py-3 text-right">{num(row.amount_pay) ? money(row.amount_pay) : '—'}</td>
                           <td className="px-4 py-3 text-right">{num(row.discount) ? money(row.discount) : '—'}</td>
                           <td className="px-4 py-3 text-right">{num(row.penalty_amount) ? money(row.penalty_amount) : '—'}</td>
@@ -238,8 +247,6 @@ export function AgreementStatementModal({
                     <tr>
                       <td className="px-4 py-3" colSpan={3}>Total</td>
                       <td className="px-4 py-3 text-right">{money(totals.schedule_amount)}</td>
-                      <td className="px-4 py-3 text-right">{splits ? money(splitTotal('capital')) : '—'}</td>
-                      <td className="px-4 py-3 text-right">{splits ? money(splitTotal('interest')) : '—'}</td>
                       <td className="px-4 py-3 text-right">{money(totals.paid_principal)}</td>
                       <td className="px-4 py-3 text-right">{money(totals.discount)}</td>
                       <td className="px-4 py-3 text-right">{money(totals.penalty_paid)}</td>
@@ -264,21 +271,6 @@ export function AgreementStatementModal({
               }}
             />
             )}
-
-            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">
-              {smsState.message && <span className="mr-auto text-sm text-slate-500">{smsState.message}</span>}
-              {canSms && totals.arrears_count > 0 && (
-                <button type="button" onClick={() => void sendSms()} disabled={smsState.sending} className="inline-flex items-center gap-2 rounded-xl border border-amber-200 px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50">
-                  {smsState.sending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />} Send arrears SMS
-                </button>
-              )}
-              {canPay && open && collect && (
-                <button type="button" onClick={() => onCollect(collect.id, collect.suggestion)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
-                  <CircleDollarSign className="h-4 w-4" />
-                  {totals.arrears_amount > 0 ? `Collect arrears · ${money(totals.payable_now)}` : `Pay next installment · ${money(totals.next_due_amount)}`}
-                </button>
-              )}
-            </div>
           </>
         )}
       </div>
