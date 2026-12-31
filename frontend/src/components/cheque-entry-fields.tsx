@@ -15,9 +15,11 @@ interface ChequeEntryFieldsProps {
    * and fill it from the selected bank instead.
    */
   ownAccount?: boolean;
+  /** Tighter, all fields on one row when there is room (form pages). */
+  compact?: boolean;
 }
 
-const inputClass = 'w-full rounded-xl border border-amber-200 bg-white px-3 py-2.5 outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100';
+const baseInputClass = 'w-full rounded-xl border border-amber-200 bg-white px-3 outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100';
 
 export function ChequeEntryFields({
   banks,
@@ -25,14 +27,21 @@ export function ChequeEntryFields({
   onChange,
   dateLabel = 'Due Date',
   ownAccount = false,
+  compact = false,
 }: ChequeEntryFieldsProps) {
   const branches = banks.find((bank) => String(bank.id) === value.bank_id)?.branches ?? [];
 
+  const inputClass = `${baseInputClass} ${compact ? 'h-[var(--field-h,2.75rem)] text-sm' : 'py-2.5'}`;
+  const iconClass = `pointer-events-none absolute left-3 z-10 h-4 w-4 text-amber-600 ${compact ? 'top-1/2 -translate-y-1/2' : 'top-3'}`;
+  const layout = compact
+    ? `gap-2 rounded-xl p-2 @md/main:grid-cols-2 ${ownAccount ? '@3xl/main:grid-cols-4' : '@3xl/main:grid-cols-5'}`
+    : `gap-4 rounded-2xl p-4 md:grid-cols-2 ${ownAccount ? 'xl:grid-cols-4' : 'xl:grid-cols-5'}`;
+
   return (
-    <div className={`grid gap-4 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 md:grid-cols-2 ${ownAccount ? 'xl:grid-cols-4' : 'xl:grid-cols-5'}`}>
+    <div className={`grid border border-amber-200 bg-amber-50/70 ${layout}`}>
       <OperationField label="Cheque Bank" required>
         <div className="relative">
-          <Landmark className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-amber-600" />
+          <Landmark className={iconClass} />
           <SearchSelect
             value={value.bank_id}
             onChange={(bankId) => onChange({
@@ -57,7 +66,7 @@ export function ChequeEntryFields({
       </OperationField>
       <OperationField label="Bank Branch" required>
         <div className="relative">
-          <Building2 className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-amber-600" />
+          <Building2 className={iconClass} />
           <SearchSelect
             value={value.bank_branch_id}
             onChange={(branchId) => onChange({ ...value, bank_branch_id: branchId })}
@@ -72,7 +81,7 @@ export function ChequeEntryFields({
       </OperationField>
       <OperationField label="Cheque Number" required>
         <div className="relative">
-          <CreditCard className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-amber-600" />
+          <CreditCard className={iconClass} />
           <input
             value={value.cheque_no}
             onChange={(event) => onChange({ ...value, cheque_no: event.target.value })}
@@ -93,7 +102,7 @@ export function ChequeEntryFields({
       )}
       <OperationField label={dateLabel} required>
         <div className="relative">
-          <CalendarDays className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-amber-600" />
+          <CalendarDays className={iconClass} />
           <input
             type="date"
             value={value.date}

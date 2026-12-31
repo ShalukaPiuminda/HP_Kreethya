@@ -550,6 +550,9 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+/** Full-page entry forms (HP, sales invoice and purchase receipt): on large screens they fill the screen without page scrolling. */
+const FORM_PAGE_ROUTE = /^\/dashboard\/(hire-purchase\/(new|opening|[^/]+\/edit)|opening-balances\/hp\/new|sales\/(new|[^/]+\/edit)|purchases\/new)\/?$/;
+
 function isActivePath(pathname: string, href: string, exact = false) {
   if (exact) return pathname === href;
   if (href === '/dashboard') return pathname === href;
@@ -579,7 +582,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isPrintDesigner = pathname?.startsWith('/dashboard/developer/print-designer');
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  // Entry form pages start with the sidebar collapsed for room; the user's own choice applies everywhere else.
+  const isFormPage = FORM_PAGE_ROUTE.test(pathname ?? '');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [formSidebarCollapsed, setFormSidebarCollapsed] = useState(true);
+  const collapsed = isFormPage ? formSidebarCollapsed : sidebarCollapsed;
+  const setCollapsed = isFormPage ? setFormSidebarCollapsed : setSidebarCollapsed;
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const cashier = useCashierSession();
   const confirm = useConfirm();
@@ -1023,7 +1031,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* On desktop the floating sidebar overlays the left of <main>; this padding keeps
               content clear of it while full-bleed backgrounds can run underneath. */}
           <div
-            className={`flex min-h-full flex-col transition-[padding] duration-300 print:block print:pl-0 ${
+            className={`flex flex-col transition-[padding] ${isFormPage ? 'min-h-full lg:h-full lg:min-h-0' : 'min-h-full'} duration-300 print:block print:pl-0 ${
               isPrintDesigner
                 ? 'h-screen overflow-hidden lg:pl-0'
                 : collapsed
@@ -1034,13 +1042,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* Desktop: the working branch, top right, so it is always clear which branch's data is shown. */}
             {/* The dashboard shows it inside its greeting sky instead (GreetingHero topSlot). */}
             {!isPrintDesigner && pathname !== '/dashboard' && (
-              <div className="relative z-20 mx-auto w-full max-w-[1600px] -mb-2 px-4 pt-3 sm:px-6 lg:-mb-5 lg:px-8 print:hidden">
-                <BranchBar />
+              // On a form page it shares the top row with the form's title (or the cashier banner).
+              <div className={`relative z-20 mx-auto w-full max-w-[1600px] shrink-0 -mb-2 px-4 pt-3 sm:px-6 print:hidden ${isFormPage ? 'lg:mb-0 lg:h-0 lg:p-0' : 'lg:-mb-5 lg:px-8'}`}>
+                <div className={isFormPage ? 'lg:absolute lg:right-4 lg:top-1.5' : undefined}>
+                  <BranchBar />
+                </div>
               </div>
             )}
             {/* The dashboard shows this banner inside its greeting sky instead (GreetingHero topSlot). */}
             {cashier.session && !isPrintDesigner && pathname !== '/dashboard/cashier-close' && pathname !== '/dashboard' && (
-              <div className="relative z-20 mx-auto w-full max-w-[1600px] px-4 pt-3 sm:px-6 lg:px-8 print:hidden">
+              <div className={`relative mx-auto w-full max-w-[1600px] shrink-0 px-4 pt-3 sm:px-6 print:hidden ${isFormPage ? 'z-10 lg:pl-4 lg:pr-60 lg:pt-1.5' : 'z-20 lg:px-8'}`}>
                 <CashierSessionBanner />
               </div>
             )}
@@ -1048,13 +1059,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className={
                 isPrintDesigner
                   ? 'h-full w-full flex-1 p-0 print-sheet overflow-hidden flex flex-col'
-                  : 'mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-6 lg:p-8 print-sheet print:max-w-none'
+                  : `mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-6 print-sheet print:max-w-none ${isFormPage ? 'lg:flex lg:min-h-0 lg:flex-col lg:px-4 lg:pb-2 lg:pt-2' : 'lg:p-8'}`
               }
             >
               {children}
             </div>
             {!isPrintDesigner && (
-              <footer className="mx-auto flex w-full max-w-[1600px] items-center justify-center gap-2.5 border-t border-slate-200/80 px-4 py-3 text-xs font-medium text-slate-500 sm:px-6 lg:px-8 print:hidden">
+              <footer className={`mx-auto flex w-full max-w-[1600px] items-center justify-center gap-2.5 border-t border-slate-200/80 px-4 py-3 text-xs font-medium text-slate-500 sm:px-6 lg:px-8 print:hidden ${isFormPage ? 'lg:hidden' : ''}`}>
                 Developed by
                 <a
                   href="https://www.kreethya.com"
@@ -1079,7 +1090,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {!isPrintDesigner && <HelpDeskRobotCompanion />}
+      {!isPrintDesigner && <HelpDeskRobotCompanion startMinimized={isFormPage} />}
       <NotificationToastBridge />
     </div>
     </NotificationsProvider>

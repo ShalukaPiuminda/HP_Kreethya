@@ -266,12 +266,13 @@ function demoItem(item: Omit<Announcement, 'created_at'>, minutesAgo: number): A
   return { ...item, created_at: new Date(Date.now() - minutesAgo * 60000).toISOString() };
 }
 
-export function HelpDeskRobotCompanion() {
+/** `startMinimized`: only the robot's head shows at first, on pages with buttons in its corner. */
+export function HelpDeskRobotCompanion({ startMinimized = false }: { startMinimized?: boolean }) {
   const { user } = useAuth();
-  return <RobotCompanion key={user?.id ?? 'guest'} />;
+  return <RobotCompanion key={user?.id ?? 'guest'} startMinimized={startMinimized} />;
 }
 
-function RobotCompanion() {
+function RobotCompanion({ startMinimized }: { startMinimized: boolean }) {
   const pathname = usePathname();
   const { user, hasPermission } = useAuth();
   const canRead = hasPermission('help-desk', 'can_read');
@@ -279,7 +280,13 @@ function RobotCompanion() {
 
   // Chat window state
   const [isOpen, setIsOpen] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(false);
+  const [isMinimized, setIsMinimized] = useState(startMinimized);
+  const [minimizedByPage, setMinimizedByPage] = useState(startMinimized);
+  if (minimizedByPage !== startMinimized) {
+    // Entering or leaving such a page.
+    setMinimizedByPage(startMinimized);
+    setIsMinimized(startMinimized);
+  }
   const [activeTab, setActiveTab] = useState<'chat' | 'tickets' | 'faqs' | 'updates'>('chat');
   const [updates, setUpdates] = useState<Announcement[] | null>(null);
   const [updatesError, setUpdatesError] = useState('');
