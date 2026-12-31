@@ -151,6 +151,12 @@ const NAV_GROUPS: NavGroup[] = [
         icon: UserRoundCheck,
         module: 'guarantors',
       },
+      {
+        label: 'Collectors',
+        href: '/dashboard/collectors',
+        icon: UsersRound,
+        module: 'collectors',
+      },
       { label: 'Seizers', href: '/dashboard/seizers', icon: Gavel, module: 'seizers' },
       {
         label: 'Schemes',
@@ -241,12 +247,6 @@ const NAV_GROUPS: NavGroup[] = [
         href: '/dashboard/salespeople',
         icon: ContactRound,
         module: 'salesmen',
-      },
-      {
-        label: 'Collectors',
-        href: '/dashboard/collectors',
-        icon: UsersRound,
-        module: 'collectors',
       },
       {
         label: 'Assigned Areas & Routes',

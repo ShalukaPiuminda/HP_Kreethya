@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Eye, EyeOff, Pencil, Trash2, UserMinus, UsersRound } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowRight, Eye, EyeOff, Pencil, Trash2, UserMinus, UsersRound } from 'lucide-react';
 import { LoadingTableRow, OperationHeader, OperationModal, OperationNotice } from '@/components/operation-ui';
 import { SearchSelect } from '@/components/search-select';
 import { TablePagination, usePagination } from '@/components/table-pagination';
@@ -9,6 +10,7 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { MobileInput } from '@/components/mobile-input';
 import type { Collector } from '@/lib/collectors';
+import { money } from '@/lib/hp';
 
 interface Role {
   id: number;
@@ -33,7 +35,7 @@ export default function CollectorsPage() {
   const [saving, setSaving] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState(emptyForm);
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string; action?: { label: string; href: string } } | null>(null);
   const [statusFilter, setStatusFilter] = useState<'' | 'active' | 'left'>('');
   const [offboarding, setOffboarding] = useState<Collector | null>(null);
   const [offboardForm, setOffboardForm] = useState({ replacement_collector_id: '', reason: '' });
@@ -158,23 +160,19 @@ export default function CollectorsPage() {
     setNotice(null);
     try {
       const res = await api.post<{
-        assignments_transferred: number;
-        assignments_skipped: string[];
         exception_agreements_transferred: number;
       }>(`/v1/collectors/${offboarding.id}/offboard`, {
         replacement_collector_id: Number(offboardForm.replacement_collector_id),
         reason: offboardForm.reason || undefined,
       });
       const summary = res.data;
-      const skipped = summary?.assignments_skipped?.length
-        ? ` ${summary.assignments_skipped.length} assignment(s) couldn't be auto-transferred (${summary.assignments_skipped.join(', ')}) — replace those by hand on the Assigned Areas & Routes page.`
-        : '';
       setNotice({
         type: 'success',
         message:
-          `${offboarding.name} marked as left. `
-          + `${summary?.assignments_transferred ?? 0} assignment(s) and ${summary?.exception_agreements_transferred ?? 0} exception agreement(s) transferred.`
-          + skipped,
+          `${offboarding.name} marked as left. Target saved and `
+          + `${summary?.exception_agreements_transferred ?? 0} exception agreement(s) transferred. `
+          + `Go to Assigned Areas & Routes to replace their area and route.`,
+        action: { label: 'Go to Assigned Areas & Routes', href: '/dashboard/collector-assignments' },
       });
       setOffboarding(null);
       fetchData();
@@ -193,7 +191,7 @@ export default function CollectorsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <OperationHeader
-          eyebrow="Operations Setup"
+          eyebrow="Master Data"
           title="Collectors"
           description="Create a field collector's identity and HP-Recovering login together — name, phone, username, and password in one step."
           icon={UsersRound}
@@ -208,7 +206,22 @@ export default function CollectorsPage() {
         )}
       </div>
 
-      {notice && <OperationNotice type={notice.type}>{notice.message}</OperationNotice>}
+      {notice && (
+        <OperationNotice type={notice.type}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{notice.message}</span>
+            {notice.action && (
+              <Link
+                href={notice.action.href}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-50"
+              >
+                {notice.action.label}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+          </div>
+        </OperationNotice>
+      )}
 
       {showCreate && (
         <OperationModal title={editingId ? 'Edit Collector' : 'New Collector'} onClose={() => setShowCreate(false)} width="max-w-md" icon={UsersRound}>
@@ -317,7 +330,7 @@ export default function CollectorsPage() {
                 ['Username', viewing.user?.username ?? '—'],
                 ['Email', viewing.user?.email ?? '—'],
                 ['Role', viewing.user?.role?.name ?? '—'],
-                ['Status', viewing.is_active ? 'Active' : `Left${viewing.replaced_by ? ` · replaced by ${viewing.replaced_by.name}` : ''}`],
+                ['Status', viewing.is_active ? 'Active' : `Left${viewing.left_reason ? ` · ${viewing.left_reason}` : ''}`],
               ].map(([label, value]) => (
                 <div key={label} className="flex items-center justify-between gap-3 px-4 py-3">
                   <dt className="text-xs font-semibold uppercase text-slate-500">{label}</dt>
@@ -355,7 +368,7 @@ export default function CollectorsPage() {
       {offboarding && (
         <OperationModal
           title={`Mark ${offboarding.name} as left`}
-          description="Their active route/area assignments, exception-assigned agreements, and collection target all move to the replacement you pick below. Their login is disabled immediately."
+          description="Their collection target is recalculated and any exception-assigned agreements move to the replacement you pick below. Their login is disabled immediately. Route/area coverage isn't changed here — use Replace on the Assigned Areas & Routes page for each one."
           onClose={() => setOffboarding(null)}
           width="max-w-md"
           icon={UserMinus}
@@ -383,9 +396,11 @@ export default function CollectorsPage() {
                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
               />
             </div>
-            <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-700 ring-1 ring-inset ring-amber-200">
-              Any assignment that would conflict with the replacement&apos;s existing coverage is skipped and reported back — those need a manual Replace on the Assigned Areas &amp; Routes page.
-            </p>
+            {(offboarding.agreements_count ?? 0) > 0 && (
+              <p className="rounded-xl bg-indigo-50 px-3 py-2.5 text-xs text-indigo-700 ring-1 ring-inset ring-indigo-200">
+                {offboarding.agreements_count} exception-assigned agreement{offboarding.agreements_count === 1 ? '' : 's'} totaling {money(offboarding.agreements_outstanding_total ?? 0)} will also move to the collector you choose.
+              </p>
+            )}
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => setOffboarding(null)} className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800">
                 Cancel
@@ -456,14 +471,9 @@ export default function CollectorsPage() {
                           Active
                         </span>
                       ) : (
-                        <div>
-                          <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-200">
-                            Left
-                          </span>
-                          {c.replaced_by && (
-                            <div className="mt-1 text-[11px] text-slate-400">Replaced by {c.replaced_by.name}</div>
-                          )}
-                        </div>
+                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-200">
+                          Left
+                        </span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>

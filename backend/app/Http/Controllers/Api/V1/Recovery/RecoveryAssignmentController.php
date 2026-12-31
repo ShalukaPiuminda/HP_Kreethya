@@ -52,7 +52,7 @@ class RecoveryAssignmentController extends BaseController
                 $q->whereDate('start_date', '<=', $date)
                     ->where(fn ($inner) => $inner->whereNull('end_date')->orWhereDate('end_date', '>=', $date));
             })
-            ->with(['collector:id,name', 'area:id,name', 'route:id,name,area_id', 'replaces.collector:id,name'])
+            ->with(['collector:id,name,is_active', 'area:id,name', 'route:id,name,area_id', 'replaces.collector:id,name'])
             ->orderByDesc('start_date');
 
         $assignments = $query->paginate((int) ($validated['per_page'] ?? 50));
@@ -65,7 +65,7 @@ class RecoveryAssignmentController extends BaseController
         $assignment = $this->branchAssignment($id);
 
         return $this->successResponse(
-            $assignment->load(['collector:id,name', 'area:id,name', 'route:id,name,area_id', 'replaces.collector:id,name']),
+            $assignment->load(['collector:id,name,is_active', 'area:id,name', 'route:id,name,area_id', 'replaces.collector:id,name']),
             'Assignment retrieved successfully.'
         );
     }
@@ -105,7 +105,7 @@ class RecoveryAssignmentController extends BaseController
             ]);
         });
 
-        $assignment->load(['collector:id,name', 'area:id,name', 'route:id,name,area_id']);
+        $assignment->load(['collector:id,name,is_active', 'area:id,name', 'route:id,name,area_id']);
         $this->notifier->assignmentCreated($assignment);
 
         return $this->successResponse($assignment, 'Assignment created successfully.', 201);
@@ -168,7 +168,7 @@ class RecoveryAssignmentController extends BaseController
         $assignment->update([...$validated, 'updated_by' => auth()->id()]);
 
         return $this->successResponse(
-            $assignment->fresh()->load(['collector:id,name', 'area:id,name', 'route:id,name,area_id']),
+            $assignment->fresh()->load(['collector:id,name,is_active', 'area:id,name', 'route:id,name,area_id']),
             'Assignment updated successfully.'
         );
     }
@@ -242,7 +242,7 @@ class RecoveryAssignmentController extends BaseController
             ]);
         });
 
-        $replacement->load(['collector:id,name', 'area:id,name', 'route:id,name,area_id', 'replaces.collector:id,name']);
+        $replacement->load(['collector:id,name,is_active', 'area:id,name', 'route:id,name,area_id', 'replaces.collector:id,name']);
         $this->notifier->assignmentReplaced($replacement);
 
         return $this->successResponse($replacement, 'Replacement assignment created successfully.', 201);
@@ -257,7 +257,7 @@ class RecoveryAssignmentController extends BaseController
         }
 
         $assignment->update(['status' => 'cancelled', 'updated_by' => auth()->id()]);
-        $assignment->load(['collector:id,name', 'area:id,name', 'route:id,name,area_id']);
+        $assignment->load(['collector:id,name,is_active', 'area:id,name', 'route:id,name,area_id']);
         $this->notifier->assignmentCancelled($assignment);
 
         return $this->successResponse($assignment, 'Assignment cancelled successfully.');

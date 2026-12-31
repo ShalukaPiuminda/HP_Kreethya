@@ -3,88 +3,42 @@
 namespace App\Services\Recovery;
 
 use App\Models\Collector;
-use App\Models\CollectorAssignment;
 use App\Models\CollectorTarget;
 use App\Models\THirePurchaseSum;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Hands everything a departing collector currently owns — route/area
- * assignments, exception-assigned agreements, and their collection target —
- * over to a replacement collector in one action, then marks the original
- * inactive. Route/area handover reuses the exact same mechanism as the
- * existing single-assignment "Replace" action
- * (RecoveryAssignmentController::replace()) rather than a raw collector_id
- * swap, so it stays conflict-checked and keeps the normal replacement audit
- * trail (replaces_assignment_id).
+ * Hands a departing collector's still-open exception-assigned agreements
+ * and collection target over to a replacement collector in one action, then
+ * marks the original inactive. Route/area coverage is deliberately NOT
+ * touched here — that still goes through the existing per-assignment
+ * "Replace" action on the Assigned Areas & Routes page
+ * (RecoveryAssignmentController::replace()), since it's already
+ * conflict-checked and keeps its own replacement audit trail
+ * (replaces_assignment_id); duplicating that logic here could silently skip
+ * a handover the admin never finds out about.
  */
 class CollectorOffboardingService
 {
+    /** Agreements in these statuses are no longer actively collected, so they aren't handed over. */
+    private const CLOSED_AGREEMENT_STATUSES = ['completed', 'returned'];
+
     public function __construct(
-        private readonly CollectorAssignmentResolver $resolver,
         private readonly CollectorTargetRecalculationService $recalculation,
     ) {
     }
 
-    /** @return array{assignments_transferred:int, assignments_skipped:array<int,string>, exception_agreements_transferred:int} */
+    /** @return array{exception_agreements_transferred:int} */
     public function offboard(Collector $old, Collector $replacement, ?string $reason, User $admin): array
     {
         $bc = $old->BC;
-        $reason ??= 'Collector left the company';
-
-        $assignmentsTransferred = 0;
-        $assignmentsSkipped = [];
         $exceptionAgreementsTransferred = 0;
 
-        DB::transaction(function () use (
-            $old, $replacement, $bc, $reason, $admin,
-            &$assignmentsTransferred, &$assignmentsSkipped, &$exceptionAgreementsTransferred
-        ) {
-            $activeAssignments = CollectorAssignment::active()
-                ->where('BC', $bc)
-                ->where('collector_id', $old->id)
-                ->get();
-
-            foreach ($activeAssignments as $original) {
-                $conflict = $this->resolver->findConflict(
-                    $bc,
-                    $replacement->id,
-                    $original->scope,
-                    $original->area_id,
-                    $original->route_id,
-                    today(),
-                    $original->end_date,
-                    $original->weekdays,
-                    $original->id,
-                );
-
-                if ($conflict) {
-                    $assignmentsSkipped[] = $original->scope === 'area' ? $original->area?->name : $original->route?->name;
-                    continue;
-                }
-
-                CollectorAssignment::create([
-                    'BC' => $bc,
-                    'collector_id' => $replacement->id,
-                    'scope' => $original->scope,
-                    'area_id' => $original->area_id,
-                    'route_id' => $original->route_id,
-                    'start_date' => today(),
-                    'end_date' => $original->end_date,
-                    'weekdays' => $original->weekdays,
-                    'source' => 'replacement',
-                    'replaces_assignment_id' => $original->id,
-                    'reason' => $reason,
-                    'notes' => "Transferred from {$old->name}, who left the company.",
-                    'status' => 'active',
-                    'created_by' => $admin->id,
-                ]);
-                $assignmentsTransferred++;
-            }
-
+        DB::transaction(function () use ($old, $replacement, $bc, $reason, &$exceptionAgreementsTransferred) {
             $exceptionAgreementsTransferred = THirePurchaseSum::where('BC', $bc)
                 ->where('collector_id', $old->id)
+                ->whereNotIn('status', self::CLOSED_AGREEMENT_STATUSES)
                 ->update(['collector_id' => $replacement->id]);
 
             $this->unlockCurrentYearTargets($old);
@@ -92,6 +46,7 @@ class CollectorOffboardingService
             $old->update([
                 'is_active' => false,
                 'left_at' => now(),
+                'left_reason' => $reason,
                 'replaced_by_collector_id' => $replacement->id,
             ]);
 
@@ -103,8 +58,6 @@ class CollectorOffboardingService
         $this->recalculation->recalculateYear($bc, $replacement->id, $year);
 
         return [
-            'assignments_transferred' => $assignmentsTransferred,
-            'assignments_skipped' => array_values(array_filter($assignmentsSkipped)),
             'exception_agreements_transferred' => $exceptionAgreementsTransferred,
         ];
     }

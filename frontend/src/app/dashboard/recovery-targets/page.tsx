@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowDown, ArrowUp, Calculator, Eye, ListTree, Lock, Pencil, RefreshCw, Search, Target, Unlock, UserMinus } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, Calculator, Eye, ListTree, Lock, Pencil, RefreshCw, Search, Target, Unlock, UserMinus } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationField,
@@ -99,7 +100,7 @@ export default function RecoveryTargetsPage() {
 
   const [rows, setRows] = useState<ListRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string; action?: { label: string; href: string } } | null>(null);
 
   const [search, setSearch] = useState('');
   const [sortColumn, setSortColumn] = useState<SortColumn>('collector_name');
@@ -170,6 +171,12 @@ export default function RecoveryTargetsPage() {
         .map((c) => ({ value: String(c.id), label: c.name })),
     [collectors, offboarding]
   );
+  // offboarding is a ListRow (a target row), not a Collector — look up the
+  // full record from the already-fetched list for its agreement preview.
+  const offboardingCollector = useMemo(
+    () => collectors.find((c) => c.id === offboarding?.collector_id),
+    [collectors, offboarding]
+  );
 
   const openOffboard = (row: ListRow) => {
     setOffboarding(row);
@@ -183,23 +190,19 @@ export default function RecoveryTargetsPage() {
     setNotice(null);
     try {
       const res = await api.post<{
-        assignments_transferred: number;
-        assignments_skipped: string[];
         exception_agreements_transferred: number;
       }>(`/v1/collectors/${offboarding.collector_id}/offboard`, {
         replacement_collector_id: Number(offboardForm.replacement_collector_id),
         reason: offboardForm.reason || undefined,
       });
       const summary = res.data;
-      const skipped = summary?.assignments_skipped?.length
-        ? ` ${summary.assignments_skipped.length} assignment(s) couldn't be auto-transferred (${summary.assignments_skipped.join(', ')}) — replace those by hand on the Assigned Areas & Routes page.`
-        : '';
       setNotice({
         type: 'success',
         message:
-          `${offboarding.collector_name} marked as left. `
-          + `${summary?.assignments_transferred ?? 0} assignment(s) and ${summary?.exception_agreements_transferred ?? 0} exception agreement(s) transferred, and both collectors' targets were recalculated.`
-          + skipped,
+          `${offboarding.collector_name} marked as left. Target saved and `
+          + `${summary?.exception_agreements_transferred ?? 0} exception agreement(s) transferred. `
+          + `Go to Assigned Areas & Routes to replace their area and route.`,
+        action: { label: 'Go to Assigned Areas & Routes', href: '/dashboard/collector-assignments' },
       });
       setOffboarding(null);
       fetchData();
@@ -444,7 +447,22 @@ export default function RecoveryTargetsPage() {
         )}
       </div>
 
-      {notice && <OperationNotice type={notice.type}>{notice.message}</OperationNotice>}
+      {notice && (
+        <OperationNotice type={notice.type}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{notice.message}</span>
+            {notice.action && (
+              <Link
+                href={notice.action.href}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-50"
+              >
+                {notice.action.label}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+          </div>
+        </OperationNotice>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <OperationMetric
@@ -552,7 +570,9 @@ export default function RecoveryTargetsPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <span className="font-semibold text-slate-900">{money(row.amount)}</span>
+                      <span className={`font-semibold ${row.is_active ? 'text-slate-900' : 'text-slate-400 line-through decoration-slate-300'}`}>
+                        {money(row.amount)}
+                      </span>
                       {row.locked && (
                         <Lock className="ml-2 inline-block h-3.5 w-3.5 text-amber-500" aria-label="Manually overridden" />
                       )}
@@ -840,7 +860,7 @@ export default function RecoveryTargetsPage() {
       {offboarding && (
         <OperationModal
           title={`Mark ${offboarding.collector_name} as left`}
-          description="Their active route/area assignments, exception-assigned agreements, and collection target all move to the replacement you pick below. Their login is disabled immediately."
+          description="Their collection target is recalculated and any exception-assigned agreements move to the replacement you pick below. Their login is disabled immediately. Route/area coverage isn't changed here — use Replace on the Assigned Areas & Routes page for each one."
           onClose={() => setOffboarding(null)}
           width="max-w-md"
           icon={UserMinus}
@@ -866,9 +886,11 @@ export default function RecoveryTargetsPage() {
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
               />
             </OperationField>
-            <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-700 ring-1 ring-inset ring-amber-200">
-              Any assignment that would conflict with the replacement&apos;s existing coverage is skipped and reported back — those need a manual Replace on the Assigned Areas &amp; Routes page.
-            </p>
+            {(offboardingCollector?.agreements_count ?? 0) > 0 && (
+              <p className="rounded-xl bg-indigo-50 px-3 py-2.5 text-xs text-indigo-700 ring-1 ring-inset ring-indigo-200">
+                {offboardingCollector?.agreements_count} exception-assigned agreement{offboardingCollector?.agreements_count === 1 ? '' : 's'} totaling {money(offboardingCollector?.agreements_outstanding_total ?? 0)} will also move to the collector you choose.
+              </p>
+            )}
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => setOffboarding(null)} className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800">
                 Cancel

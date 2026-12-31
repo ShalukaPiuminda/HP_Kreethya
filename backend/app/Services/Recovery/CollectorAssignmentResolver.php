@@ -231,12 +231,59 @@ class CollectorAssignmentResolver
         $candidates = $query->with(['collector', 'area', 'route'])->get();
 
         foreach ($candidates as $candidate) {
-            if ($this->rangesOverlapOnSomeDay($candidate, $startDate, $endDate, $weekdays)) {
-                return $candidate;
+            if (! $this->rangesOverlapOnSomeDay($candidate, $startDate, $endDate, $weekdays)) {
+                continue;
             }
+
+            // The docblock above promises "non-replacement-superseded" — a root
+            // `normal` row left permanently active by design (see replace()'s own
+            // comment) isn't actually who holds the route today if it's since been
+            // replaced. Resolve the chain to whoever currently does before judging
+            // this a real double-booking.
+            $holder = $this->currentChainHolder($candidate, $bc, $startDate);
+
+            if ($excludingAssignmentId && $holder->id === $excludingAssignmentId) {
+                // We're replacing whoever currently holds this route via the chain
+                // rooted at $candidate — continuing that lineage, not double-booking it.
+                continue;
+            }
+
+            if ((int) $holder->collector_id === $collectorId) {
+                // The chain already resolves to the collector being assigned.
+                continue;
+            }
+
+            return $holder;
         }
 
         return null;
+    }
+
+    /**
+     * Walks a `normal` row's replacement chain forward to whoever actually
+     * holds it as of $asOf — a `normal` row itself is never updated when it's
+     * replaced (see replace()), so its own collector_id can be stale.
+     */
+    private function currentChainHolder(CollectorAssignment $root, string $bc, Carbon $asOf): CollectorAssignment
+    {
+        $current = $root;
+
+        while (true) {
+            $next = CollectorAssignment::where('BC', $bc)
+                ->where('source', 'replacement')
+                ->where('replaces_assignment_id', $current->id)
+                ->where('status', 'active')
+                ->whereDate('start_date', '<=', $asOf)
+                ->where(fn ($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', $asOf))
+                ->with('collector')
+                ->first();
+
+            if (! $next) {
+                return $current;
+            }
+
+            $current = $next;
+        }
     }
 
     private function rangesOverlapOnSomeDay(CollectorAssignment $existing, Carbon $start, ?Carbon $end, ?array $weekdays): bool
