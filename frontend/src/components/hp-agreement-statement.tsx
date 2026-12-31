@@ -6,7 +6,7 @@ import { ReceiptCorrectionsSection } from '@/components/installment-receipt-corr
 import { OperationMetric, OperationModal, OperationNotice, StatusPill } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { type HpAgreementStatement, type HpInstallment, money, openInstallmentReceipt, paymentReceiptNo, shortDate, today } from '@/lib/hp';
+import { type HpAgreementStatement, type HpInstallment, installmentSplits, money, openInstallmentReceipt, paymentReceiptNo, shortDate, today } from '@/lib/hp';
 
 /** What the cashier is about to collect, used to pre-fill the payment form. */
 export type CollectSuggestion = { principal: number; penalty: number; label: string };
@@ -77,6 +77,8 @@ export function AgreementStatementModal({
 
   const agreement = data?.agreement;
   const totals = data?.totals;
+  const splits = agreement ? installmentSplits(agreement) : null;
+  const splitTotal = (part: 'capital' | 'interest') => [...(splits?.values() ?? [])].reduce((sum, split) => sum + split[part], 0);
   const open = agreement?.status === 'active';
   const collect: { id: number; suggestion: CollectSuggestion } | null = totals?.next_instalment_id
     ? totals.arrears_amount > 0
@@ -164,6 +166,8 @@ export function AgreementStatementModal({
                       <th className="px-4 py-3">Due date</th>
                       <th className="px-4 py-3">Paid date</th>
                       <th className="px-4 py-3 text-right">Amount</th>
+                      <th className="px-4 py-3 text-right">Capital</th>
+                      <th className="px-4 py-3 text-right">Interest</th>
                       <th className="px-4 py-3 text-right">Paid</th>
                       <th className="px-4 py-3 text-right">Discount</th>
                       <th className="px-4 py-3 text-right">Penalty paid</th>
@@ -199,6 +203,8 @@ export function AgreementStatementModal({
                             )}
                           </td>
                           <td className="px-4 py-3 text-right">{money(row.base_amount)}</td>
+                          <td className="px-4 py-3 text-right">{splits ? money(splits.get(row.id)?.capital) : '—'}</td>
+                          <td className="px-4 py-3 text-right">{splits ? money(splits.get(row.id)?.interest) : '—'}</td>
                           <td className="px-4 py-3 text-right">{num(row.amount_pay) ? money(row.amount_pay) : '—'}</td>
                           <td className="px-4 py-3 text-right">{num(row.discount) ? money(row.discount) : '—'}</td>
                           <td className="px-4 py-3 text-right">{num(row.penalty_amount) ? money(row.penalty_amount) : '—'}</td>
@@ -232,6 +238,8 @@ export function AgreementStatementModal({
                     <tr>
                       <td className="px-4 py-3" colSpan={3}>Total</td>
                       <td className="px-4 py-3 text-right">{money(totals.schedule_amount)}</td>
+                      <td className="px-4 py-3 text-right">{splits ? money(splitTotal('capital')) : '—'}</td>
+                      <td className="px-4 py-3 text-right">{splits ? money(splitTotal('interest')) : '—'}</td>
                       <td className="px-4 py-3 text-right">{money(totals.paid_principal)}</td>
                       <td className="px-4 py-3 text-right">{money(totals.discount)}</td>
                       <td className="px-4 py-3 text-right">{money(totals.penalty_paid)}</td>

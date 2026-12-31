@@ -239,6 +239,42 @@ export interface HpInstallment {
   };
 }
 
+export interface HpInstallmentSplit {
+  capital: number;
+  interest: number;
+}
+
+/**
+ * Capital / interest part of each scheduled installment, by installment id. Interest is flat, so
+ * every installment carries it in the agreement's own ratio (total interest / HP amount), the same
+ * rule as the backend's agreementFinancials(). Rounding is cumulative so the interest adds up to
+ * the agreement total. Null when the interest is unknown (opening agreements without scheme terms).
+ */
+export function installmentSplits(
+  agreement: Pick<HpAgreement, 'instalment_amount' | 'due_amount' | 'is_opening' | 'instalments'>,
+): Map<number, HpInstallmentSplit> | null {
+  const interestTotal = Number(agreement.instalment_amount || 0);
+  const hpAmount = Number(agreement.due_amount || 0);
+  if (hpAmount <= 0 || (agreement.is_opening && interestTotal <= 0)) return null;
+
+  const ratio = Math.min(1, Math.max(0, interestTotal / hpAmount));
+  const splits = new Map<number, HpInstallmentSplit>();
+  let scheduled = 0;
+  let allocatedCents = 0;
+  for (const row of [...agreement.instalments].sort((a, b) => a.instalment_no - b.instalment_no)) {
+    const amount = Number(row.base_amount || 0);
+    scheduled += amount;
+    const cumulativeCents = Math.round(scheduled * ratio * 100);
+    const interestCents = cumulativeCents - allocatedCents;
+    allocatedCents = cumulativeCents;
+    splits.set(row.id, {
+      capital: (Math.round(amount * 100) - interestCents) / 100,
+      interest: interestCents / 100,
+    });
+  }
+  return splits;
+}
+
 export interface HpInstallmentSummary {
   count: number;
   balance_total: number;
