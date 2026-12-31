@@ -36,6 +36,37 @@ body {
   color: var(--color-slate-900);
 }
 
+/* Logo Flight: the login-to-dashboard transition overlay (see lib/logo-flight-context.tsx).
+   Lives in the root layout, so it's styled globally rather than per-route. */
+.logo-flight-overlay {
+  position: fixed;
+  left: 0px;
+  top: 0px;
+  width: 48px;
+  height: 48px;
+  z-index: 200;
+  pointer-events: none;
+  border-radius: 9999px;
+  background: #0f172a;
+  overflow: hidden;
+  will-change: transform, opacity;
+}
+
+@keyframes logo-flight-pulse-kf {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.3); }
+}
+
+.logo-flight-pulse {
+  animation: logo-flight-pulse-kf 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-flight-overlay {
+    display: none !important;
+  }
+}
+
 /* Smooth the switch between themes without animating every hover. */
 html.theme-transition,
 html.theme-transition *,

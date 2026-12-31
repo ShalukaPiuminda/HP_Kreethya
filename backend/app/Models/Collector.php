@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class Collector extends Model
 {
     protected $table = 'collectors';
-    protected $fillable = ['name', 'phone', 'is_active', 'left_at', 'replaced_by_collector_id', 'BC', 'UID'];
+    protected $fillable = ['name', 'phone', 'is_active', 'left_at', 'left_reason', 'replaced_by_collector_id', 'BC', 'UID'];
 
     protected $casts = [
         'is_active' => 'boolean',

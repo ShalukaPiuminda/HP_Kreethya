@@ -8,7 +8,6 @@ use App\Models\Customer;
 use App\Models\RecoveryPaymentSubmission;
 use App\Models\RecoveryVisit;
 use App\Models\CollectorTarget;
-use App\Models\SalesTarget;
 use App\Models\THirePurchaseSum;
 use App\Models\TInstalment;
 use Illuminate\Http\Request;
@@ -36,16 +35,14 @@ class RecoveryDashboardController extends BaseController
         $customers = Customer::where('BC', $user->BC)->whereIn('route_id', $routeIds)->get(['id', 'Code']);
         $customerCodes = $customers->pluck('Code');
 
-        $personalTarget = $user->collector_id ? (float) CollectorTarget::where('BC', $user->BC)
+        // Always the collector's own figure from Collector Targets — never the
+        // branch's general Sales Target, which is a different, unrelated metric
+        // (overall branch sales goal, not HP recovery collection).
+        $monthlyTarget = $user->collector_id ? (float) CollectorTarget::where('BC', $user->BC)
             ->where('collector_id', $user->collector_id)
             ->where('target_year', $today->year)
             ->where('target_month', $today->month)
             ->value('collection_target') : 0.0;
-        $targetIsPersonal = $personalTarget > 0;
-        $monthlyTarget = $targetIsPersonal ? $personalTarget : (float) SalesTarget::where('BC', $user->BC)
-            ->where('target_year', $today->year)
-            ->where('target_month', $today->month)
-            ->value('collection_target');
         $dailyTarget = $monthlyTarget > 0 ? round($monthlyTarget / $today->daysInMonth, 2) : null;
 
         // Official figures come straight from t_instalments — never computed independently here.
@@ -115,7 +112,9 @@ class RecoveryDashboardController extends BaseController
                 'monthly_collection_target' => $monthlyTarget > 0 ? round($monthlyTarget, 2) : null,
                 'month_approved' => $monthApproved,
                 'month_pending' => $monthPending,
-                'target_is_personal' => $targetIsPersonal,
+                // Always true now — this figure only ever comes from the collector's
+                // own Collector Target, never a branch-wide fallback.
+                'target_is_personal' => true,
                 'hp_outstanding' => $hpOutstanding,
                 'hp_arrears' => $hpArrears,
                 'hp_due_today' => $hpDueToday,

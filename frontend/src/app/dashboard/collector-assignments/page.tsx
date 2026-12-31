@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, CalendarClock, Pencil, Repeat } from 'lucide-react';
+import { AlertTriangle, Ban, CalendarClock, Pencil, Repeat } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationField,
@@ -41,7 +41,7 @@ interface Assignment {
   notes: string | null;
   status: 'active' | 'cancelled';
   has_ended: boolean;
-  collector?: { id: number; name: string };
+  collector?: { id: number; name: string; is_active?: boolean };
   area?: { id: number; name: string };
   route?: { id: number; name: string; area_id: number };
   replaces?: { id: number; collector?: { id: number; name: string } };
@@ -116,19 +116,34 @@ function statusInfo(a: Assignment) {
  * it, if any, so the table can make that connection obvious instead of
  * leaving the admin to notice two separate rows line up.
  */
+/**
+ * Who's actually covering this assignment right now — following the full
+ * replacement chain to its end, not just one hop. A replacement can itself be
+ * replaced (e.g. the collector who took over also leaves), so a 'normal' row
+ * replaced twice needs to show the second collector, not the first; and the
+ * first replacement's own row needs to show the second too, now that it can
+ * be replaced in turn.
+ */
 function activeReplacementFor(assignment: Assignment, all: Assignment[]): Assignment | null {
-  if (assignment.source !== 'normal') return null;
   const today = new Date().toISOString().slice(0, 10);
-  return (
-    all.find(
+  let current = assignment;
+  let latest: Assignment | null = null;
+
+  for (;;) {
+    const next = all.find(
       (r) =>
         r.source === 'replacement' &&
-        r.replaces_assignment_id === assignment.id &&
+        r.replaces_assignment_id === current.id &&
         r.status === 'active' &&
         r.start_date <= today &&
         (!r.end_date || r.end_date >= today),
-    ) ?? null
-  );
+    );
+    if (!next) break;
+    latest = next;
+    current = next;
+  }
+
+  return latest;
 }
 
 /** "ended 3 months ago" style label for a past end_date, so an ended row doesn't read the same whether it ended yesterday or last year. */
@@ -246,6 +261,13 @@ export default function CollectorAssignmentsPage() {
   }, [fetchAssignments]);
 
   const collectorOptions = useMemo(() => collectors.map((c) => ({ value: String(c.id), label: c.name })), [collectors]);
+  // Only active collectors can be handed new coverage — a departed collector should
+  // still show up in the filter above (for looking at their past assignments) but
+  // never be assignable here.
+  const activeCollectorOptions = useMemo(
+    () => collectors.filter((c) => c.is_active).map((c) => ({ value: String(c.id), label: c.name })),
+    [collectors]
+  );
   const areaOptions = useMemo(() => areas.map((a) => ({ value: String(a.id), label: a.name })), [areas]);
   const routeOptionsForArea = useMemo(
     () => (form.area_id ? routes.filter((r) => String(r.area_id) === form.area_id) : []).map((r) => ({ value: String(r.id), label: r.name })),
@@ -493,7 +515,11 @@ export default function CollectorAssignmentsPage() {
                   </td>
                 </tr>
               ) : (
-                pagination.pageItems.map((a) => (
+                pagination.pageItems.map((a) => {
+                  const coveredBy = activeReplacementFor(a, assignments);
+                  const needsReplacement = a.status === 'active' && !coveredBy && a.collector?.is_active === false;
+
+                  return (
                   <tr
                     key={a.id}
                     ref={(el) => {
@@ -501,10 +527,20 @@ export default function CollectorAssignmentsPage() {
                       else rowRefs.current.delete(a.id);
                     }}
                     className={`transition-colors ${highlightedId === a.id ? 'bg-indigo-50 ring-1 ring-inset ring-indigo-300' : ''} ${
-                      a.status === 'cancelled' ? 'opacity-50' : a.has_ended ? 'opacity-70' : ''
+                      a.status === 'cancelled' ? 'opacity-50' : a.has_ended ? 'opacity-70' : coveredBy ? 'opacity-60' : ''
                     }`}
                   >
-                    <td className="px-4 py-3 font-semibold text-slate-900">{a.collector?.name}</td>
+                    <td className="px-4 py-3 font-semibold text-slate-900">
+                      <span className={needsReplacement ? 'text-slate-400 line-through decoration-slate-300' : ''}>
+                        {a.collector?.name}
+                      </span>
+                      {needsReplacement && (
+                        <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">
+                          <AlertTriangle className="h-3 w-3" />
+                          Replace this
+                        </div>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-slate-600">
                       {a.scope === 'area' ? `${a.area?.name} (whole area)` : `${a.route?.name} — ${a.area?.name}`}
                     </td>
@@ -533,18 +569,15 @@ export default function CollectorAssignmentsPage() {
                       {a.status === 'active' && a.has_ended && a.end_date && (
                         <div className="mt-1 text-[11px] text-slate-400">{endedAgo(a.end_date)}</div>
                       )}
-                      {(() => {
-                        const coveredBy = activeReplacementFor(a, assignments);
-                        return coveredBy ? (
-                          <div className="mt-1 text-[11px] font-medium text-amber-600">
-                            Currently covered by {coveredBy.collector?.name ?? 'another collector'}
-                            {coveredBy.end_date ? ` until ${coveredBy.end_date}` : ''}
-                          </div>
-                        ) : null;
-                      })()}
+                      {coveredBy && (
+                        <div className="mt-1 text-[11px] font-medium text-amber-600">
+                          Currently covered by {coveredBy.collector?.name ?? 'another collector'}
+                          {coveredBy.end_date ? ` until ${coveredBy.end_date}` : ''}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {canUpdate && a.status === 'active' && (
+                      {canUpdate && a.status === 'active' && !coveredBy && (
                         <div className="flex justify-end gap-2 text-xs font-medium">
                           <button
                             onClick={() => openEdit(a)}
@@ -553,15 +586,13 @@ export default function CollectorAssignmentsPage() {
                           >
                             <Pencil className="h-4 w-4" />
                           </button>
-                          {a.source === 'normal' && (
-                            <button
-                              onClick={() => openReplace(a)}
-                              title="Create temporary replacement"
-                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-amber-600 hover:bg-amber-50"
-                            >
-                              <Repeat className="h-4 w-4" />
-                            </button>
-                          )}
+                          <button
+                            onClick={() => openReplace(a)}
+                            title="Create temporary replacement"
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-amber-600 hover:bg-amber-50"
+                          >
+                            <Repeat className="h-4 w-4" />
+                          </button>
                           <button
                             onClick={() => handleCancelAssignment(a)}
                             title="Cancel assignment"
@@ -573,7 +604,8 @@ export default function CollectorAssignmentsPage() {
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -605,7 +637,7 @@ export default function CollectorAssignmentsPage() {
               <SearchSelect
                 value={form.collector_id}
                 onChange={(v) => setForm({ ...form, collector_id: v })}
-                options={collectorOptions}
+                options={activeCollectorOptions}
                 placeholder="Select a collector"
                 searchPlaceholder="Search collectors..."
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
@@ -817,7 +849,7 @@ export default function CollectorAssignmentsPage() {
               <SearchSelect
                 value={replaceForm.collector_id}
                 onChange={(v) => setReplaceForm({ ...replaceForm, collector_id: v })}
-                options={collectorOptions.filter((o) => o.value !== String(replacing.collector_id))}
+                options={activeCollectorOptions.filter((o) => o.value !== String(replacing.collector_id))}
                 placeholder="Select a collector"
                 searchPlaceholder="Search collectors..."
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"

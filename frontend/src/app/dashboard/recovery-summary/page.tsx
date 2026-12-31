@@ -350,14 +350,21 @@ export default function RecoverySummaryPage() {
                   </td>
                 </tr>
               ) : (
-                rows.map((row) => (
+                rows.map((row) => {
+                  const hasLeft = collectors.find((c) => c.id === row.collector_id)?.is_active === false;
+                  return (
                   <tr
                     key={row.collector_id}
                     onClick={() => openDetail(row)}
-                    className="cursor-pointer hover:bg-slate-50/70"
+                    className={`cursor-pointer hover:bg-slate-50/70 ${hasLeft ? 'opacity-60' : ''}`}
                   >
                     <td className="px-5 py-4 font-semibold text-indigo-600">
                       {row.name}
+                      {hasLeft && (
+                        <span className="ml-2 inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 align-middle text-[11px] font-semibold text-slate-500 ring-1 ring-inset ring-slate-200">
+                          Left
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-4">
                       <div className="font-semibold">
@@ -383,7 +390,8 @@ export default function RecoverySummaryPage() {
                       <AchievedBar percent={row.achieved_percent} />
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

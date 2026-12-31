@@ -6,6 +6,7 @@ import { themeInitScript } from "@/lib/theme-script";
 import { ConfirmProvider } from "@/components/confirm-dialog";
 import { ErrorPopupHost } from "@/components/error-popup";
 import { PrintAnimation } from "@/components/print-animation";
+import { LogoFlightProvider } from "@/lib/logo-flight-context";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -39,9 +40,11 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col">
         <AuthProvider>
-          <ConfirmProvider>{children}</ConfirmProvider>
-          <ErrorPopupHost />
-          <PrintAnimation />
+          <LogoFlightProvider>
+            <ConfirmProvider>{children}</ConfirmProvider>
+            <ErrorPopupHost />
+            <PrintAnimation />
+          </LogoFlightProvider>
         </AuthProvider>
       </body>
     </html>

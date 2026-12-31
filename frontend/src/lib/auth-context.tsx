@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { api, getApiErrorMessage } from './api';
 import type { AuthUser, FeatureKey, FeatureMap, PermissionAction } from './auth-types';
+import { LOGIN_INTRO_SESSION_KEY } from './login-intro';
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -88,6 +89,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setUser(null);
       setFeatures({});
+      // So the login intro plays again on the way back, instead of being
+      // treated as "already seen this session" from the session that just ended.
+      try {
+        sessionStorage.removeItem(LOGIN_INTRO_SESSION_KEY);
+      } catch {
+        // Storage can be unavailable (private mode, disabled) — nothing to clean up then.
+      }
     }
   };
 

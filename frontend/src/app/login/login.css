@@ -1,0 +1,582 @@
+/* HP-Kreethya login page: layout, entrance choreography and ambient decor.
+   Entrance timing is deliberate (see the opening-animation spec) — keep the
+   delays in sync with loginIntroInitScript's timeline in page.tsx. */
+
+.login-page {
+  --indigo: #4f46e5;
+  --indigo-tint: #eef2ff;
+  --violet: #8b5cf6;
+  --ink: #0f172a;
+  --muted: #64748b;
+  --border: #e2e8f0;
+  --bg: #f8fafc;
+
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 40px 56px;
+  background: var(--bg);
+  overflow: hidden;
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Logo Flight hand-off: plays once login succeeds, while the flying logo
+   copy (rendered in the root layout, see lib/logo-flight-context.tsx) covers
+   the actual route change. Only the foreground (header/heading/form/bar)
+   fades — the ambient background (glows + decorative icons) stays put the
+   whole time, so the logo flies over a continuous soft background instead
+   of the page washing out to blank underneath it. */
+.login-foreground-leaving {
+  animation: login-leave 0.5s ease-in forwards;
+}
+
+@keyframes login-leave {
+  to {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-foreground-leaving {
+    animation: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .login-page {
+    padding: 24px;
+  }
+}
+
+/* Wraps everything except the ambient decor and the opening overlay, so the
+   leave transition can fade just this and not the background underneath it. */
+.login-foreground {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- Header ---------- */
+
+.login-header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.login-header-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.login-header-brand img {
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+.login-header-brand .login-header-name {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.login-header-sub {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* ---------- Middle: heading + form ---------- */
+
+.login-main {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(48px, 8vw, 120px);
+  flex-wrap: wrap;
+  padding: 48px 0;
+  max-width: 1360px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.login-heading .line {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.02;
+  color: var(--ink);
+  font-size: clamp(40px, 7vw, 96px);
+  text-wrap: balance;
+}
+
+.login-heading .line + .line {
+  font-size: clamp(42px, 7.3vw, 100px);
+  color: var(--indigo);
+}
+
+@media (max-width: 860px) {
+  .login-heading .line {
+    font-size: clamp(32px, 11vw, 48px);
+  }
+  .login-heading .line + .line {
+    font-size: clamp(34px, 11.5vw, 48px);
+  }
+}
+
+.login-form-wrap {
+  width: 420px;
+  max-width: 100%;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 28px;
+}
+
+@media (max-width: 860px) {
+  .login-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 32px;
+    padding: 32px 0;
+  }
+  .login-form-wrap {
+    width: 100%;
+  }
+}
+
+/* ---------- Bottom bar ---------- */
+
+.login-bottombar {
+  position: relative;
+  z-index: 2;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--indigo), var(--violet));
+  transform-origin: left center;
+}
+
+/* ---------- Error banner ---------- */
+
+.login-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 14px;
+  border: 1px solid #fecdd3;
+  background: #fff1f2;
+  color: #be123c;
+  padding: 12px 16px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* ---------- Fields ---------- */
+
+.field-box {
+  position: relative;
+  height: 76px;
+  border-radius: 20px;
+  border: 1.5px solid var(--border);
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.field-box:focus-within {
+  border-color: var(--indigo);
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.16);
+}
+
+.field-icon-tile {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--indigo-tint);
+  color: var(--indigo);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.field-box:focus-within .field-icon-tile {
+  background: var(--indigo);
+  color: #fff;
+}
+
+.field-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  gap: 2px;
+}
+
+.field-text label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.field-text input {
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 17px;
+  color: var(--ink);
+  padding: 0;
+  width: 100%;
+  font-family: inherit;
+}
+
+.field-text input::placeholder {
+  color: #cbd5e1;
+}
+
+.field-eye {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-radius: 10px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.field-eye:hover {
+  color: var(--ink);
+  background: var(--indigo-tint);
+}
+
+/* The input's own focus ring is the whole field-box's border/shadow turning
+   indigo (:focus-within above) — an outline on the input itself would draw a
+   second, nested box inside it, so only the eye button (which sits outside
+   the text) gets an explicit outline. */
+.field-eye:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: 2px;
+}
+
+.field-box input:focus {
+  outline: none;
+}
+
+/* ---------- Button ---------- */
+
+.login-button {
+  position: relative;
+  height: 68px;
+  border-radius: 20px;
+  background: var(--indigo);
+  color: #fff;
+  font-weight: 600;
+  font-size: 16px;
+  font-family: inherit;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 28px;
+  cursor: pointer;
+  box-shadow: 0 12px 24px -8px rgba(79, 70, 229, 0.45);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  overflow: hidden;
+}
+
+.login-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 30px -8px rgba(79, 70, 229, 0.5);
+}
+
+.login-button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.login-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.login-button-label {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  text-align: left;
+}
+
+.login-button .arrow-tile {
+  position: relative;
+  z-index: 1;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.login-button .shine {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  transform: translateX(-130%);
+  animation: shine-sweep 4s ease-in-out infinite;
+}
+
+@keyframes shine-sweep {
+  0% { transform: translateX(-130%); }
+  28% { transform: translateX(130%); }
+  100% { transform: translateX(130%); }
+}
+
+/* ---------- Ambient background decor ---------- */
+
+.login-decor {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.login-decor .glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(110px);
+  opacity: 0.12;
+  animation: glow-breathe 12s ease-in-out infinite;
+}
+
+.login-decor .glow.indigo {
+  background: var(--indigo);
+  width: 480px;
+  height: 480px;
+  top: -140px;
+  left: -120px;
+}
+
+.login-decor .glow.violet {
+  background: var(--violet);
+  width: 420px;
+  height: 420px;
+  bottom: -150px;
+  right: -100px;
+  animation-delay: 1s;
+}
+
+@keyframes glow-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.1; }
+  50% { transform: scale(1.15); opacity: 0.18; }
+}
+
+.login-decor .icon {
+  position: absolute;
+  color: var(--indigo);
+  opacity: 0;
+  animation-name: icon-drift;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes icon-drift {
+  0% { opacity: 0; transform: translateY(0) rotate(0deg); }
+  50% { opacity: 0.22; transform: translateY(-32px) rotate(6deg); }
+  100% { opacity: 0; transform: translateY(0) rotate(0deg); }
+}
+
+/* ---------- Intro overlay ---------- */
+
+.login-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: linear-gradient(160deg, #f8fafc, #eef2ff);
+  clip-path: circle(150% at 50% 50%);
+  animation: intro-close 0.78s 1.82s cubic-bezier(0.7, 0, 0.2, 1) forwards;
+}
+
+.login-intro-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+
+.login-intro-logo-wrap {
+  position: relative;
+  width: 112px;
+  height: 112px;
+}
+
+.login-intro-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--indigo);
+  opacity: 0;
+  animation: ring-expand 1.3s 0.5s ease-out 2;
+}
+
+.login-intro-logo-circle {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: scale(0.3) rotate(-120deg);
+  animation: logo-pop 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) forwards;
+}
+
+.login-intro-logo-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: scale(0.6);
+  animation: logo-settle 0.6s 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.login-intro-bar-track {
+  width: 180px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.login-intro-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--indigo), var(--violet));
+  animation: bar-fill 1.4s 0.3s ease-in-out forwards;
+}
+
+.login-intro-word {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--ink);
+  opacity: 0;
+  transform: translateY(16px);
+  animation: fade-up-word 0.6s 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+@keyframes intro-close {
+  to { clip-path: circle(0% at 50% 50%); visibility: hidden; }
+}
+@keyframes logo-pop {
+  to { transform: scale(1) rotate(0deg); }
+}
+@keyframes logo-settle {
+  to { transform: scale(1); }
+}
+@keyframes ring-expand {
+  0% { transform: scale(1); opacity: 0.6; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+@keyframes bar-fill {
+  to { width: 100%; }
+}
+@keyframes fade-up-word {
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Entrance choreography for the real content ---------- */
+
+.slide-up {
+  opacity: 0;
+  transform: translateY(28px);
+  animation: slide-up 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes slide-up {
+  to { opacity: 1; transform: none; }
+}
+
+.login-header.slide-up { animation-delay: 2.0s; }
+.login-heading.slide-up { animation-delay: 2.1s; }
+.field-username.slide-up { animation-delay: 2.25s; }
+.field-password.slide-up { animation-delay: 2.38s; }
+.login-button.slide-up { animation-delay: 2.5s; }
+
+.login-bottombar {
+  transform: scaleX(0);
+  animation: draw-bar 1.4s 2.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+@keyframes draw-bar {
+  to { transform: scaleX(1); }
+}
+
+/* ---------- Skip: already played this session ---------- */
+/* Set synchronously by loginIntroInitScript before first paint — see page.tsx. */
+
+:root.li-skip .login-intro {
+  display: none;
+}
+
+:root.li-skip .slide-up,
+:root.li-skip .login-bottombar {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+/* ---------- Reduced motion: finished page, no animation, ever ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .login-intro {
+    display: none;
+  }
+  .slide-up,
+  .login-bottombar {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .login-decor .icon,
+  .login-decor .glow {
+    animation: none !important;
+  }
+  .login-decor .icon {
+    opacity: 0.12;
+  }
+  .login-button .shine {
+    display: none;
+  }
+}

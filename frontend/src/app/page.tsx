@@ -14,9 +14,8 @@ export default function Home() {
     }
   }, [loading, isAuthenticated, router]);
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100">
-      <div className="text-xl text-gray-500">Loading...</div>
-    </div>
-  );
+  // No visible "Loading" state: this page only exists to redirect, so it
+  // should read as a blank beat before /login or /dashboard, not a flash of
+  // placeholder text on a different background.
+  return <div className="min-h-screen" style={{ background: '#f8fafc' }} />;
 }

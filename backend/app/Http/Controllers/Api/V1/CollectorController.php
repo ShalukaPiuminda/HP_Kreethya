@@ -24,8 +24,13 @@ class CollectorController extends BaseController
 
     public function index()
     {
+        // Same open-agreement scope as CollectorOffboardingService's transfer, so the
+        // "Mark as left" modal's preview always matches what actually gets moved.
+        $openAgreements = fn ($q) => $q->whereNotIn('status', ['completed', 'returned']);
+
         $collectors = Collector::with('user:id,username,email,role_id,collector_id', 'user.role:id,name', 'replacedBy:id,name')
-            ->withCount(['exceptionAgreements as agreements_count' => fn ($q) => $q->whereNotIn('status', ['completed', 'returned'])])
+            ->withCount(['exceptionAgreements as agreements_count' => $openAgreements])
+            ->withSum(['exceptionAgreements as agreements_outstanding_total' => $openAgreements], 'outstanding_amount')
             ->where('BC', auth()->user()->BC)
             ->orderBy('name')
             ->get();
