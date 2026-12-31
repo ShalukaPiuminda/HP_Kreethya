@@ -13,17 +13,25 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('users', function (Blueprint $table) {
-            $table->foreignId('salesman_id')->nullable()->after('role_id')->constrained('m_salesmen')->nullOnDelete();
-        });
+        // Guarded: customers.route_id may already exist (2026_11_27_000001_add_area_route_to_customers),
+        // and MySQL keeps the earlier columns if a previous run stopped part-way.
+        if (! Schema::hasColumn('users', 'salesman_id')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->foreignId('salesman_id')->nullable()->after('role_id')->constrained('m_salesmen')->nullOnDelete();
+            });
+        }
 
-        Schema::table('m_routes', function (Blueprint $table) {
-            $table->foreignId('salesman_id')->nullable()->after('area_id')->constrained('m_salesmen')->nullOnDelete();
-        });
+        if (! Schema::hasColumn('m_routes', 'salesman_id')) {
+            Schema::table('m_routes', function (Blueprint $table) {
+                $table->foreignId('salesman_id')->nullable()->after('area_id')->constrained('m_salesmen')->nullOnDelete();
+            });
+        }
 
-        Schema::table('customers', function (Blueprint $table) {
-            $table->foreignId('route_id')->nullable()->after('location_note')->constrained('m_routes')->nullOnDelete();
-        });
+        if (! Schema::hasColumn('customers', 'route_id')) {
+            Schema::table('customers', function (Blueprint $table) {
+                $table->foreignId('route_id')->nullable()->after('location_note')->constrained('m_routes')->nullOnDelete();
+            });
+        }
     }
 
     public function down(): void
