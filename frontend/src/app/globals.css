@@ -668,3 +668,87 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .error-popup-in, .error-popup-out { animation: none; }
 }
+
+/* Full-page entry forms (components/form-page.tsx): sizes read by invoice-form-ui. The form should fit one
+   screen, so on large screens the spacing follows the screen height. "Dense" is for longer forms. */
+.form-page {
+  --field-h: 2.5rem;
+  --field-gap: 0.25rem;
+  --field-px: 0.75rem;
+  --field-icon-pl: 2.25rem;
+  --field-unit-w: 3.75rem;
+  --field-unit-px: 0.5rem;
+  --field-adornment: none;
+  --panel-p: 0.875rem;
+  --panel-gap: 0.75rem;
+  --row-gap: 0.625rem;
+}
+
+@media (min-width: 64rem) {
+  .form-page-dense {
+    --field-h: 2.25rem;
+    --field-gap: 0.125rem;
+    --field-px: 0.625rem;
+    --field-icon-pl: 2rem;
+    --panel-p: 0.625rem;
+    --panel-gap: 0.5rem;
+    --row-gap: 0.5rem;
+  }
+}
+
+@media (min-width: 64rem) and (max-height: 859px) {
+  .form-page {
+    --field-gap: 0.125rem;
+    --panel-p: 0.625rem;
+    --panel-gap: 0.5rem;
+    --row-gap: 0.5rem;
+  }
+}
+
+@media (min-width: 64rem) and (max-height: 719px) {
+  /* Nice-to-know lines give way on short screens. */
+  .form-page .form-page-extra { display: none; }
+
+  .form-page {
+    --field-h: 2.25rem;
+    --field-gap: 0.125rem;
+    --field-px: 0.625rem;
+    --field-icon-pl: 2rem;
+    --panel-p: 0.625rem;
+    --panel-gap: 0.5rem;
+    --row-gap: 0.5rem;
+  }
+}
+
+@media (min-width: 64rem) and (min-height: 860px) {
+  .form-page {
+    --field-h: 2.75rem;
+    --field-gap: 0.375rem;
+    --panel-p: 1.125rem;
+    --panel-gap: 1rem;
+    --row-gap: 0.875rem;
+  }
+
+  .form-page-dense {
+    --field-h: 2.5rem;
+    --field-gap: 0.25rem;
+    --panel-p: 0.875rem;
+    --panel-gap: 0.75rem;
+    --row-gap: 0.625rem;
+  }
+}
+
+/* The main total of a form page's summary: label above a large amount when there is height for it. */
+@media (min-height: 720px) {
+  .form-page .summary-highlight {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .form-page .summary-highlight > :last-child {
+    text-align: right;
+    font-size: 1.5rem;
+    line-height: 2rem;
+  }
+}

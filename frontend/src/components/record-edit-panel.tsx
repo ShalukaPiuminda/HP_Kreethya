@@ -14,6 +14,7 @@ export function RecordEditPanel({
   override,
   onOverrideChange,
   effect,
+  compact = false,
 }: {
   check: RecordEditCheck;
   reason: string;
@@ -22,7 +23,42 @@ export function RecordEditPanel({
   onOverrideChange: (value: boolean) => void;
   /** What saving does, in one sentence. */
   effect: string;
+  /** One slim strip, for form pages. */
+  compact?: boolean;
 }) {
+  if (compact) {
+    return (
+      <section className="shrink-0 rounded-xl border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-xs text-amber-900">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="flex min-w-64 flex-1 items-center gap-2">
+            <span className="shrink-0 font-semibold">
+              Reason for the edit <span className="text-rose-600">*</span>
+            </span>
+            <input
+              value={reason}
+              onChange={(event) => onReasonChange(event.target.value)}
+              required
+              minLength={3}
+              maxLength={500}
+              placeholder="e.g. Wrong quantity entered"
+              className="h-8 w-full min-w-0 rounded-lg border border-amber-200 bg-white px-2.5 text-sm text-slate-900 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
+            />
+          </label>
+          {check.day_closed && check.can_override_closed_day && (
+            <label className="flex items-center gap-2 text-rose-800">
+              <input type="checkbox" checked={override} onChange={(event) => onOverrideChange(event.target.checked)} />
+              <span><span className="font-semibold">Day-end is closed: override</span> (Super Admin). Postings are dated today.</span>
+            </label>
+          )}
+        </div>
+        <p className="mt-1 leading-4 text-amber-800">
+          {effect}
+          {check.edit_count > 0 && ` Edited ${check.edit_count} time${check.edit_count === 1 ? '' : 's'} before.`}
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
       <div className="flex items-start gap-3">
