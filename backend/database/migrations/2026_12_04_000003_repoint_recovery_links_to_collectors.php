@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -41,7 +42,8 @@ return new class extends Migration
         }
         if (Schema::hasColumn('collector_targets', 'salesman_id')) {
             Schema::table('collector_targets', function (Blueprint $table) {
-                $table->dropForeign('salesman_targets_salesman_id_foreign');
+                // MySQL keeps the key's name from before the table was renamed; SQLite (tests) only drops by column.
+                $table->dropForeign(DB::getDriverName() === 'sqlite' ? ['salesman_id'] : 'salesman_targets_salesman_id_foreign');
                 $table->dropUnique('idx_salesman_targets_period');
             });
             Schema::table('collector_targets', function (Blueprint $table) {

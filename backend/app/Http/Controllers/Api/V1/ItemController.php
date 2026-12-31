@@ -253,7 +253,11 @@ class ItemController extends GeneratedCodeCrudController
             : (bool) $model?->getAttribute('is_batch');
 
         if ($isBatch) {
-            $validated['standard_purchase_price'] = 0;
+            // Batches carry the real cost. A batch item's own price is only its starting cost (set by the
+            // opening import or a price revision), so editing the item must not clear it.
+            $validated['standard_purchase_price'] = $model?->getAttribute('is_batch')
+                ? $model->getAttribute('standard_purchase_price')
+                : 0;
             $validated['standard_sales_price'] = 0;
             $validated['default_batch_price_mode'] = $validated['default_batch_price_mode']
                 ?? $model?->getAttribute('default_batch_price_mode')

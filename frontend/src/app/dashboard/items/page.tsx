@@ -453,10 +453,15 @@ export default function ItemsPage() {
                       )}
                     </td>
                     <td className="px-5 py-4 text-right font-medium text-slate-700">
-                      {item.is_batch ? (
+                      {item.is_batch && !(Number(item.standard_purchase_price) > 0) ? (
                         <span className="text-xs italic text-slate-400">Dynamic</span>
                       ) : (
-                        formatMoney(item.standard_purchase_price)
+                        <>
+                          {formatMoney(item.standard_purchase_price)}
+                          {item.is_batch && (
+                            <div className="text-xs font-normal italic text-slate-400">Batch</div>
+                          )}
+                        </>
                       )}
                     </td>
                     <td className="px-5 py-4 text-right font-medium text-slate-700">
