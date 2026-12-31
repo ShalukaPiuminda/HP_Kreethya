@@ -61,7 +61,7 @@ export default function AreasPage() {
 
       <CrudWorkspace<RouteRecord>
         title="Routes"
-        description="Create branch routes and connect each route to its operational area."
+        description="Create branch routes and connect each route to its operational area. Collector scheduling now happens on the Assigned Areas & Routes page."
         endpoint="/v1/routes"
         module="routes"
         singular="Route"

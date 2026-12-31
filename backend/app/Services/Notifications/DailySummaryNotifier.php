@@ -25,6 +25,7 @@ class DailySummaryNotifier
         $tokens = DeviceToken::query()
             ->join('users', 'users.id', '=', 'device_tokens.user_id')
             ->where('users.BC', $bc)
+            ->where('device_tokens.app', 'admin')
             ->select('device_tokens.*')
             ->get();
 

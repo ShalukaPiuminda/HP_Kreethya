@@ -15,6 +15,7 @@ class THpInstallmentPayment extends Model
         'payment_no',
         'collection_no',
         'instalment_id',
+        'recovery_payment_submission_id',
         'invoice_no',
         'payment_date',
         'principal_amount',
@@ -72,5 +73,11 @@ class THpInstallmentPayment extends Model
     public function bankAccount()
     {
         return $this->belongsTo(BankDetail::class, 'bank_detail_id');
+    }
+
+    /** The field collection this payment was posted from, if any (null for payments taken at the office). */
+    public function submission()
+    {
+        return $this->belongsTo(RecoveryPaymentSubmission::class, 'recovery_payment_submission_id');
     }
 }

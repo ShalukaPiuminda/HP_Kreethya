@@ -84,6 +84,7 @@ class DatabaseSeeder extends Seeder
             'purchases',
             'hire-purchase',
             'installments',
+            'hp-recovery',
             'service',
             'accounts',
             'reports',

@@ -429,11 +429,11 @@ class HPController extends BaseController
         $agreements = $base
             ->select([
                 'hp.id', 'hp.invoice_no', 'hp.agreement_no', 'hp.customer_name', 'hp.customer_nic',
-                'hp.customer_phone', 'hp.schema_type', 'hp.status', 'hp.penalty_rate', 'hp.grace_period_days',
+                'hp.customer_phone', 'hp.schema_type', 'hp.status', 'hp.collector_id', 'hp.penalty_rate', 'hp.grace_period_days',
                 'st.instalment_count', 'st.paid_count', 'st.outstanding_total',
                 'st.arrears_amount', 'st.arrears_count', 'st.next_due_date',
             ])
-            ->with('schema:id,SchemaType,PanaltyCharage,GracePeriodDays')
+            ->with('schema:id,SchemaType,PanaltyCharage,GracePeriodDays', 'collector:id,name')
             ->orderBy('hp.id')
             ->paginate((int) ($filters['per_page'] ?? 50));
 
@@ -460,6 +460,8 @@ class HPController extends BaseController
                 'customer_phone' => $agreement->customer_phone,
                 'schema_type' => $agreement->schema_type,
                 'status' => $agreement->status,
+                'collector_id' => $agreement->collector_id,
+                'collector_name' => $agreement->collector?->name,
                 'instalment_count' => (int) $agreement->instalment_count,
                 'paid_count' => (int) $agreement->paid_count,
                 'outstanding_total' => round((float) $agreement->outstanding_total, 2),
@@ -499,8 +501,10 @@ class HPController extends BaseController
             ->with([
                 'schema:id,SchemaType,PanaltyCharage,GracePeriodDays,NoOfInstallment',
                 'details',
+                'collector:id,name',
                 'instalments' => fn ($query) => $query->orderBy('instalment_no'),
                 'instalments.payments.bankAccount',
+                'instalments.payments.submission.visit',
             ])
             ->firstOrFail();
 
@@ -760,6 +764,7 @@ class HPController extends BaseController
             'discount' => ['nullable', 'numeric', 'min:0'],
             'discount_type' => ['nullable', Rule::in(['amount', 'percent'])],
             'instalment_due_date' => ['required', 'integer', 'between:1,31'],
+            'collector_id' => ['nullable', 'integer', Rule::exists('collectors', 'id')->where('BC', $branchCode)],
             'items' => ['required', 'array', 'min:1'],
             'items.*.item_code' => ['required', 'string', Rule::exists('items', 'item_code')],
             'items.*.qty' => ['required', 'integer', 'min:1'],
@@ -780,6 +785,33 @@ class HPController extends BaseController
             'interest_on_document_charge' => ['nullable', 'boolean'],
             ...$this->schemeOverrideRules(),
         ]);
+    }
+
+    /** Most recent collector exception-assigned to this customer's prior agreements, for pre-selecting the picker. */
+    public function lastCollectorForCustomer(Request $request, string $code)
+    {
+        $collectorId = THirePurchaseSum::where('BC', $request->user()->BC)
+            ->where('customer_code', $code)
+            ->whereNotNull('collector_id')
+            ->orderByDesc('id')
+            ->value('collector_id');
+
+        return $this->successResponse(['collector_id' => $collectorId]);
+    }
+
+    public function assignCollector(Request $request, string $invoiceNo)
+    {
+        $validated = $request->validate([
+            'collector_id' => ['nullable', 'integer', Rule::exists('collectors', 'id')->where('BC', $request->user()->BC)],
+        ]);
+
+        $agreement = THirePurchaseSum::where('BC', $request->user()->BC)
+            ->where('invoice_no', $invoiceNo)
+            ->firstOrFail();
+
+        $agreement->update(['collector_id' => $validated['collector_id'] ?? null]);
+
+        return $this->successResponse($agreement->fresh()->load('collector'), 'Collector assignment updated.');
     }
 
     /**

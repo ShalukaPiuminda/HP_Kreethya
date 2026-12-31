@@ -82,7 +82,13 @@ import { GlobalSearch, GlobalSearchTrigger, type SearchablePage } from '@/compon
 import type { FeatureKey } from '@/lib/auth-types';
 import { FEATURE_INFO } from '@/components/feature-gate';
 import { HelpDeskRobotCompanion } from '@/components/helpdesk-robot-companion';
+import { NotificationToastStack } from '@/components/notification-toast-stack';
 import { ThemeSegmented, ThemeToggleButton } from '@/components/theme-toggle';
+import {
+  NotificationsProvider,
+  useNotifications,
+} from '@/lib/notifications-context';
+import { NotificationBellButton } from '@/components/notification-bell';
 import { CashierSessionBanner, useCashierSession } from '@/components/cashier-session-provider';
 import { BranchBar, BranchPicker, useBranchSwitch } from '@/components/branch-switcher';
 import { useConfirm } from '@/components/confirm-dialog';
@@ -119,13 +125,37 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Master Data',
     icon: UsersRound,
     items: [
-      { label: 'Customers', href: '/dashboard/customers', icon: UsersRound, module: 'customers' },
-      { label: 'Items', href: '/dashboard/items', icon: Package, module: 'items' },
-      { label: 'Suppliers', href: '/dashboard/suppliers', icon: Truck, module: 'suppliers' },
-      { label: 'Guarantors', href: '/dashboard/guarantors', icon: UserRoundCheck, module: 'guarantors' },
+      {
+        label: 'Customers',
+        href: '/dashboard/customers',
+        icon: UsersRound,
+        module: 'customers',
+      },
+      {
+        label: 'Items',
+        href: '/dashboard/items',
+        icon: Package,
+        module: 'items',
+      },
+      {
+        label: 'Suppliers',
+        href: '/dashboard/suppliers',
+        icon: Truck,
+        module: 'suppliers',
+      },
+      {
+        label: 'Guarantors',
+        href: '/dashboard/guarantors',
+        icon: UserRoundCheck,
+        module: 'guarantors',
+      },
       { label: 'Seizers', href: '/dashboard/seizers', icon: Gavel, module: 'seizers' },
-      { label: 'Schemes', href: '/dashboard/schemas', icon: FileChartColumn, module: 'schemas' },
-      { label: 'Areas & Routes', href: '/dashboard/areas', icon: Map, module: 'areas' },
+      {
+        label: 'Schemes',
+        href: '/dashboard/schemas',
+        icon: FileChartColumn,
+        module: 'schemas',
+      },
     ],
   },
   {
@@ -150,31 +180,120 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Product Setup',
     icon: Package,
     items: [
-      { label: 'Categories', href: '/dashboard/categories', icon: FolderTree, module: 'categories' },
-      { label: 'Brands', href: '/dashboard/brands', icon: Tags, module: 'brands' },
-      { label: 'Makes & Models', href: '/dashboard/makes', icon: Factory, module: 'makes' },
-      { label: 'Colors', href: '/dashboard/colors', icon: Palette, module: 'colors' },
-      { label: 'Stores', href: '/dashboard/stores', icon: Store, module: 'stores' },
-      { label: 'Departments', href: '/dashboard/departments', icon: Building2, module: 'departments' },
+      {
+        label: 'Categories',
+        href: '/dashboard/categories',
+        icon: FolderTree,
+        module: 'categories',
+      },
+      {
+        label: 'Brands',
+        href: '/dashboard/brands',
+        icon: Tags,
+        module: 'brands',
+      },
+      {
+        label: 'Makes & Models',
+        href: '/dashboard/makes',
+        icon: Factory,
+        module: 'makes',
+      },
+      {
+        label: 'Colors',
+        href: '/dashboard/colors',
+        icon: Palette,
+        module: 'colors',
+      },
+      {
+        label: 'Stores',
+        href: '/dashboard/stores',
+        icon: Store,
+        module: 'stores',
+      },
+      {
+        label: 'Departments',
+        href: '/dashboard/departments',
+        icon: Building2,
+        module: 'departments',
+      },
     ],
   },
   {
     label: 'Operations Setup',
     icon: Settings2,
     items: [
-      { label: 'Salespeople', href: '/dashboard/salespeople', icon: ContactRound, module: 'salesmen' },
-      { label: 'Return Reasons', href: '/dashboard/sales-return-reasons', icon: MessageSquareWarning, module: 'sales-return-reasons' },
-      { label: 'Companies', href: '/dashboard/companies', icon: BriefcaseBusiness, module: 'companies' },
-      { label: 'ERP Branches', href: '/dashboard/branches', icon: GitBranch, module: 'branches' },
+      {
+        label: 'Areas & Routes',
+        href: '/dashboard/areas',
+        icon: Map,
+        module: 'areas',
+      },
+      {
+        label: 'Banks & Branches',
+        href: '/dashboard/banks',
+        icon: Landmark,
+        module: 'banks',
+      },
+      {
+        label: 'Salespeople',
+        href: '/dashboard/salespeople',
+        icon: ContactRound,
+        module: 'salesmen',
+      },
+      {
+        label: 'Collectors',
+        href: '/dashboard/collectors',
+        icon: UsersRound,
+        module: 'collectors',
+      },
+      {
+        label: 'Assigned Areas & Routes',
+        href: '/dashboard/collector-assignments',
+        icon: CalendarClock,
+        module: 'collector-assignments',
+      },
+      {
+        label: 'Return Reasons',
+        href: '/dashboard/sales-return-reasons',
+        icon: MessageSquareWarning,
+        module: 'sales-return-reasons',
+      },
+      {
+        label: 'Companies',
+        href: '/dashboard/companies',
+        icon: BriefcaseBusiness,
+        module: 'companies',
+      },
+      {
+        label: 'ERP Branches',
+        href: '/dashboard/branches',
+        icon: GitBranch,
+        module: 'branches',
+      },
     ],
   },
   {
     label: 'Sales',
     icon: ShoppingCart,
     items: [
-      { label: 'Invoices', href: '/dashboard/sales', icon: ReceiptText, module: 'sales' },
-      { label: 'Sales Returns', href: '/dashboard/sales-returns', icon: RotateCcw, module: 'sales' },
-      { label: 'Customer Payments', href: '/dashboard/customer-payments', icon: WalletCards, module: 'sales' },
+      {
+        label: 'Invoices',
+        href: '/dashboard/sales',
+        icon: ReceiptText,
+        module: 'sales',
+      },
+      {
+        label: 'Sales Returns',
+        href: '/dashboard/sales-returns',
+        icon: RotateCcw,
+        module: 'sales',
+      },
+      {
+        label: 'Customer Payments',
+        href: '/dashboard/customer-payments',
+        icon: WalletCards,
+        module: 'sales',
+      },
       { label: 'Credit Customers', href: '/dashboard/credit-customers', icon: UserRoundCheck, module: 'sales' },
     ],
   },
@@ -182,10 +301,48 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Hire Purchase',
     icon: ScrollText,
     items: [
-      { label: 'HP Agreements', href: '/dashboard/hire-purchase', icon: ScrollText, module: 'hire-purchase' },
-      { label: 'Installments', href: '/dashboard/installments', icon: CalendarClock, module: 'installments' },
-      { label: 'HP to Cash', href: '/dashboard/hp-conversion', icon: RefreshCcw, module: 'hire-purchase' },
-      { label: 'Reminder Letters', href: '/dashboard/reminder-letters', icon: FileWarning, module: 'reminder-letters' },
+      {
+        label: 'HP Agreements',
+        href: '/dashboard/hire-purchase',
+        icon: ScrollText,
+        module: 'hire-purchase',
+      },
+      {
+        label: 'Field Collections',
+        href: '/dashboard/recovery-collections',
+        icon: HandCoins,
+        module: 'hp-recovery',
+      },
+      {
+        label: 'Collector Targets',
+        href: '/dashboard/recovery-targets',
+        icon: Target,
+        module: 'hp-recovery',
+      },
+      {
+        label: 'Collector Summary',
+        href: '/dashboard/recovery-summary',
+        icon: ChartNoAxesCombined,
+        module: 'hp-recovery',
+      },
+      {
+        label: 'Installments',
+        href: '/dashboard/installments',
+        icon: CalendarClock,
+        module: 'installments',
+      },
+      {
+        label: 'HP to Cash',
+        href: '/dashboard/hp-conversion',
+        icon: RefreshCcw,
+        module: 'hire-purchase',
+      },
+      {
+        label: 'Reminder Letters',
+        href: '/dashboard/reminder-letters',
+        icon: FileWarning,
+        module: 'reminder-letters',
+      },
       { label: 'Seized Items', href: '/dashboard/hp-seizures', icon: PackageX, module: 'hp-seizure' },
     ],
   },
@@ -193,41 +350,102 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Purchases',
     icon: Truck,
     items: [
-      { label: 'Purchase Orders', href: '/dashboard/purchase-orders', icon: ClipboardList, module: 'purchases' },
-      { label: 'Purchase Receipts', href: '/dashboard/purchases', icon: PackageCheck, module: 'purchases' },
+      {
+        label: 'Purchase Orders',
+        href: '/dashboard/purchase-orders',
+        icon: ClipboardList,
+        module: 'purchases',
+      },
+      {
+        label: 'Purchase Receipts',
+        href: '/dashboard/purchases',
+        icon: PackageCheck,
+        module: 'purchases',
+      },
       { label: 'Purchase Returns', href: '/dashboard/purchase-returns', icon: RotateCcw, module: 'purchases', feature: 'purchase_return' },
-      { label: 'Supplier Payments', href: '/dashboard/supplier-payments', icon: HandCoins, module: 'purchases', exact: true },
+      {
+        label: 'Supplier Payments',
+        href: '/dashboard/supplier-payments',
+        icon: HandCoins,
+        module: 'purchases',
+        exact: true,
+      },
       { label: 'Supplier Statement', href: '/dashboard/supplier-payments/statement', icon: ReceiptText, module: 'purchases' },
-      { label: 'Barcode Printing', href: '/dashboard/barcode-printing', icon: Barcode, module: 'purchases' },
+      {
+        label: 'Barcode Printing',
+        href: '/dashboard/barcode-printing',
+        icon: Barcode,
+        module: 'purchases',
+      },
     ],
   },
   {
     label: 'Inventory',
     icon: Boxes,
     items: [
-      { label: 'Stock Levels', href: '/dashboard/stock', icon: Boxes, module: 'items' },
-      { label: 'Stock Transfers', href: '/dashboard/stock-transfers', icon: ArrowLeftRight, module: 'items' },
+      {
+        label: 'Stock Levels',
+        href: '/dashboard/stock',
+        icon: Boxes,
+        module: 'items',
+      },
+      {
+        label: 'Stock Transfers',
+        href: '/dashboard/stock-transfers',
+        icon: ArrowLeftRight,
+        module: 'items',
+      },
       { label: 'Branch Transfers', href: '/dashboard/branch-transfers', icon: Truck, module: 'branch-transfers' },
 
-      { label: 'Price Revisions', href: '/dashboard/price-revisions', icon: BadgePercent, module: 'price-revisions' },
-      { label: 'Stock Adjustments', href: '/dashboard/stock-adjustments', icon: ClipboardPen, module: 'stock-adjustments' },
-      
-      { label: 'Reorder Alerts', href: '/dashboard/reorder-alerts', icon: FileClock, module: 'items' },
+      {
+        label: 'Price Revisions',
+        href: '/dashboard/price-revisions',
+        icon: BadgePercent,
+        module: 'price-revisions',
+      },
+      {
+        label: 'Stock Adjustments',
+        href: '/dashboard/stock-adjustments',
+        icon: ClipboardPen,
+        module: 'stock-adjustments',
+      },
+
+      {
+        label: 'Reorder Alerts',
+        href: '/dashboard/reorder-alerts',
+        icon: FileClock,
+        module: 'items',
+      },
     ],
   },
   {
     label: 'Service',
     icon: Wrench,
     items: [
-      { label: 'Service Tickets', href: '/dashboard/service', icon: Wrench, module: 'service' },
+      {
+        label: 'Service Tickets',
+        href: '/dashboard/service',
+        icon: Wrench,
+        module: 'service',
+      },
     ],
   },
   {
     label: 'Warranty',
     icon: ShieldCheck,
     items: [
-      { label: 'Warranty Claims', href: '/dashboard/warranty-claims', icon: ShieldCheck, module: 'warranty-claims' },
-      { label: 'Serial Lookup', href: '/dashboard/warranty-lookup', icon: ScanSearch, module: 'warranty-lookup' },
+      {
+        label: 'Warranty Claims',
+        href: '/dashboard/warranty-claims',
+        icon: ShieldCheck,
+        module: 'warranty-claims',
+      },
+      {
+        label: 'Serial Lookup',
+        href: '/dashboard/warranty-lookup',
+        icon: ScanSearch,
+        module: 'warranty-lookup',
+      },
     ],
   },
   {
@@ -246,7 +464,6 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Bank Accounts & Book', href: '/dashboard/banking', icon: BookOpen, module: 'accounts' },
       { label: 'Cheque Clearing', href: '/dashboard/cheques', icon: BadgeCheck, module: 'accounts' },
       { label: 'Print Cheques', href: '/dashboard/print-cheques', icon: Banknote, module: 'accounts' },
-      { label: 'Banks & Branches', href: '/dashboard/banks', icon: Landmark, module: 'banks' },
     ],
   },
   {
@@ -272,15 +489,52 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Administration',
     icon: UserCog,
     items: [
-      { label: 'Users', href: '/dashboard/users', icon: UserCog, superAdminOnly: true },
-      { label: 'Roles & Permissions', href: '/dashboard/roles', icon: ShieldCheck, superAdminOnly: true },
-      { label: 'Backups & Refresh', href: '/dashboard/backups', icon: Database, superAdminOnly: true },
-      { label: 'Activity Log', href: '/dashboard/activity-logs', icon: History, superAdminOnly: true },
-      { label: 'Target Setup', href: '/dashboard/targets', icon: Target, superAdminOnly: true },
+      {
+        label: 'Users',
+        href: '/dashboard/users',
+        icon: UserCog,
+        superAdminOnly: true,
+      },
+      {
+        label: 'Roles & Permissions',
+        href: '/dashboard/roles',
+        icon: ShieldCheck,
+        superAdminOnly: true,
+      },
+      {
+        label: 'Backups & Refresh',
+        href: '/dashboard/backups',
+        icon: Database,
+        superAdminOnly: true,
+      },
+      {
+        label: 'Activity Log',
+        href: '/dashboard/activity-logs',
+        icon: History,
+        superAdminOnly: true,
+      },
+      {
+        label: 'Target Setup',
+        href: '/dashboard/targets',
+        icon: Target,
+        superAdminOnly: true,
+      },
       { label: 'Print Designer', href: '/dashboard/developer/print-designer', icon: Printer, module: 'print-designer', feature: 'print_designer', action: 'can_update' },
       { label: 'Number Formats', href: '/dashboard/number-formats', icon: Hash, module: 'number-format', feature: 'number_formats' },
-      { label: 'SMS Notifications', href: '/dashboard/sms', icon: MessageSquareText, module: 'sms', feature: 'sms', exact: true },
-      { label: 'SMS Setup', href: '/dashboard/sms/setup', icon: SlidersHorizontal, requiresSmsSetup: true },
+      {
+        label: 'SMS Notifications',
+        href: '/dashboard/sms',
+        icon: MessageSquareText,
+        module: 'sms',
+        feature: 'sms',
+        exact: true,
+      },
+      {
+        label: 'SMS Setup',
+        href: '/dashboard/sms/setup',
+        icon: SlidersHorizontal,
+        requiresSmsSetup: true,
+      },
     ],
   },
   {
@@ -359,7 +613,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           return hasPermission(item.module, item.action ?? 'can_read');
         }),
       })).filter((group) => group.items.length > 0),
-    [featureEnabled, hasPermission, isDeveloper, isSuperAdmin, smsSetupVisible]
+    [featureEnabled, hasPermission, isDeveloper, isSuperAdmin, smsSetupVisible],
   );
   // Universal search offers the same screens the sidebar shows this user.
   const searchablePages = useMemo<SearchablePage[]>(
@@ -384,14 +638,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const currentPage =
     navGroups
       .flatMap((group) => group.items)
-      .find((item) => isActivePath(pathname, item.href, item.exact))?.label || 'Dashboard';
+      .find((item) => isActivePath(pathname, item.href, item.exact))?.label ||
+    'Dashboard';
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
       if (pathname !== '/login') {
         sessionStorage.setItem(
           'redirect_after_login',
-          pathname || '/dashboard'
+          pathname || '/dashboard',
         );
       }
       router.replace('/login');
@@ -427,15 +682,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     .toUpperCase();
 
   return (
-    <div className="relative flex h-screen overflow-hidden bg-slate-50 text-slate-950 print:block print:h-auto print:overflow-visible print:bg-white">
-      {mobileOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation"
-          className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-sm lg:hidden"
-          onClick={() => setMobileOpen(false)}
-        />
-      )}
+    <NotificationsProvider>
+      <div className="relative flex h-screen overflow-hidden bg-slate-50 text-slate-950 print:block print:h-auto print:overflow-visible print:bg-white">
+        {mobileOpen && (
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-sm lg:hidden"
+            onClick={() => setMobileOpen(false)}
+          />
+        )}
+
 
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex shrink-0 p-3 transition-all duration-300 print:hidden lg:absolute lg:inset-y-0 lg:left-0 ${
@@ -462,6 +719,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               )}
             </Link>
+
+            <HeaderNotificationBell />
 
             <button
               type="button"
@@ -723,6 +982,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onChange={(bc) => void changeBranch(bc)}
             />
             <GlobalSearchTrigger compact />
+            <HeaderNotificationBell />
             <ThemeToggleButton />
           </div>
         </header>
@@ -788,6 +1048,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {!isPrintDesigner && <HelpDeskRobotCompanion />}
+      <NotificationToastBridge />
     </div>
+    </NotificationsProvider>
+  );
+}
+
+function NotificationToastBridge() {
+  const { toastQueue, dismissToast } = useNotifications();
+  return (
+    <NotificationToastStack toasts={toastQueue} onDismiss={dismissToast} />
+  );
+}
+
+/** The bell icon itself, placed in the sidebar/header chrome so it's reachable from every page (not just the dashboard home tab). */
+function HeaderNotificationBell({ variant, className }: { variant?: 'ghost' | 'solid'; className?: string }) {
+  const { notifications, unreadCount, markRead, markAllRead } = useNotifications();
+  return (
+    <NotificationBellButton
+      notifications={notifications}
+      unreadCount={unreadCount}
+      onMarkRead={markRead}
+      onMarkAllRead={markAllRead}
+      variant={variant}
+      className={className}
+    />
   );
 }

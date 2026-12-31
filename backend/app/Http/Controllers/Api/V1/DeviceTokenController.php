@@ -19,7 +19,7 @@ class DeviceTokenController extends BaseController
 
         $token = DeviceToken::updateOrCreate(
             ['expo_push_token' => $validated['expo_push_token']],
-            ['user_id' => $request->user()->id, 'platform' => $validated['platform']]
+            ['user_id' => $request->user()->id, 'platform' => $validated['platform'], 'app' => 'admin']
         );
 
         return $this->successResponse($token, 'Device token registered.');

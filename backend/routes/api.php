@@ -154,9 +154,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('/v1/makes', App\Http\Controllers\Api\V1\MakeController::class)->middleware('role.permission:makes');
     Route::apiResource('/v1/colors', App\Http\Controllers\Api\V1\ColorController::class)->middleware('role.permission:colors');
     Route::apiResource('/v1/items', App\Http\Controllers\Api\V1\ItemController::class)->middleware('role.permission:items');
+    Route::post('/v1/customers/resolve-location-link', [App\Http\Controllers\Api\V1\CustomerController::class, 'resolveLocationLink'])
+        ->middleware('role.permission:customers,can_read');
     // Before the resource, so "area-options" is not read as a customer id.
     Route::get('/v1/customers/area-options', [App\Http\Controllers\Api\V1\CustomerController::class, 'areaOptions'])->middleware('role.permission:customers');
-    Route::apiResource('/v1/customers',App\Http\Controllers\Api\V1\CustomerController::class)->middleware('role.permission:customers');
+    Route::apiResource('/v1/customers', App\Http\Controllers\Api\V1\CustomerController::class)->middleware('role.permission:customers');
     Route::apiResource('/v1/suppliers', App\Http\Controllers\Api\V1\SupplierController::class)->middleware('role.permission:suppliers');
     Route::apiResource('/v1/schemas', App\Http\Controllers\Api\V1\SchemaController::class)->middleware('role.permission:schemas');
     Route::apiResource('/v1/guarantors', App\Http\Controllers\Api\V1\GuarantorController::class)->middleware('role.permission:guarantors');
@@ -165,6 +167,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('/v1/areas', App\Http\Controllers\Api\V1\AreaController::class)->middleware('role.permission:areas');
     Route::apiResource('/v1/routes', App\Http\Controllers\Api\V1\RouteController::class)->middleware('role.permission:routes');
     Route::apiResource('/v1/salesmen', App\Http\Controllers\Api\V1\SalesmanController::class)->middleware('role.permission:salesmen');
+    Route::apiResource('/v1/collectors', App\Http\Controllers\Api\V1\CollectorController::class)->middleware('role.permission:collectors');
+    Route::post('/v1/collectors/{id}/offboard', [App\Http\Controllers\Api\V1\CollectorController::class, 'offboard'])
+        ->whereNumber('id')->middleware('role.permission:collectors,can_update');
     Route::apiResource('/v1/seizers', App\Http\Controllers\Api\V1\SeizerController::class)->middleware('role.permission:seizers');
     Route::apiResource('/v1/roles', App\Http\Controllers\Api\V1\RoleController::class)->middleware('super.admin');
     Route::apiResource('/v1/users', App\Http\Controllers\Api\V1\UserController::class)->middleware('super.admin');
@@ -739,6 +744,93 @@ Route::middleware('auth:sanctum')->group(function () {
     });
     Route::get('/v1/hp/{id}', [App\Http\Controllers\Api\V1\HPController::class, 'show'])
         ->middleware('role.permission:hire-purchase');
+    Route::get('/v1/hp/customers/{code}/last-collector', [App\Http\Controllers\Api\V1\HPController::class, 'lastCollectorForCustomer'])
+        ->middleware('role.permission:hire-purchase');
+    Route::patch('/v1/hp/{invoiceNo}/collector', [App\Http\Controllers\Api\V1\HPController::class, 'assignCollector'])
+        ->middleware('role.permission:installments,can_update');
+
+    // ─── HP Recovering App (field collection) ──────────────────
+    // Auth reuses /v1/login, /v1/logout, /v1/user above — no separate login.
+    Route::prefix('v1/recovery')->middleware('role.permission:hp-recovery')->group(function () {
+        Route::get('/profile', [App\Http\Controllers\Api\V1\Recovery\RecoveryProfileController::class, 'show']);
+        Route::get('/notifications', [App\Http\Controllers\Api\V1\Recovery\RecoveryNotificationController::class, 'index']);
+        Route::get('/notifications/unread-count', [App\Http\Controllers\Api\V1\NotificationController::class, 'unreadCount']);
+        Route::post('/notifications/read-all', [App\Http\Controllers\Api\V1\Recovery\RecoveryNotificationController::class, 'markAllRead']);
+        Route::post('/notifications/{id}/read', [App\Http\Controllers\Api\V1\Recovery\RecoveryNotificationController::class, 'markRead'])->whereNumber('id');
+        Route::post('/devices', [App\Http\Controllers\Api\V1\Recovery\RecoveryDeviceController::class, 'store']);
+        Route::delete('/devices', [App\Http\Controllers\Api\V1\Recovery\RecoveryDeviceController::class, 'destroy']);
+        Route::get('/dashboard', [App\Http\Controllers\Api\V1\Recovery\RecoveryDashboardController::class, 'index']);
+        Route::get('/routes', [App\Http\Controllers\Api\V1\Recovery\RecoveryRouteController::class, 'index']);
+
+        Route::get('/customers', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'index']);
+        Route::get('/exception-agreements', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'exceptionAgreements']);
+        Route::get('/customers/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'show'])->whereNumber('id');
+        Route::get('/customers/{id}/agreements', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'agreements'])->whereNumber('id');
+        Route::put('/customers/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryCustomerController::class, 'update'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+
+        Route::get('/agreements/{id}/statement', [App\Http\Controllers\Api\V1\Recovery\RecoveryAgreementController::class, 'statement'])->whereNumber('id');
+
+        Route::get('/visits', [App\Http\Controllers\Api\V1\Recovery\RecoveryVisitController::class, 'index']);
+        Route::get('/visits/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryVisitController::class, 'show'])->whereNumber('id');
+        Route::post('/visits', [App\Http\Controllers\Api\V1\Recovery\RecoveryVisitController::class, 'store'])
+            ->middleware('role.permission:hp-recovery,can_create');
+
+        Route::get('/payments', [App\Http\Controllers\Api\V1\Recovery\RecoveryPaymentController::class, 'index']);
+        Route::get('/payments/by-reference/{reference}', [App\Http\Controllers\Api\V1\Recovery\RecoveryPaymentController::class, 'showByReference']);
+        Route::get('/payments/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryPaymentController::class, 'show'])->whereNumber('id');
+        Route::post('/payments', [App\Http\Controllers\Api\V1\Recovery\RecoveryPaymentController::class, 'store'])
+            ->middleware('role.permission:hp-recovery,can_create');
+    });
+
+    // ─── HP Recovering App: admin approval queue ───────────────
+    Route::prefix('v1/recovery/admin')->middleware('role.permission:hp-recovery')->group(function () {
+        Route::post('/instructions', [App\Http\Controllers\Api\V1\Recovery\RecoveryNotificationController::class, 'sendInstruction'])
+            ->middleware('role.permission:hp-recovery,can_update');
+        Route::get('/submissions', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'index']);
+        Route::get('/submissions/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'show'])->whereNumber('id');
+        Route::post('/submissions/{id}/approve', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'approve'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+        Route::post('/submissions/{id}/reject', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'reject'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+        Route::post('/submissions/{id}/reverse', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'reverse'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+        Route::post('/submissions/{id}/mark-received', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'markReceived'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+        Route::post('/submissions/{id}/mark-unreceived', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'markUnreceived'])
+            ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
+
+        Route::get('/collector-targets/list', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'list']);
+        Route::get('/collector-targets', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'index']);
+        Route::post('/collector-targets/calculate', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'calculate'])
+            ->middleware('role.permission:hp-recovery,can_update');
+        Route::post('/collector-targets/bulk-calculate', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'bulkCalculate'])
+            ->middleware('role.permission:hp-recovery,can_create');
+        Route::post('/collector-targets/resume-auto', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'resumeAuto'])
+            ->middleware('role.permission:hp-recovery,can_update');
+        Route::get('/collector-targets/breakdown', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'breakdown']);
+        Route::put('/collector-targets', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'update'])
+            ->middleware('role.permission:hp-recovery,can_update');
+        Route::delete('/collector-targets', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'destroy'])
+            ->middleware('role.permission:hp-recovery,can_delete');
+
+        Route::get('/summary', [App\Http\Controllers\Api\V1\Recovery\RecoverySummaryController::class, 'index']);
+    });
+
+    // ─── HP Recovering App: date-based collector assignments ──
+    Route::prefix('v1/recovery/admin/assignments')->middleware('role.permission:collector-assignments')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'index']);
+        Route::post('/', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'store'])
+            ->middleware('role.permission:collector-assignments,can_create');
+        Route::post('/check-conflict', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'checkConflict']);
+        Route::get('/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'show'])->whereNumber('id');
+        Route::put('/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'update'])
+            ->whereNumber('id')->middleware('role.permission:collector-assignments,can_update');
+        Route::post('/{id}/replace', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'replace'])
+            ->whereNumber('id')->middleware('role.permission:collector-assignments,can_create');
+        Route::post('/{id}/cancel', [App\Http\Controllers\Api\V1\Recovery\RecoveryAssignmentController::class, 'cancel'])
+            ->whereNumber('id')->middleware('role.permission:collector-assignments,can_update');
+    });
 
     // ─── HP Seizures (seizing orders, collected goods) ────────
     Route::get('/v1/hp-seizures', [App\Http\Controllers\Api\V1\HpSeizureController::class, 'index'])
