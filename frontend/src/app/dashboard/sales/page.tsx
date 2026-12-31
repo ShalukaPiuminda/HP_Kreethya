@@ -782,7 +782,7 @@ export default function SalesPage() {
   const lastShown = Math.min(pagination.current_page * pagination.per_page, pagination.total);
 
   if (!canRead) {
-    return <OperationNotice type="error">You do not have permission to view sales invoices.</OperationNotice>;
+    return <OperationNotice type="error" popup={false}>You do not have permission to view sales invoices.</OperationNotice>;
   }
 
   const openCreate = () => {
@@ -1247,7 +1247,7 @@ export default function SalesPage() {
       {notice && <OperationNotice type={notice.type}>{notice.message}</OperationNotice>}
 
       {canCreate && createBlockers.length > 0 && !optionsLoading && (
-        <OperationNotice type="error">
+        <OperationNotice type="error" popup={false}>
           <span className="font-semibold">New sales invoices need a few things in {workingBranch} first:</span>
           <ul className="mt-1 list-disc space-y-0.5 pl-5">
             {createBlockers.map((blocker) => (
@@ -1840,7 +1840,7 @@ export default function SalesPage() {
                       </IconSlot>
                     </Field>
                     {bankAccounts.length === 0 && (
-                      <OperationNotice type="error">
+                      <OperationNotice type="error" popup={false}>
                         Add an internal bank account before using card or bank transfer on invoices.
                       </OperationNotice>
                     )}

@@ -130,7 +130,7 @@ export default function SalesReturnsPage() {
   const creditAdjustment = Math.min(returnTotal, currentOutstanding);
   const refundAmount = Math.max(0, returnTotal - creditAdjustment);
   if (!canRead) {
-    return <OperationNotice type="error">You do not have permission to view sales returns.</OperationNotice>;
+    return <OperationNotice type="error" popup={false}>You do not have permission to view sales returns.</OperationNotice>;
   }
 
   const selectInvoice = (value: string) => {
@@ -207,7 +207,7 @@ export default function SalesReturnsPage() {
         ) : undefined}
       />
       {notice && <OperationNotice type={notice.type}>{notice.message}</OperationNotice>}
-      {reasons.length === 0 && !loading && <OperationNotice type="error">Create at least one sales return reason before posting returns.</OperationNotice>}
+      {reasons.length === 0 && !loading && <OperationNotice type="error" popup={false}>Create at least one sales return reason before posting returns.</OperationNotice>}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <OperationMetric label="Returns" value={metrics.returns.toLocaleString()} tone="indigo" />

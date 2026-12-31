@@ -303,7 +303,7 @@ export default function SupplierPaymentsPage() {
 
   if (!canRead) {
     return (
-      <OperationNotice type="error">
+      <OperationNotice type="error" popup={false}>
         You do not have permission to view supplier payments.
       </OperationNotice>
     );
@@ -558,7 +558,7 @@ export default function SupplierPaymentsPage() {
       {notice && <OperationNotice type={notice.type}>{notice.message}</OperationNotice>}
 
       {suppliers.length === 0 && !loading && (
-        <OperationNotice type="error">
+        <OperationNotice type="error" popup={false}>
           Create a supplier before recording supplier payments.
         </OperationNotice>
       )}
@@ -740,7 +740,7 @@ export default function SupplierPaymentsPage() {
           <form onSubmit={submitPayment} className="space-y-6 p-6">
             {formError && <OperationNotice type="error">{formError}</OperationNotice>}
             {editing && check && check.blockers.length > 0 && (
-              <OperationNotice type="error">
+              <OperationNotice type="error" popup={false}>
                 This payment cannot be edited: {check.blockers.join(' ')}
               </OperationNotice>
             )}
@@ -970,7 +970,7 @@ export default function SupplierPaymentsPage() {
                       />
                     </OperationField>
                     {bankAccounts.length === 0 && (
-                      <OperationNotice type="error">
+                      <OperationNotice type="error" popup={false}>
                         Add an internal bank account before using card or bank transfer.
                       </OperationNotice>
                     )}
@@ -1134,7 +1134,7 @@ export default function SupplierPaymentsPage() {
           <form onSubmit={submitCancel} className="space-y-4 p-6">
             {formError && <OperationNotice type="error">{formError}</OperationNotice>}
             {check && check.blockers.length > 0 && (
-              <OperationNotice type="error">{check.blockers.join(' ')}</OperationNotice>
+              <OperationNotice type="error" popup={false}>{check.blockers.join(' ')}</OperationNotice>
             )}
             <div className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
               <div className="flex justify-between"><span>Supplier</span><span className="font-semibold">{cancelling.Supplier_Name ?? cancelling.Supplier_Code}</span></div>

@@ -72,6 +72,7 @@ import {
   type HpSchemeTerms,
   type HpSummary,
   generateOpeningSchedule,
+  installmentSplits,
   money,
   openingMaxArrears,
   openingOverdueCount,
@@ -577,6 +578,30 @@ export function HirePurchaseWorkspace({ openingOnly = false }: { openingOnly?: b
     const timer = window.setTimeout(loadList, search ? 300 : 0);
     return () => window.clearTimeout(timer);
   }, [loadList, search]);
+
+  // Opened from the installment form (collectDownPaymentPath): go straight to the down payment form.
+  const canUpdate = hasPermission('hire-purchase', 'can_update');
+  useEffect(() => {
+    const timer = window.setTimeout(async () => {
+      const url = new URL(window.location.href);
+      const id = Number(url.searchParams.get('collect_down_payment'));
+      if (!id) return;
+      // Removed so a refresh does not open the form again.
+      url.searchParams.delete('collect_down_payment');
+      window.history.replaceState(null, '', url);
+      try {
+        const agreement = (await api.get<HpAgreement>(`/v1/hp/${id}`)).data;
+        if (!agreement) return;
+        setSelected(agreement);
+        if (canUpdate && !agreement.read_only_other_branch && agreement.status === 'active' && Number(agreement.down_payment_outstanding || 0) > 0) {
+          setAction('downpayment');
+        }
+      } catch (error) {
+        setNotice({ type: 'error', text: getApiErrorMessage(error) });
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [canUpdate]);
 
   async function openEdit(agreement: HpAgreement) {
     setEditLoading(true);
@@ -1221,7 +1246,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
                 </Field>
               </div>
               {customTerms && <CustomSchemeTerms className="mt-4" terms={customTerms} onChange={setSchemeTerms} error={customTermsError} interestOnDocumentCharge={interestOnDoc} />}
-              {calculationError && <div className="mt-4"><OperationNotice type="error">{calculationError}</OperationNotice></div>}
+              {calculationError && <div className="mt-4"><OperationNotice type="error" popup={false}>{calculationError}</OperationNotice></div>}
             </FormSection>
 
             <FormSection icon={CalendarClock} title="Position on Opening Date" subtitle="Where the customer stands on the day the agreement enters this system.">
@@ -1275,7 +1300,7 @@ function OpeningAgreementModal({ options, onClose, onCreated }: { options: HpOpt
                 Arrears stays unpaid on the oldest overdue installments and keeps earning penalty from their original due dates.
                 Use <span className="font-semibold">Previous penalty due</span> only for penalty the old system still holds (for example on installments paid late). It is collected first and can be waived.
               </p>
-              {inputError && <div className="mt-4"><OperationNotice type="error">{inputError}</OperationNotice></div>}
+              {inputError && <div className="mt-4"><OperationNotice type="error" popup={false}>{inputError}</OperationNotice></div>}
             </FormSection>
 
             <FormSection
@@ -2472,6 +2497,7 @@ function AgreementDetail({ agreement, canUpdate, canEdit, canReschedule, canSeiz
   const downPaymentAgreed = Number(agreement.down_payment || 0);
   const openSeizure = agreement.seizures?.find((seizure) => seizure.status === 'ordered');
   const isActive = agreement.status === 'active';
+  const splits = installmentSplits(agreement);
   const [paymentsFor, setPaymentsFor] = useState<HpInstallment | null>(null);
   return (
     <>
@@ -2520,7 +2546,7 @@ function AgreementDetail({ agreement, canUpdate, canEdit, canReschedule, canSeiz
           </section>
         )}
         <section><h3 className="mb-3 font-bold text-slate-900">Items</h3><div className="overflow-hidden rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Item</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Qty</th><th className="px-4 py-3">Value</th></tr></thead><tbody className="divide-y divide-slate-100">{agreement.details.map((detail) => <tr key={detail.id}><td className="px-4 py-3"><div className="font-medium">{detail.item_code}</div><div className="text-xs text-slate-500">{detail.item_description}</div>{(() => { const text = warrantySummary(lineWarranties(agreement.warranties, detail.item_code, detail.serial_numbers, detail.batch_no)); return text ? <div className={`mt-0.5 text-xs font-semibold ${text === 'Warranty cancelled' ? 'text-rose-600' : 'text-emerald-700'}`}>{text}</div> : null; })()}</td><td className="px-4 py-3">{detail.batch_no || '—'}</td><td className="px-4 py-3">{detail.qty}</td><td className="px-4 py-3">{money(detail.net_value)}</td></tr>)}</tbody></table></div></section>
-        <section><h3 className="mb-3 font-bold text-slate-900">Repayment schedule</h3><div className="content-scrollbar max-h-80 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="sticky top-0 bg-slate-50 text-center text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">No.</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Balance</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100 text-center">{agreement.instalments.map((installment) => <tr key={installment.id}><td className="px-4 py-3">#{installment.instalment_no}</td><td className="px-4 py-3">{shortDate(installment.instalment_date)}</td><td className="px-4 py-3">{money(installment.base_amount)}</td><td className="px-4 py-3 font-semibold">{money(installment.balance_amount)}</td><td className="px-4 py-3"><div className="flex items-center justify-center gap-2"><StatusPill status={installment.status} /><span className="inline-flex h-6 w-6 shrink-0 items-center justify-center">{installment.payments.length > 0 && <button type="button" onClick={() => setPaymentsFor(installment)} title="View payments" className="inline-flex h-6 w-6 items-center justify-center rounded-full border-0 bg-indigo-50 text-indigo-600 outline-none transition hover:bg-indigo-100"><Eye className="h-3.5 w-3.5" /></button>}</span></div></td></tr>)}</tbody></table></div></section>
+        <section><h3 className="mb-3 font-bold text-slate-900">Repayment schedule</h3><div className="content-scrollbar max-h-80 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="sticky top-0 bg-slate-50 text-center text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">No.</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Capital</th><th className="px-4 py-3">Interest</th><th className="px-4 py-3">Balance</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100 text-center">{agreement.instalments.map((installment) => <tr key={installment.id}><td className="px-4 py-3">#{installment.instalment_no}</td><td className="px-4 py-3">{shortDate(installment.instalment_date)}</td><td className="px-4 py-3">{money(installment.base_amount)}</td><td className="px-4 py-3">{splits ? money(splits.get(installment.id)?.capital) : '—'}</td><td className="px-4 py-3">{splits ? money(splits.get(installment.id)?.interest) : '—'}</td><td className="px-4 py-3 font-semibold">{money(installment.balance_amount)}</td><td className="px-4 py-3"><div className="flex items-center justify-center gap-2"><StatusPill status={installment.status} /><span className="inline-flex h-6 w-6 shrink-0 items-center justify-center">{installment.payments.length > 0 && <button type="button" onClick={() => setPaymentsFor(installment)} title="View payments" className="inline-flex h-6 w-6 items-center justify-center rounded-full border-0 bg-indigo-50 text-indigo-600 outline-none transition hover:bg-indigo-100"><Eye className="h-3.5 w-3.5" /></button>}</span></div></td></tr>)}</tbody></table></div></section>
         {agreement.agreement_note && <section><h3 className="mb-3 font-bold text-slate-900">Note</h3><p className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700">{agreement.agreement_note}</p></section>}
         <section><h3 className="mb-3 font-bold text-slate-900">Agreement timeline</h3><div className="space-y-3">{agreement.histories.map((history) => <div key={history.id} className="flex gap-3 rounded-xl border border-slate-200 p-4"><span className="mt-1 h-2.5 w-2.5 rounded-full bg-indigo-500" /><div><div className="text-sm font-semibold capitalize text-slate-900">{history.event.replaceAll('_', ' ')}</div><div className="text-xs text-slate-500">{shortDate(history.event_date)} · {history.UID}</div>{history.description && <p className="mt-1 text-sm text-slate-600">{history.description}</p>}</div></div>)}</div></section>
       </div>

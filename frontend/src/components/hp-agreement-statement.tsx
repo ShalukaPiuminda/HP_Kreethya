@@ -97,6 +97,21 @@ export function AgreementStatementModal({
         {!data && !error && <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500"><LoaderCircle className="h-5 w-5 animate-spin" /> Loading statement...</div>}
         {agreement && totals && (
           <>
+            <div className="flex flex-wrap items-center justify-end gap-3 empty:hidden">
+              {smsState.message && <span className="mr-auto text-sm text-slate-500">{smsState.message}</span>}
+              {canSms && totals.arrears_count > 0 && (
+                <button type="button" onClick={() => void sendSms()} disabled={smsState.sending} className="inline-flex items-center gap-2 rounded-xl border border-amber-200 px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50">
+                  {smsState.sending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />} Send arrears SMS
+                </button>
+              )}
+              {canPay && open && collect && (
+                <button type="button" onClick={() => onCollect(collect.id, collect.suggestion)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
+                  <CircleDollarSign className="h-4 w-4" />
+                  {totals.arrears_amount > 0 ? `Collect arrears · ${money(totals.payable_now)}` : `Pay next installment · ${money(totals.next_due_amount)}`}
+                </button>
+              )}
+            </div>
+
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 px-5 py-3">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Agreement details</span>
@@ -256,21 +271,6 @@ export function AgreementStatementModal({
               }}
             />
             )}
-
-            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">
-              {smsState.message && <span className="mr-auto text-sm text-slate-500">{smsState.message}</span>}
-              {canSms && totals.arrears_count > 0 && (
-                <button type="button" onClick={() => void sendSms()} disabled={smsState.sending} className="inline-flex items-center gap-2 rounded-xl border border-amber-200 px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50">
-                  {smsState.sending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />} Send arrears SMS
-                </button>
-              )}
-              {canPay && open && collect && (
-                <button type="button" onClick={() => onCollect(collect.id, collect.suggestion)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
-                  <CircleDollarSign className="h-4 w-4" />
-                  {totals.arrears_amount > 0 ? `Collect arrears · ${money(totals.payable_now)}` : `Pay next installment · ${money(totals.next_due_amount)}`}
-                </button>
-              )}
-            </div>
           </>
         )}
       </div>

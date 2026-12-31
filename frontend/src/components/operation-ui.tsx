@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePopupKeyboard } from '@/lib/use-popup-keyboard';
+import { useErrorPopup } from '@/components/error-popup';
 import {
   AlertCircle,
   CheckCircle2,
@@ -54,13 +55,18 @@ export function OperationNotice({
   children,
   details,
   detailLimit = 3,
+  popup = type === 'error',
 }: {
   type: 'success' | 'error' | 'warning';
   children: React.ReactNode;
   details?: string[];
   detailLimit?: number;
+  /** Also show as a popup when this box is off screen. Turn off for standing information. */
+  popup?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const messageRef = useRef<HTMLDivElement>(null);
+  useErrorPopup(messageRef, popup, children, details);
   const Icon = type === 'success' ? CheckCircle2 : AlertCircle;
   const classes =
     type === 'success'
@@ -80,7 +86,7 @@ export function OperationNotice({
       <div className="flex items-start gap-3">
         <Icon className="mt-0.5 h-4 w-4 shrink-0" />
         <div className="min-w-0 flex-1">
-          <div className="font-medium">{children}</div>
+          <div ref={messageRef} className="font-medium">{children}</div>
 
           {visibleDetails.length > 0 && (
             <ul className="mt-2 space-y-1 text-xs leading-5">

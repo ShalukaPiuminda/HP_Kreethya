@@ -229,6 +229,10 @@ export interface HpReceiptSnapshot {
   lines: string;
 }
 
+/** Hire Purchase page with the agreement's "Collect down payment balance" form already open. */
+export const collectDownPaymentPath = (agreementId: number) =>
+  `/dashboard/hire-purchase?collect_down_payment=${agreementId}`;
+
 /** Receipt number a payment row belongs to (collection number, legacy rows use the payment number). */
 export const paymentReceiptNo = (payment: Pick<HpPayment, 'collection_no' | 'payment_no'>) =>
   payment.collection_no || payment.payment_no;
@@ -254,6 +258,121 @@ export interface HpInstallment {
     customer_nic?: string | null;
     customer_phone?: string | null;
     schema_type?: string;
+  } /* Only sent when a single installment is opened for collection. */
+    & Partial<Pick<HpAgreement, 'down_payment_outstanding' | 'instalment_amount' | 'due_amount' | 'is_opening'>>;
+}
+
+export interface HpInstallmentSplit {
+  capital: number;
+  interest: number;
+}
+
+/**
+ * Capital / interest part of each scheduled installment, by installment id. Interest is flat, so
+ * every installment carries it in the agreement's own ratio (total interest / HP amount), the same
+ * rule as the backend's agreementFinancials(). Rounding is cumulative so the interest adds up to
+ * the agreement total. Null when the interest is unknown (opening agreements without scheme terms).
+ */
+export function installmentSplits(
+  agreement: Pick<HpAgreement, 'instalment_amount' | 'due_amount' | 'is_opening'> & {
+    instalments: Pick<HpInstallment, 'id' | 'instalment_no' | 'base_amount'>[];
+  },
+): Map<number, HpInstallmentSplit> | null {
+  const interestTotal = Number(agreement.instalment_amount || 0);
+  const hpAmount = Number(agreement.due_amount || 0);
+  if (hpAmount <= 0 || (agreement.is_opening && interestTotal <= 0)) return null;
+
+  const ratio = Math.min(1, Math.max(0, interestTotal / hpAmount));
+  const splits = new Map<number, HpInstallmentSplit>();
+  let scheduled = 0;
+  let allocatedCents = 0;
+  for (const row of [...agreement.instalments].sort((a, b) => a.instalment_no - b.instalment_no)) {
+    const amount = Number(row.base_amount || 0);
+    scheduled += amount;
+    const cumulativeCents = Math.round(scheduled * ratio * 100);
+    const interestCents = cumulativeCents - allocatedCents;
+    allocatedCents = cumulativeCents;
+    splits.set(row.id, {
+      capital: (Math.round(amount * 100) - interestCents) / 100,
+      interest: interestCents / 100,
+    });
+  }
+  return splits;
+}
+
+/** Schedule row sent with an installment opened for collection; penalty is as of the payment date. */
+export type HpCollectionRow = Pick<HpInstallment, 'id' | 'instalment_no' | 'instalment_date' | 'base_amount' | 'amount_pay' | 'balance_amount' | 'status' | 'estimated_penalty'>;
+
+export interface HpInstallmentCollection {
+  instalment: HpInstallment;
+  previous_penalty?: number;
+  schedule: HpCollectionRow[];
+}
+
+/**
+ * Preview of how a collection is applied, following the backend's applyInstallmentPayment():
+ * previous penalty first, then per installment its penalty, its balance and the discount.
+ * What an installment receives is split into interest and capital in that installment's own ratio.
+ */
+export function allocateInstallmentPayment({ rows, splits, amount, discount, waivePenalty, previousPenalty }: {
+  /** Unpaid installments from the one being collected onward. */
+  rows: HpCollectionRow[];
+  splits: Map<number, HpInstallmentSplit> | null;
+  amount: number;
+  discount: number;
+  waivePenalty: boolean;
+  previousPenalty: number;
+}) {
+  const cents = (value: string | number | null | undefined) => Math.round(Number(value || 0) * 100);
+  let left = Math.max(0, cents(amount));
+  let discountLeft = Math.max(0, cents(discount));
+  const previous = waivePenalty ? 0 : Math.min(left, cents(previousPenalty));
+  left -= previous;
+  const totals = { penalty: previous, principal: 0, interest: 0, capital: 0 };
+  const lines = [];
+
+  for (const row of [...rows].sort((a, b) => a.instalment_no - b.instalment_no)) {
+    if (left <= 0 && discountLeft <= 0) break;
+    const balance = cents(row.balance_amount);
+    const penalty = waivePenalty ? 0 : Math.min(left, cents(row.estimated_penalty));
+    left -= penalty;
+    const principal = Math.min(left, balance);
+    left -= principal;
+    const discounted = Math.min(discountLeft, balance - principal);
+    discountLeft -= discounted;
+
+    // Cumulative, so part payments add up to exactly the installment's interest.
+    const base = cents(row.base_amount);
+    const paid = cents(row.amount_pay);
+    const ratio = base > 0 ? cents(splits?.get(row.id)?.interest) / base : 0;
+    const interest = Math.round((paid + principal) * ratio) - Math.round(paid * ratio);
+    totals.penalty += penalty;
+    totals.principal += principal;
+    totals.interest += interest;
+    totals.capital += principal - interest;
+    lines.push({
+      id: row.id,
+      instalmentNo: row.instalment_no,
+      penalty: penalty / 100,
+      principal: principal / 100,
+      interest: interest / 100,
+      capital: (principal - interest) / 100,
+      discount: discounted / 100,
+      balanceAfter: (balance - principal - discounted) / 100,
+    });
+  }
+
+  return {
+    lines,
+    previousPenalty: previous / 100,
+    /** Money or discount the agreement has no balance left for; the backend rejects it. */
+    unapplied: (left + discountLeft) / 100,
+    totals: {
+      penalty: totals.penalty / 100,
+      principal: totals.principal / 100,
+      interest: totals.interest / 100,
+      capital: totals.capital / 100,
+    },
   };
 }
 

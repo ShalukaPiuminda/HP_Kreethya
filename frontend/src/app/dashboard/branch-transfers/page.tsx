@@ -11,6 +11,7 @@ import {
   transferStatusLabel,
 } from '@/lib/branch-transfers';
 import { SearchSelect } from '@/components/search-select';
+import { OperationNotice } from '@/components/operation-ui';
 import { useConfirmInput } from '@/components/confirm-dialog';
 
 type Tab = 'send' | 'incoming' | 'outgoing';
@@ -515,8 +516,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function Message({ color, children }: { color: 'rose' | 'emerald'; children: React.ReactNode }) {
-  const classes = color === 'rose' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700';
-  return <div className={`rounded-xl border px-4 py-3 text-sm ${classes}`}>{children}</div>;
+  return <OperationNotice type={color === 'rose' ? 'error' : 'success'}>{children}</OperationNotice>;
 }
 
 function Empty({ message }: { message: string }) {

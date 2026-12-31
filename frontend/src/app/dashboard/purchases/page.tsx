@@ -385,7 +385,7 @@ export default function PurchasesPage() {
 
   if (!canRead) {
     return (
-      <OperationNotice type="error">
+      <OperationNotice type="error" popup={false}>
         You do not have permission to view purchase receipts.
       </OperationNotice>
     );
@@ -884,7 +884,7 @@ export default function PurchasesPage() {
       )}
 
       {(suppliers.length === 0 || items.length === 0 || stores.length === 0) && !loading && (
-        <OperationNotice type="error">
+        <OperationNotice type="error" popup={false}>
           Suppliers, items, and at least one store are required before receiving stock.
         </OperationNotice>
       )}

@@ -175,7 +175,7 @@ export default function ChequesPage() {
 
   if (!canRead) {
     return (
-      <OperationNotice type="error">
+      <OperationNotice type="error" popup={false}>
         You do not have permission to view cheque clearing.
       </OperationNotice>
     );
@@ -474,7 +474,7 @@ export default function ChequesPage() {
             )}
 
             {actionState.action === 'pass' && actionState.type === 'customer' && summary?.bank_accounts.length === 0 && (
-              <OperationNotice type="error">
+              <OperationNotice type="error" popup={false}>
                 Create an internal bank account under Banks & Branches before clearing cheques.
               </OperationNotice>
             )}

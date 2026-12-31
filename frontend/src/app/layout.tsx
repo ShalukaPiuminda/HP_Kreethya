@@ -4,6 +4,7 @@ import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
 import { themeInitScript } from "@/lib/theme-script";
 import { ConfirmProvider } from "@/components/confirm-dialog";
+import { ErrorPopupHost } from "@/components/error-popup";
 import { PrintAnimation } from "@/components/print-animation";
 import { LogoFlightProvider } from "@/lib/logo-flight-context";
 
@@ -41,6 +42,7 @@ export default function RootLayout({
         <AuthProvider>
           <LogoFlightProvider>
             <ConfirmProvider>{children}</ConfirmProvider>
+            <ErrorPopupHost />
             <PrintAnimation />
           </LogoFlightProvider>
         </AuthProvider>

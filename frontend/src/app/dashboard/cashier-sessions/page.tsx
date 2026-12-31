@@ -68,7 +68,7 @@ export default function CashierSessionsPage() {
   }, [canRead, from, page, status, to, user, version]);
 
   if (user && !canRead) {
-    return <OperationNotice type="error">Your role doesn&apos;t include cashier session access.</OperationNotice>;
+    return <OperationNotice type="error" popup={false}>Your role doesn&apos;t include cashier session access.</OperationNotice>;
   }
 
   return (

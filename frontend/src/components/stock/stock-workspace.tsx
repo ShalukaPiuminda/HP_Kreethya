@@ -13,6 +13,7 @@ import {
   Store,
 } from '@/lib/inventory';
 import { SearchSelect } from '@/components/search-select';
+import { OperationNotice } from '@/components/operation-ui';
 import { ItemFormModal, type Item, type ItemFormState } from '@/components/item-form-modal';
 import { usePopupKeyboard } from '@/lib/use-popup-keyboard';
 import { saveChangesConfirm, useConfirm } from '@/components/confirm-dialog';
@@ -331,11 +332,7 @@ export function StockWorkspace({ openingMode = false }: { openingMode?: boolean 
         </div>
       </header>
 
-      {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {error}
-        </div>
-      )}
+      {error && <OperationNotice type="error">{error}</OperationNotice>}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Registered Items" value={totals.items.toLocaleString()} />

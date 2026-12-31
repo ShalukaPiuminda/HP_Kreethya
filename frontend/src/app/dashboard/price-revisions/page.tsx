@@ -15,6 +15,7 @@ import {
   Store,
 } from '@/lib/inventory';
 import { SearchSelect } from '@/components/search-select';
+import { OperationNotice } from '@/components/operation-ui';
 import { ItemFormModal, type Item } from '@/components/item-form-modal';
 
 const initialForm = {
@@ -942,10 +943,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 }
 
 function Message({ color, children }: { color: 'rose' | 'emerald'; children: React.ReactNode }) {
-  const classes = color === 'rose'
-    ? 'border-rose-200 bg-rose-50 text-rose-700'
-    : 'border-emerald-200 bg-emerald-50 text-emerald-700';
-  return <div className={`rounded-xl border px-4 py-3 text-sm ${classes}`}>{children}</div>;
+  return <OperationNotice type={color === 'rose' ? 'error' : 'success'}>{children}</OperationNotice>;
 }
 
 function formatDateTime(value: string | null): string {

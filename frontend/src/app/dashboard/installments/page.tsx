@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowDown, ArrowUp, CalendarClock, ChevronLeft, ChevronRight, CircleDollarSign, Eye, FileText, LoaderCircle, MessageSquareText, Printer, Search, UserCog, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarClock, ChevronLeft, ChevronRight, Eye, FileText, LoaderCircle, MessageSquareText, Search, UserCog, X } from 'lucide-react';
 import {
   LoadingTableRow,
   OperationActions,
@@ -14,18 +14,12 @@ import {
   StatusPill,
 } from '@/components/operation-ui';
 import { api, getApiErrorMessage } from '@/lib/api';
-import { type HpCollectionAgreement, type HpCollectionSummary, type HpInstallment, type HpInstallmentSummary, type HpOptions, installmentReceiptPath, money, openInstallmentReceipt, shortDate, today } from '@/lib/hp';
+import { type HpCollectionAgreement, type HpCollectionSummary, type HpInstallment, type HpInstallmentCollection, type HpInstallmentSummary, type HpOptions, money, shortDate, today } from '@/lib/hp';
 import { useAuth } from '@/lib/auth-context';
-import { ChequeEntryFields } from '@/components/cheque-entry-fields';
+import { InstallmentPaymentModal } from '@/components/installment-payment-modal';
 import { SearchSelect } from '@/components/search-select';
 import { AgreementStatementModal, type CollectSuggestion } from '@/components/hp-agreement-statement';
 import { type Collector } from '@/lib/collectors';
-
-type PenaltyPreview = {
-  penalty_amount: number;
-  penalty_total_amount: number;
-  months_overdue: number;
-};
 
 type Mode = 'agreement' | 'installment';
 
@@ -134,7 +128,7 @@ function Installments() {
   const [lastPage, setLastPage] = useState(1);
   const [options, setOptions] = useState<HpOptions | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<{ instalment: HpInstallment; penalty: PenaltyPreview; previous_penalty?: number; suggestion?: CollectSuggestion } | null>(null);
+  const [selected, setSelected] = useState<(HpInstallmentCollection & { suggestion?: CollectSuggestion }) | null>(null);
   const [statementId, setStatementId] = useState<number | null>(null);
   const [statementKey, setStatementKey] = useState(0);
   const byAgreement = filters.mode === 'agreement';
@@ -199,7 +193,7 @@ function Installments() {
 
   async function inspect(instalmentId: number, suggestion?: CollectSuggestion) {
     try {
-      const response = await api.get<{ instalment: HpInstallment; penalty: PenaltyPreview; previous_penalty?: number }>(`/v1/installments/${instalmentId}?as_of=${today()}`);
+      const response = await api.get<HpInstallmentCollection>(`/v1/installments/${instalmentId}?as_of=${today()}`);
       setSelected(response.data ? { ...response.data, suggestion } : null);
     } catch (error) {
       setNotice({ type: 'error', text: getApiErrorMessage(error) });
@@ -480,7 +474,7 @@ function Installments() {
         />
       )}
       {selected && options && (
-        <PaymentModal
+        <InstallmentPaymentModal
           data={selected}
           suggestion={selected.suggestion}
           options={options}
@@ -495,100 +489,6 @@ function Installments() {
         />
       )}
     </div>
-  );
-}
-
-function PaymentModal({ data, suggestion, options, canPay, onClose, onPaid }: { data: { instalment: HpInstallment; penalty: PenaltyPreview; previous_penalty?: number }; suggestion?: CollectSuggestion; options: HpOptions; canPay: boolean; onClose: () => void; onPaid: (message?: string) => void }) {
-  const { instalment, penalty } = data;
-  const receiptsEnabled = useAuth().featureEnabled('installment_receipts');
-  // Opening HP: penalty owed from the previous system. Collected first; waived with the calculated penalty.
-  const previousPenalty = Number(data.previous_penalty || 0);
-  // From the statement we may collect several installments at once; the excess spills forward server-side.
-  const duePrincipal = suggestion ? suggestion.principal : Number(instalment.balance_amount);
-  const duePenalty = (suggestion ? suggestion.penalty : Number(penalty.penalty_amount)) + previousPenalty;
-  const [paymentDate, setPaymentDate] = useState(today());
-  const [amount, setAmount] = useState(String(Math.round((duePrincipal + duePenalty) * 100) / 100));
-  const [method, setMethod] = useState('cash');
-  const [bankId, setBankId] = useState('');
-  const [discount, setDiscount] = useState('0');
-  const [waive, setWaive] = useState(false);
-  const [note, setNote] = useState('');
-  const [cheque, setCheque] = useState({
-    bank_id: '',
-    bank_branch_id: '',
-    cheque_no: '',
-    account_no: '',
-    date: today(),
-  });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    setSaving(true);
-    setError(null);
-    // Opened before the request so the browser does not block it as a pop-up (receipts feature only).
-    const printWindow = receiptsEnabled ? window.open('', '_blank') : null;
-    printWindow?.document.write('<p style="font-family:sans-serif;padding:24px;color:#475569">Preparing receipt...</p>');
-    try {
-      const res = await api.post<{ receipt_no?: string | null }>(`/v1/installments/${instalment.id}/pay`, {
-        payment_date: paymentDate,
-        amount: Number(amount),
-        payment_method: method,
-        bank_detail_id: bankId ? Number(bankId) : null,
-        discount: Number(discount || 0),
-        waive_penalty: waive,
-        note: note || null,
-        cheque: method === 'cheque'
-          ? {
-              bank_id: Number(cheque.bank_id),
-              bank_branch_id: Number(cheque.bank_branch_id),
-              cheque_no: cheque.cheque_no,
-              account_no: cheque.account_no,
-              due_date: cheque.date,
-            }
-          : null,
-      });
-      const receiptNo = res.data?.receipt_no;
-      if (receiptNo && printWindow && !printWindow.closed) {
-        printWindow.location.replace(installmentReceiptPath(receiptNo));
-      } else {
-        printWindow?.close();
-        if (receiptNo && receiptsEnabled) openInstallmentReceipt(receiptNo);
-      }
-      onPaid(res.message);
-    } catch (submitError) {
-      printWindow?.close();
-      setError(getApiErrorMessage(submitError));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <OperationModal title={`${instalment.agreement_no} · Installment #${instalment.instalment_no}`} description={`Due ${shortDate(instalment.instalment_date)}`} onClose={onClose} width="max-w-2xl">
-      <form onSubmit={submit} className="space-y-5 p-6">
-        {error && <OperationNotice type="error">{error}</OperationNotice>}
-        {suggestion
-          ? <div className="grid gap-3 sm:grid-cols-3"><OperationMetric label="Principal" value={money(duePrincipal)} help={suggestion.label} /><OperationMetric label="Est. penalty" value={money(duePenalty)} tone={duePenalty ? 'rose' : 'emerald'} help={duePenalty ? 'Across overdue installments' : 'Within grace period'} /><OperationMetric label="Total due" value={money(duePrincipal + duePenalty)} tone="amber" help={`Applied from installment #${instalment.instalment_no} onward`} /></div>
-          : <div className="grid gap-3 sm:grid-cols-3"><OperationMetric label="Principal balance" value={money(instalment.balance_amount)} /><OperationMetric label="Current penalty" value={money(duePenalty)} tone={duePenalty ? 'rose' : 'emerald'} help={penalty.months_overdue ? `${penalty.months_overdue} overdue month(s)` : previousPenalty ? 'Previous penalty' : 'Within grace period'} /><OperationMetric label="Total due" value={money(Number(instalment.balance_amount) + duePenalty)} tone="amber" /></div>}
-        {previousPenalty > 0 && <OperationNotice type="warning">Includes previous penalty of {money(previousPenalty)} brought forward from the old system. It is collected before the installment.</OperationNotice>}
-        {instalment.payments?.length > 0 && <div className="rounded-xl border border-slate-200 p-4"><h3 className="mb-2 text-sm font-bold">Payment history</h3>{instalment.payments.map((payment) => <div key={payment.id} className="flex items-center justify-between gap-3 border-t border-slate-100 py-2 text-sm first:border-0"><span>{shortDate(payment.payment_date)} · {payment.payment_method.replaceAll('_', ' ')}</span><span className="ml-auto font-semibold">{money(payment.total_amount)}</span>{receiptsEnabled && <button type="button" onClick={() => openInstallmentReceipt(payment.collection_no || payment.payment_no)} title="Print receipt" className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer className="h-3.5 w-3.5" /> Print</button>}</div>)}</div>}
-        {canPay ? <>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <OperationField label="Payment date" required><input type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-            <OperationField label="Payment amount" required help="Excess is automatically carried into the next unpaid installment."><input type="number" step="0.01" min="0" value={amount} onChange={(event) => setAmount(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-            <OperationField label="Payment method" required><select value={method} onChange={(event) => setMethod(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5"><option value="cash">Cash</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="cheque">Cheque</option></select></OperationField>
-            <OperationField label="Principal discount"><input type="number" step="0.01" min="0" value={discount} onChange={(event) => setDiscount(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-            {['card', 'bank_transfer'].includes(method) && <OperationField label="Bank account" required><SearchSelect value={bankId} onChange={setBankId} options={options.bank_accounts.map((bank) => ({ value: String(bank.id), label: bank.bank_name, description: bank.account_no }))} placeholder="Select account" searchPlaceholder="Search bank accounts..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" /></OperationField>}
-            <label className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800"><input type="checkbox" checked={waive} onChange={(event) => { const checked = event.target.checked; setWaive(checked); setAmount(String(Math.round((duePrincipal + (checked ? 0 : duePenalty)) * 100) / 100)); }} /> Waive calculated penalty</label>
-          </div>
-          {method === 'cheque' && <ChequeEntryFields banks={options.cheque_banks} value={cheque} onChange={setCheque} />}
-          <OperationField label="Collection note"><textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></OperationField>
-          <OperationActions saving={saving} submitLabel="Record payment" onCancel={onClose} />
-        </> : <div className="flex items-center gap-3 rounded-xl bg-slate-100 p-4 text-sm text-slate-600"><CircleDollarSign className="h-5 w-5" /> This installment is no longer payable.</div>}
-      </form>
-    </OperationModal>
   );
 }
 

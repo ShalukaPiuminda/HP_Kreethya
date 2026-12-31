@@ -1234,13 +1234,13 @@ function DayEndModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
             </div>
 
             {preview.trial_balance_difference !== 0 && (
-              <OperationNotice type="error">
+              <OperationNotice type="error" popup={false}>
                 The ledger is out of balance by {financeMoney(preview.trial_balance_difference)}.
               </OperationNotice>
             )}
 
             {preview.already_closed && (
-              <OperationNotice type="error">This day is already closed.</OperationNotice>
+              <OperationNotice type="error" popup={false}>This day is already closed.</OperationNotice>
             )}
           </>
         )}

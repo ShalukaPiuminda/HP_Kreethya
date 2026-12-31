@@ -152,7 +152,28 @@ class HPController extends BaseController
         // Opening HP: penalty owed from the previous system, collected before this installment.
         $previous_penalty = round((float) $instalment->sum->opening_penalty_balance, 2);
 
-        return $this->successResponse(compact('instalment', 'penalty', 'previous_penalty'));
+        // Whole schedule: the form splits installments into capital / interest and previews where the
+        // payment goes, with each unpaid installment's penalty as of the payment date.
+        $agreement = $instalment->sum;
+        $schedule = TInstalment::query()
+            ->where('BC', $instalment->BC)
+            ->where('invoice_no', $instalment->invoice_no)
+            ->orderBy('instalment_no')
+            ->get(['id', 'instalment_no', 'instalment_date', 'base_amount', 'amount_pay', 'balance_amount', 'status'])
+            ->each(fn (TInstalment $row) => $row->setAttribute(
+                'estimated_penalty',
+                in_array($row->status, self::UNPAID_STATUSES, true)
+                    ? $this->hpService->calculatePenalty(
+                        (float) $row->balance_amount,
+                        $row->instalment_date->format('Y-m-d'),
+                        $agreement->penaltyRate(),
+                        $agreement->gracePeriodDays(),
+                        $request->query('as_of')
+                    )['penalty_amount']
+                    : 0.0
+            ));
+
+        return $this->successResponse(compact('instalment', 'penalty', 'previous_penalty', 'schedule'));
     }
 
     public function payInstallment(Request $request, int $id)
