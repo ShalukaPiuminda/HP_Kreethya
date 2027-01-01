@@ -781,6 +781,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/payments/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryPaymentController::class, 'show'])->whereNumber('id');
         Route::post('/payments', [App\Http\Controllers\Api\V1\Recovery\RecoveryPaymentController::class, 'store'])
             ->middleware('role.permission:hp-recovery,can_create');
+
+        Route::get('/day-end/today', [App\Http\Controllers\Api\V1\Recovery\RecoveryDayEndController::class, 'today']);
+        Route::get('/day-end/banks', [App\Http\Controllers\Api\V1\Recovery\RecoveryDayEndController::class, 'banks']);
+        Route::post('/day-end', [App\Http\Controllers\Api\V1\Recovery\RecoveryDayEndController::class, 'submit'])
+            ->middleware('role.permission:hp-recovery,can_create');
     });
 
     // ─── HP Recovering App: admin approval queue ───────────────
@@ -795,9 +800,12 @@ Route::middleware('auth:sanctum')->group(function () {
             ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
         Route::post('/submissions/{id}/reverse', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'reverse'])
             ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
-        Route::post('/submissions/{id}/mark-received', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'markReceived'])
+
+        Route::get('/day-end', [App\Http\Controllers\Api\V1\Recovery\RecoveryDayEndController::class, 'index']);
+        Route::get('/day-end/{id}', [App\Http\Controllers\Api\V1\Recovery\RecoveryDayEndController::class, 'show'])->whereNumber('id');
+        Route::post('/day-end/{id}/mark-received', [App\Http\Controllers\Api\V1\Recovery\RecoveryDayEndController::class, 'markReceived'])
             ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
-        Route::post('/submissions/{id}/mark-unreceived', [App\Http\Controllers\Api\V1\Recovery\RecoveryApprovalController::class, 'markUnreceived'])
+        Route::post('/day-end/{id}/mark-unreceived', [App\Http\Controllers\Api\V1\Recovery\RecoveryDayEndController::class, 'markUnreceived'])
             ->whereNumber('id')->middleware('role.permission:hp-recovery,can_update');
 
         Route::get('/collector-targets/list', [App\Http\Controllers\Api\V1\Recovery\RecoveryCollectorTargetController::class, 'list']);

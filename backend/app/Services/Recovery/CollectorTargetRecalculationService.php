@@ -19,6 +19,13 @@ use App\Services\Notifications\RecoveryNotifier;
  * not null — the same column RecoveryCollectorTargetController::update()
  * already stamps on a manual save) is skipped entirely until the admin
  * explicitly resumes auto-calculation for it via resumeMonth().
+ *
+ * A collector who has left (collectors.is_active = false) is skipped
+ * entirely, in every month — once their coverage is handed over to a
+ * replacement, CollectorTargetCalculator would otherwise attribute nothing
+ * to them and recalculation would overwrite their whole history (including
+ * already-finished months) down to zero. Their last saved figures stay as a
+ * historical record instead.
  */
 class CollectorTargetRecalculationService
 {
@@ -77,6 +84,10 @@ class CollectorTargetRecalculationService
      */
     public function recalculateYear(string $bc, int $collectorId, int $year, int $fromMonth = 1): array
     {
+        if (Collector::where('BC', $bc)->where('id', $collectorId)->value('is_active') === false) {
+            return [];
+        }
+
         $freshTotals = collect($this->calculator->monthlyTotals($bc, $collectorId, $year))->keyBy('month');
 
         $existingRows = CollectorTarget::where('BC', $bc)
@@ -125,6 +136,10 @@ class CollectorTargetRecalculationService
      */
     public function resumeMonth(string $bc, int $collectorId, int $year, int $month): void
     {
+        if (Collector::where('BC', $bc)->where('id', $collectorId)->value('is_active') === false) {
+            return;
+        }
+
         $fresh = round(
             (float) (collect($this->calculator->monthlyTotals($bc, $collectorId, $year))->firstWhere('month', $month)['collection'] ?? 0),
             2

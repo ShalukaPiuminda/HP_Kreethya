@@ -13,7 +13,7 @@ class RecoveryPaymentSubmission extends Model
         'amount', 'payment_method', 'submitted_at', 'status',
         'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
         'hp_payment_reference', 'cash_received_at', 'cash_received_by',
-        'reversed_by', 'reversed_at', 'reversal_reason',
+        'reversed_by', 'reversed_at', 'reversal_reason', 'day_end_remittance_id',
         'idempotency_key', 'BC', 'UID',
     ];
 
@@ -74,5 +74,10 @@ class RecoveryPaymentSubmission extends Model
     public function reversedBy()
     {
         return $this->belongsTo(User::class, 'reversed_by');
+    }
+
+    public function dayEndRemittance()
+    {
+        return $this->belongsTo(CollectorDayEndRemittance::class, 'day_end_remittance_id');
     }
 }

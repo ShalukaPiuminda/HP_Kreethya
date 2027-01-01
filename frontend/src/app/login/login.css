@@ -112,6 +112,16 @@
   width: 100%;
 }
 
+.login-heading {
+  /* Flex items default to min-width: auto, which lets long text (e.g. a
+     longer business name) push past the available space instead of
+     wrapping — this is what actually constrains it so text-wrap: balance
+     below has room to wrap onto a second line instead of overflowing. */
+  flex: 1 1 320px;
+  min-width: 0;
+  max-width: 720px;
+}
+
 .login-heading .line {
   margin: 0;
   font-weight: 600;
@@ -120,6 +130,7 @@
   color: var(--ink);
   font-size: clamp(40px, 7vw, 96px);
   text-wrap: balance;
+  overflow-wrap: break-word;
 }
 
 .login-heading .line + .line {
