@@ -63,6 +63,53 @@ const ZERO_TOTALS: RemittanceTotals = {
   unreceived: { count: 0, amount: 0 },
 };
 
+type DatePreset = 'all' | 'today' | 'yesterday' | 'this_month' | 'last_month' | 'custom';
+
+const DATE_PRESETS: { key: DatePreset; label: string }[] = [
+  { key: 'all', label: 'All dates' },
+  { key: 'today', label: 'Today' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: 'this_month', label: 'This Month' },
+  { key: 'last_month', label: 'Last Month' },
+  { key: 'custom', label: 'Custom' },
+];
+
+/** yyyy-mm-dd in local time — matches what <input type="date"> reads/writes, so no UTC-shift off-by-one. */
+function isoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/** Day-level precision is still available via "Custom" — these just jump straight to the common ranges. */
+function presetRange(preset: DatePreset): { from: string; to: string } {
+  const now = new Date();
+  if (preset === 'today') {
+    const today = isoDate(now);
+    return { from: today, to: today };
+  }
+  if (preset === 'yesterday') {
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const value = isoDate(yesterday);
+    return { from: value, to: value };
+  }
+  if (preset === 'this_month') {
+    return {
+      from: isoDate(new Date(now.getFullYear(), now.getMonth(), 1)),
+      to: isoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
+    };
+  }
+  if (preset === 'last_month') {
+    return {
+      from: isoDate(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
+      to: isoDate(new Date(now.getFullYear(), now.getMonth(), 0)),
+    };
+  }
+  return { from: '', to: '' };
+}
+
 function MethodBadge({ remittance }: { remittance: Remittance }) {
   if (remittance.method === 'bank_transfer') {
     return (
@@ -89,8 +136,17 @@ export default function DayEndRemittancesPage() {
   const [collectorId, setCollectorId] = useState('');
   const [method, setMethod] = useState('');
   const [received, setReceived] = useState<'' | '1' | '0'>('');
+  const [datePreset, setDatePreset] = useState<DatePreset>('all');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+
+  function applyDatePreset(preset: DatePreset) {
+    setDatePreset(preset);
+    if (preset === 'custom') return; // keeps whatever from/to are already set, just reveals the day pickers
+    const range = presetRange(preset);
+    setFrom(range.from);
+    setTo(range.to);
+  }
   const [rows, setRows] = useState<Remittance[]>([]);
   const [totals, setTotals] = useState<RemittanceTotals>(ZERO_TOTALS);
   const [loading, setLoading] = useState(true);
@@ -257,34 +313,43 @@ export default function DayEndRemittancesPage() {
               </button>
             ))}
           </div>
-          <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-            From
-            <input
-              type="date"
-              value={from}
-              max={to || undefined}
-              onChange={(event) => setFrom(event.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-            To
-            <input
-              type="date"
-              value={to}
-              min={from || undefined}
-              onChange={(event) => setTo(event.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700"
-            />
-          </label>
-          {(from || to) && (
-            <button
-              type="button"
-              onClick={() => { setFrom(''); setTo(''); }}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-700"
-            >
-              Clear dates
-            </button>
+          <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+            {DATE_PRESETS.map((preset) => (
+              <button
+                key={preset.key}
+                type="button"
+                onClick={() => applyDatePreset(preset.key)}
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  datePreset === preset.key ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          {datePreset === 'custom' && (
+            <>
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                From
+                <input
+                  type="date"
+                  value={from}
+                  max={to || undefined}
+                  onChange={(event) => setFrom(event.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                To
+                <input
+                  type="date"
+                  value={to}
+                  min={from || undefined}
+                  onChange={(event) => setTo(event.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700"
+                />
+              </label>
+            </>
           )}
         </div>
         <div className="content-scrollbar overflow-x-auto">
