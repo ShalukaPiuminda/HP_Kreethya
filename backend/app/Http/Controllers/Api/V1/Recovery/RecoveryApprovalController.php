@@ -17,7 +17,6 @@ use Illuminate\Validation\Rule;
 class RecoveryApprovalController extends BaseController
 {
     private const STATUSES = ['pending', 'approved', 'rejected', 'reversed'];
-    private const RECEIVED_VALUES = ['1', '0'];
 
     public function __construct(private readonly RecoveryPaymentService $payments)
     {
@@ -27,7 +26,6 @@ class RecoveryApprovalController extends BaseController
     {
         $validated = $request->validate([
             'status' => ['nullable', Rule::in(self::STATUSES)],
-            'received' => ['nullable', Rule::in(self::RECEIVED_VALUES)],
             'collector_id' => ['nullable', 'integer'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
@@ -55,18 +53,8 @@ class RecoveryApprovalController extends BaseController
             }
         }
 
-        // Cash reconciliation only makes sense for posted (approved) collections —
-        // a reversed one is no longer cash the office is owed.
-        $approvedBase = (clone $base)->where('status', 'approved');
-        $totals['received'] = $this->sumAndCount((clone $approvedBase)->whereNotNull('cash_received_at'));
-        $totals['unreceived'] = $this->sumAndCount((clone $approvedBase)->whereNull('cash_received_at'));
-
         $submissions = (clone $base)
             ->when($validated['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
-            // A reversed collection is no longer cash the office is owed, so it never
-            // belongs in "Un-received" — same approved-only scope as the totals above.
-            ->when(($validated['received'] ?? null) === '1', fn ($q) => $q->where('status', 'approved')->whereNotNull('cash_received_at'))
-            ->when(($validated['received'] ?? null) === '0', fn ($q) => $q->where('status', 'approved')->whereNull('cash_received_at'))
             ->with(['customer:id,Code,name,latitude,longitude,location_note', 'hpAgreement:id,agreement_no', 'user:id,username', 'visit'])
             ->orderByDesc('submitted_at')
             ->paginate((int) ($validated['per_page'] ?? 50));
@@ -120,19 +108,4 @@ class RecoveryApprovalController extends BaseController
         return $this->successResponse($reversed, 'Collection reversed.');
     }
 
-    public function markReceived(Request $request, int $id)
-    {
-        $submission = RecoveryPaymentSubmission::where('BC', $request->user()->BC)->findOrFail($id);
-        $updated = $this->payments->markCashReceived($submission, true, $request->user());
-
-        return $this->successResponse($updated, 'Marked as cash received.');
-    }
-
-    public function markUnreceived(Request $request, int $id)
-    {
-        $submission = RecoveryPaymentSubmission::where('BC', $request->user()->BC)->findOrFail($id);
-        $updated = $this->payments->markCashReceived($submission, false, $request->user());
-
-        return $this->successResponse($updated, 'Marked as not yet received.');
-    }
 }

@@ -316,6 +316,12 @@ const NAV_GROUPS: NavGroup[] = [
         module: 'hp-recovery',
       },
       {
+        label: 'Day End Remittances',
+        href: '/dashboard/day-end-remittances',
+        icon: Banknote,
+        module: 'hp-recovery',
+      },
+      {
         label: 'Collector Targets',
         href: '/dashboard/recovery-targets',
         icon: Target,

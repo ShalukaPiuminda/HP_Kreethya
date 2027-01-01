@@ -48,7 +48,6 @@ interface Submission {
   status: 'pending' | 'approved' | 'rejected' | 'reversed';
   rejection_reason: string | null;
   reversal_reason: string | null;
-  cash_received_at: string | null;
   customer: SubmissionCustomer | null;
   hp_agreement: SubmissionAgreement | null;
   user: SubmissionUser | null;
@@ -65,8 +64,6 @@ interface SubmissionTotals {
   approved: StatusTotal;
   rejected: StatusTotal;
   reversed: StatusTotal;
-  received: StatusTotal;
-  unreceived: StatusTotal;
 }
 
 const ZERO_TOTALS: SubmissionTotals = {
@@ -74,8 +71,6 @@ const ZERO_TOTALS: SubmissionTotals = {
   approved: { count: 0, amount: 0 },
   rejected: { count: 0, amount: 0 },
   reversed: { count: 0, amount: 0 },
-  received: { count: 0, amount: 0 },
-  unreceived: { count: 0, amount: 0 },
 };
 
 const VISIT_META: Record<string, { label: string; className: string }> = {
@@ -140,7 +135,6 @@ export default function RecoveryCollectionsPage() {
   const [collectors, setCollectors] = useState<Collector[]>([]);
   const [collectorId, setCollectorId] = useState('');
   const [status, setStatus] = useState('');
-  const [received, setReceived] = useState<'' | '1' | '0'>('');
   const [query, setQuery] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -173,7 +167,6 @@ export default function RecoveryCollectionsPage() {
       const query = new URLSearchParams();
       if (collectorId) query.set('collector_id', collectorId);
       if (status) query.set('status', status);
-      if (received) query.set('received', received);
       if (from) query.set('from', from);
       if (to) query.set('to', to);
       const path = query.toString()
@@ -188,7 +181,7 @@ export default function RecoveryCollectionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead, collectorId, status, received, from, to]);
+  }, [canRead, collectorId, status, from, to]);
 
   useEffect(() => {
     const timer = window.setTimeout(load, 0);
@@ -267,19 +260,6 @@ export default function RecoveryCollectionsPage() {
     }
   }
 
-  async function toggleCashReceived(row: Submission) {
-    const action = row.cash_received_at ? 'mark-unreceived' : 'mark-received';
-    try {
-      const response = await api.post<Submission>(`/v1/recovery/admin/submissions/${row.id}/${action}`, {});
-      if (response.data) {
-        setSelected((current) => (current?.id === row.id ? response.data! : current));
-      }
-      load();
-    } catch (error) {
-      setNotice({ type: 'error', text: getApiErrorMessage(error) });
-    }
-  }
-
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return rows;
@@ -312,31 +292,19 @@ export default function RecoveryCollectionsPage() {
       <OperationHeader
         eyebrow="Hire Purchase"
         title="Field Collections"
-        description="Cash collections post to the HP ledger the moment a salesman submits them. Track which ones the office has physically received, and reverse any posted by mistake."
+        description="Cash collections post to the HP ledger the moment a salesman submits them. Reconciliation against the office happens per day on the Day End Remittances page — reverse any collection posted by mistake here."
         icon={HandCoins}
       />
       {notice && (
         <OperationNotice type={notice.type}>{notice.text}</OperationNotice>
       )}
 
-      <section className="grid gap-4 sm:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-2">
         <OperationMetric
           label="Total collection"
           value={money(totals.approved.amount)}
           help={`${totals.approved.count} collection(s) posted`}
           tone="emerald"
-        />
-        <OperationMetric
-          label="Received"
-          value={money(totals.received.amount)}
-          help={`${totals.received.count} collection(s) · cash handed over`}
-          tone="emerald"
-        />
-        <OperationMetric
-          label="Un-received"
-          value={money(totals.unreceived.amount)}
-          help={`${totals.unreceived.count} collection(s) · cash still owed`}
-          tone="amber"
         />
         <OperationMetric
           label="Reversed"
@@ -378,25 +346,6 @@ export default function RecoveryCollectionsPage() {
             <option value="rejected">Rejected</option>
             <option value="reversed">Reversed</option>
           </select>
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
-            {([
-              { label: 'All', status: '', received: '' },
-              { label: 'Received', status: 'approved', received: '1' },
-              { label: 'Un-received', status: 'approved', received: '0' },
-              { label: 'Reversed', status: 'reversed', received: '' },
-            ] as const).map((filter) => (
-              <button
-                key={filter.label}
-                type="button"
-                onClick={() => { setStatus(filter.status); setReceived(filter.received); }}
-                className={`rounded-lg px-3 py-1.5 transition ${
-                  status === filter.status && received === filter.received ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                {filter.label}
-              </button>
-            ))}
-          </div>
           <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
             From
             <input
@@ -438,17 +387,16 @@ export default function RecoveryCollectionsPage() {
                 <th className="px-5 py-3">Amount</th>
                 <th className="px-5 py-3">Visit</th>
                 <th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3">Received</th>
                 <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <LoadingTableRow columns={9} label="Loading collections..." />
+                <LoadingTableRow columns={8} label="Loading collections..." />
               ) : filteredRows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={8}
                     className="px-5 py-14 text-center text-slate-400"
                   >
                     No collections match this view.
@@ -482,22 +430,6 @@ export default function RecoveryCollectionsPage() {
                     </td>
                     <td className="px-5 py-4">
                       <StatusPill status={row.status} />
-                    </td>
-                    <td className="px-5 py-4">
-                      {row.status === 'approved' ? (
-                        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(row.cash_received_at)}
-                            onChange={() => canUpdate && toggleCashReceived(row)}
-                            disabled={!canUpdate}
-                            className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                          />
-                          {row.cash_received_at ? shortDate(row.cash_received_at) : 'Not yet'}
-                        </label>
-                      ) : (
-                        <span className="text-xs text-slate-400">—</span>
-                      )}
                     </td>
                     <td className="px-5 py-4 text-right">
                       <div className="inline-flex items-center justify-end gap-1">
@@ -580,15 +512,6 @@ export default function RecoveryCollectionsPage() {
               )}
               {selected.status === 'approved' && canUpdate && (
                 <div className="flex items-center gap-3">
-                  <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(selected.cash_received_at)}
-                      onChange={() => toggleCashReceived(selected)}
-                      className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                    />
-                    Cash received
-                  </label>
                   <button
                     type="button"
                     onClick={() => reverseSubmission(selected)}

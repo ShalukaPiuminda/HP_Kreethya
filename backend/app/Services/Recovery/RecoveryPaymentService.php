@@ -238,22 +238,6 @@ class RecoveryPaymentService
         });
     }
 
-    /** Marks (or clears) whether the collector has physically handed this collection's cash to the office — independent of the HP ledger posting, which already happened at submit time. */
-    public function markCashReceived(RecoveryPaymentSubmission $submission, bool $received, User $admin): RecoveryPaymentSubmission
-    {
-        if ($submission->status !== 'approved') {
-            throw ValidationException::withMessages([
-                'status' => 'Only an approved collection can be marked received.',
-            ]);
-        }
-
-        $submission->update($received
-            ? ['cash_received_at' => now(), 'cash_received_by' => $admin->id]
-            : ['cash_received_at' => null, 'cash_received_by' => null]);
-
-        return $submission;
-    }
-
     /**
      * Based on the highest sequence number actually in use today, not a row
      * count — a count drifts out of sync (and collides with an existing

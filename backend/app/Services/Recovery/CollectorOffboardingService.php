@@ -3,7 +3,6 @@
 namespace App\Services\Recovery;
 
 use App\Models\Collector;
-use App\Models\CollectorTarget;
 use App\Models\THirePurchaseSum;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +17,12 @@ use Illuminate\Support\Facades\DB;
  * conflict-checked and keeps its own replacement audit trail
  * (replaces_assignment_id); duplicating that logic here could silently skip
  * a handover the admin never finds out about.
+ *
+ * The departing collector's own target history is left exactly as it was —
+ * CollectorTargetRecalculationService refuses to touch a collector once
+ * is_active is false, so their past figures stay as a historical record
+ * instead of being recalculated down to zero once nothing is attributed to
+ * them anymore.
  */
 class CollectorOffboardingService
 {
@@ -41,8 +46,6 @@ class CollectorOffboardingService
                 ->whereNotIn('status', self::CLOSED_AGREEMENT_STATUSES)
                 ->update(['collector_id' => $replacement->id]);
 
-            $this->unlockCurrentYearTargets($old);
-
             $old->update([
                 'is_active' => false,
                 'left_at' => now(),
@@ -53,26 +56,10 @@ class CollectorOffboardingService
             $old->user?->tokens()->delete();
         });
 
-        $year = today()->year;
-        $this->recalculation->recalculateYear($bc, $old->id, $year);
-        $this->recalculation->recalculateYear($bc, $replacement->id, $year);
+        $this->recalculation->recalculateYear($bc, $replacement->id, today()->year);
 
         return [
             'exception_agreements_transferred' => $exceptionAgreementsTransferred,
         ];
-    }
-
-    /** A manually-locked month won't be touched by recalculateYear() below — unlock each one first so it doesn't sit frozen on an inactive collector forever. */
-    private function unlockCurrentYearTargets(Collector $old): void
-    {
-        $lockedMonths = CollectorTarget::where('BC', $old->BC)
-            ->where('collector_id', $old->id)
-            ->where('target_year', today()->year)
-            ->whereNotNull('updated_by')
-            ->pluck('target_month');
-
-        foreach ($lockedMonths as $month) {
-            $this->recalculation->resumeMonth($old->BC, $old->id, today()->year, $month);
-        }
     }
 }

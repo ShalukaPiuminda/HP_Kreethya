@@ -4,6 +4,7 @@ namespace App\Services\Notifications;
 
 use App\Models\AppNotification;
 use App\Models\CollectorAssignment;
+use App\Models\CollectorDayEndRemittance;
 use App\Models\DeviceToken;
 use App\Models\MRoute;
 use App\Models\RecoveryPaymentSubmission;
@@ -207,6 +208,29 @@ class RecoveryNotifier
         // row on token presence (like DailySummaryNotifier does) would silently
         // hide it from web-only users. Push is still only attempted for whoever
         // actually has a device registered.
+        foreach ($userIds as $userId) {
+            AppNotification::create(['user_id' => $userId, 'title' => $title, 'body' => $body, 'data' => $data]);
+        }
+
+        $tokens = DeviceToken::whereIn('user_id', $userIds)->where('app', 'admin')->get();
+        if ($tokens->isNotEmpty()) {
+            $this->push->sendToTokens($tokens, $title, $body, $data);
+        }
+    }
+
+    public function dayEndSubmitted(CollectorDayEndRemittance $remittance, string $collectorName): void
+    {
+        $userIds = User::where('BC', $remittance->BC)->pluck('id');
+        if ($userIds->isEmpty()) {
+            return;
+        }
+
+        $amount = number_format((float) $remittance->total_amount, 2);
+        $methodLabel = $remittance->method === 'bank_transfer' ? 'bank transfer' : 'cash in';
+        $title = 'Day End Collection Submitted';
+        $body = "{$collectorName} ended the day · {$remittance->reference_number} · Rs. {$amount} via {$methodLabel}.";
+        $data = ['type' => 'day_end_submitted', 'screen' => 'day-end', 'remittanceId' => $remittance->id, 'collectorId' => $remittance->collector_id];
+
         foreach ($userIds as $userId) {
             AppNotification::create(['user_id' => $userId, 'title' => $title, 'body' => $body, 'data' => $data]);
         }
